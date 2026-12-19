@@ -1,0 +1,40 @@
+//! # kinkan-api — frozen contracts
+//!
+//! Every crate in the workspace talks to every other crate **only** through the
+//! types and traits in this crate. Package agents implement these traits; they do
+//! not change them. A change here is an *interface change request* (see CLAUDE.md):
+//! it goes through the integrator, never through a package agent.
+//!
+//! Layout:
+//! - [`ids`]      — typed UUID ids
+//! - [`model`]    — persisted domain objects (hosts, identities, snippets, …)
+//! - [`secret`]   — zeroizing secret wrappers
+//! - [`error`]    — the one error type crossing crate boundaries
+//! - [`event`]    — the core event bus payloads
+//! - [`ssh`]      — sessions, shells, exec, raw channels
+//! - [`sftp`]     — remote file system + transfer engine
+//! - [`forward`]  — port forwarding
+//! - [`store`]    — vault / persistence traits
+//! - [`interact`] — callbacks that need a human (host keys, prompts)
+//! - [`term`]     — terminal emulator model used by the UI terminal view
+//! - [`agent`]    — the AI-agent tool surface (what MCP exposes)
+//! - [`ipc`]      — wire protocol between `kinkan-mcp` bridge and the app
+
+pub mod agent;
+pub mod error;
+pub mod event;
+pub mod forward;
+pub mod ids;
+pub mod interact;
+pub mod ipc;
+pub mod model;
+pub mod secret;
+pub mod sftp;
+pub mod ssh;
+pub mod store;
+pub mod term;
+
+pub use error::{KError, KResult};
+
+/// Bumped by the integrator whenever anything in this crate changes shape.
+pub const API_VERSION: u32 = 1;

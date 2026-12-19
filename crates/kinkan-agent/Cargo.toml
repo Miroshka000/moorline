@@ -1,0 +1,17 @@
+[package]
+name = "kinkan-agent"
+description = "AgentService: tools, policy, approvals, jobs, redaction, audit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kinkan-api = { path = "../kinkan-api" }
+tokio.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+tracing.workspace = true
+thiserror.workspace = true

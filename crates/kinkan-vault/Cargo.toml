@@ -1,0 +1,23 @@
+[package]
+name = "kinkan-vault"
+description = "Encrypted SQLite vault (Argon2id + XChaCha20-Poly1305 + OS keyring), host store, credentials, known hosts, audit log."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kinkan-api = { path = "../kinkan-api" }
+tokio.workspace = true
+rusqlite.workspace = true
+argon2.workspace = true
+chacha20poly1305.workspace = true
+keyring.workspace = true
+zeroize.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+dirs.workspace = true

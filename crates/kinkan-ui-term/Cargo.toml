@@ -1,0 +1,12 @@
+[package]
+name = "kinkan-ui-term"
+description = "gpui terminal view: renders a TerminalModel, input, selection, search, images, TUI overlay."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kinkan-api = { path = "../kinkan-api" }
+gpui.workspace = true
+gpui-component.workspace = true

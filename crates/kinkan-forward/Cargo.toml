@@ -1,0 +1,14 @@
+[package]
+name = "kinkan-forward"
+description = "ForwardManager: local, remote and dynamic (SOCKS5) forwarding."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kinkan-api = { path = "../kinkan-api" }
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+thiserror.workspace = true

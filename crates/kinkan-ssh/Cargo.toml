@@ -1,0 +1,16 @@
+[package]
+name = "kinkan-ssh"
+description = "SessionManager on russh: auth, jump hosts, proxies, keepalive, reconnect, exec, shells."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kinkan-api = { path = "../kinkan-api" }
+tokio.workspace = true
+russh.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
