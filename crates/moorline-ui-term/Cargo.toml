@@ -1,0 +1,13 @@
+[package]
+name = "moorline-ui-term"
+description = "gpui terminal view: renders a TerminalModel, input, selection, search, images, TUI overlay."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+gpui.workspace = true
+gpui-component.workspace = true

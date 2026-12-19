@@ -1,0 +1,17 @@
+[package]
+name = "moorline-sftp"
+description = "RemoteFs on russh-sftp and the parallel, resumable TransferEngine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+tokio.workspace = true
+russh-sftp.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+tracing.workspace = true
+thiserror.workspace = true

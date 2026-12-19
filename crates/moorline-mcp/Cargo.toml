@@ -1,0 +1,27 @@
+[package]
+name = "moorline-mcp"
+description = "MCP stdio bridge for Claude Desktop / Claude Code, plus the IPC server library used by the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "moorline-mcp"
+path = "src/main.rs"
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+tokio.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+
+[lib]
+path = "src/lib.rs"

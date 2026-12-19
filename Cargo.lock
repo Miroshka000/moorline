@@ -2954,189 +2954,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kinkan-agent"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "kinkan-api",
- "regex",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kinkan-api"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "bytes",
- "chrono",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "kinkan-app"
-version = "0.1.0-beta.1"
-dependencies = [
- "anyhow",
- "gpui",
- "gpui-component",
- "kinkan-api",
- "kinkan-core",
- "kinkan-mcp",
- "kinkan-ui-panels",
- "kinkan-ui-term",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "kinkan-config"
-version = "0.1.0-beta.1"
-dependencies = [
- "dirs 6.0.0",
- "kinkan-api",
- "serde",
- "ssh2-config",
- "thiserror",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
-name = "kinkan-core"
-version = "0.1.0-beta.1"
-dependencies = [
- "kinkan-api",
- "tokio",
-]
-
-[[package]]
-name = "kinkan-forward"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "kinkan-api",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kinkan-mcp"
-version = "0.1.0-beta.1"
-dependencies = [
- "anyhow",
- "dirs 6.0.0",
- "kinkan-api",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "kinkan-sftp"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "bytes",
- "kinkan-api",
- "russh-sftp",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kinkan-ssh"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "bytes",
- "kinkan-api",
- "russh",
- "thiserror",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "kinkan-term"
-version = "0.1.0-beta.1"
-dependencies = [
- "kinkan-api",
- "regex",
- "serde",
- "termwiz",
- "toml 0.9.12+spec-1.1.0",
- "tracing",
- "wezterm-term",
-]
-
-[[package]]
-name = "kinkan-testkit"
-version = "0.1.0-beta.1"
-dependencies = [
- "async-trait",
- "bytes",
- "kinkan-api",
- "tokio",
-]
-
-[[package]]
-name = "kinkan-ui-panels"
-version = "0.1.0-beta.1"
-dependencies = [
- "gpui",
- "gpui-component",
- "kinkan-api",
- "kinkan-core",
-]
-
-[[package]]
-name = "kinkan-ui-term"
-version = "0.1.0-beta.1"
-dependencies = [
- "gpui",
- "gpui-component",
- "kinkan-api",
-]
-
-[[package]]
-name = "kinkan-vault"
-version = "0.1.0-beta.1"
-dependencies = [
- "argon2",
- "async-trait",
- "chacha20poly1305",
- "dirs 6.0.0",
- "keyring",
- "kinkan-api",
- "rand 0.9.5",
- "rusqlite",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tracing",
- "zeroize",
-]
-
-[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3498,6 +3315,189 @@ dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
+ "zeroize",
+]
+
+[[package]]
+name = "moorline-agent"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "moorline-api",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "moorline-api"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "moorline-app"
+version = "0.1.0-beta.1"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "gpui-component",
+ "moorline-api",
+ "moorline-core",
+ "moorline-mcp",
+ "moorline-ui-panels",
+ "moorline-ui-term",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "moorline-config"
+version = "0.1.0-beta.1"
+dependencies = [
+ "dirs 6.0.0",
+ "moorline-api",
+ "serde",
+ "ssh2-config",
+ "thiserror",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "moorline-core"
+version = "0.1.0-beta.1"
+dependencies = [
+ "moorline-api",
+ "tokio",
+]
+
+[[package]]
+name = "moorline-forward"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "moorline-api",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "moorline-mcp"
+version = "0.1.0-beta.1"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "moorline-api",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "moorline-sftp"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "moorline-api",
+ "russh-sftp",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "moorline-ssh"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "moorline-api",
+ "russh",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "moorline-term"
+version = "0.1.0-beta.1"
+dependencies = [
+ "moorline-api",
+ "regex",
+ "serde",
+ "termwiz",
+ "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "wezterm-term",
+]
+
+[[package]]
+name = "moorline-testkit"
+version = "0.1.0-beta.1"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "moorline-api",
+ "tokio",
+]
+
+[[package]]
+name = "moorline-ui-panels"
+version = "0.1.0-beta.1"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "moorline-api",
+ "moorline-core",
+]
+
+[[package]]
+name = "moorline-ui-term"
+version = "0.1.0-beta.1"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "moorline-api",
+]
+
+[[package]]
+name = "moorline-vault"
+version = "0.1.0-beta.1"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "chacha20poly1305",
+ "dirs 6.0.0",
+ "keyring",
+ "moorline-api",
+ "rand 0.9.5",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
  "zeroize",
 ]
 

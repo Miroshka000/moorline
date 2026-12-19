@@ -1,0 +1,18 @@
+[package]
+name = "moorline-agent"
+description = "AgentService: tools, policy, approvals, jobs, redaction, audit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+tokio.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+tracing.workspace = true
+thiserror.workspace = true

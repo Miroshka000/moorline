@@ -1,0 +1,12 @@
+[package]
+name = "moorline-core"
+description = "Composition root: builds the Core from real or fake backends. No logic."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+tokio.workspace = true

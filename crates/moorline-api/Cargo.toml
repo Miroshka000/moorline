@@ -1,0 +1,20 @@
+[package]
+name = "moorline-api"
+description = "Frozen contracts shared by all moorline crates: ids, models, events, traits, IPC protocol."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+bytes.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["sync", "io-util"] }
+zeroize.workspace = true

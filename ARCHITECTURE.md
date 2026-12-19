@@ -1,16 +1,15 @@
-# kinkan — архитектура (v0.1.0-beta)
+# Moorline — архитектура (v0.1.0-beta)
 
-kinkan — нативный SSH/SFTP-клиент на Rust (аналог Termius) со встроенным MCP,
+Moorline — нативный SSH/SFTP-клиент на Rust (аналог Termius) со встроенным MCP,
 через который ИИ-агенты (Claude Desktop, Claude Code) управляют серверами
-инструментами, а не через сырой терминал. Рабочее имя, переименовывается в одном
-месте: `[workspace.package]` + имена крейтов.
+инструментами, а не через сырой терминал. Лицензия GPL-3.0-only (`LICENSE`).
 
 ## 1. Принципы
 
-1. **Контракты заморожены.** Все крейты общаются только через `kinkan-api`
+1. **Контракты заморожены.** Все крейты общаются только через `moorline-api`
    (трейты, типы, события, IPC). Пакет реализует трейт, но не меняет его.
-   Изменение `kinkan-api` идёт через интегратора (см. CLAUDE.md, «Запрос на изменение интерфейса»).
-2. **Ядро не знает про UI.** Ни один крейт ниже `kinkan-ui-*`/`kinkan-app` не зависит от gpui.
+   Изменение `moorline-api` идёт через интегратора (см. CLAUDE.md, «Запрос на изменение интерфейса»).
+2. **Ядро не знает про UI.** Ни один крейт ниже `moorline-ui-*`/`moorline-app` не зависит от gpui.
    UI можно заменить, не трогая ядро.
 3. **Только апстримные библиотеки, без своих форков.** Единственная git-зависимость:
    `wezterm-term`/`termwiz` (на crates.io их нет), пиннится по ревизии и не правится.
@@ -41,56 +40,56 @@ kinkan — нативный SSH/SFTP-клиент на Rust (аналог Termiu
 ## 3. Крейты и зависимости
 
 ```
-                      kinkan-api  (контракты, без логики)
+                      moorline-api  (контракты, без логики)
         ┌──────────┬──────┼───────┬─────────┬─────────┬─────────┐
-   kinkan-ssh  kinkan-sftp  kinkan-forward  kinkan-vault  kinkan-config  kinkan-term
+   moorline-ssh  moorline-sftp  moorline-forward  moorline-vault  moorline-config  moorline-term
         └──────────┴──────┬───────┴─────────┘                       │
-                     kinkan-agent                                   │
+                     moorline-agent                                   │
                           │                                         │
-   kinkan-testkit ── kinkan-core (composition root: Core из реальных или fake-бэкендов)
+   moorline-testkit ── moorline-core (composition root: Core из реальных или fake-бэкендов)
                           │
         ┌─────────────────┼──────────────────┐
-  kinkan-ui-term   kinkan-ui-panels      kinkan-mcp (lib: IPC server/client; bin: stdio MCP-мост)
+  moorline-ui-term   moorline-ui-panels      moorline-mcp (lib: IPC server/client; bin: stdio MCP-мост)
         └─────────────────┴──────────┬───────┘
-                                 kinkan-app (bin `kinkan`, а также `kinkan --headless-agent`)
+                                 moorline-app (bin `moorline`, а также `moorline --headless-agent`)
 ```
 
 Правила зависимостей:
-- Бэкенды (`ssh`, `sftp`, `forward`, `vault`, `config`, `term`) зависят **только** от `kinkan-api`
-  и внешних библиотек. `sftp`/`forward` получают каналы через трейт `SessionManager`, а не через тип из `kinkan-ssh`.
-- `kinkan-agent` зависит от `kinkan-api` (работает через трейты из `Core`).
-- `kinkan-ui-term` зависит от `kinkan-api::term`, **не** от `kinkan-term` (тестируется на fake-модели).
-- `kinkan-core` — единственное место, где называются конкретные типы бэкендов.
+- Бэкенды (`ssh`, `sftp`, `forward`, `vault`, `config`, `term`) зависят **только** от `moorline-api`
+  и внешних библиотек. `sftp`/`forward` получают каналы через трейт `SessionManager`, а не через тип из `moorline-ssh`.
+- `moorline-agent` зависит от `moorline-api` (работает через трейты из `Core`).
+- `moorline-ui-term` зависит от `moorline-api::term`, **не** от `moorline-term` (тестируется на fake-модели).
+- `moorline-core` — единственное место, где называются конкретные типы бэкендов.
 
 | Крейт | Что внутри | Реализует |
 |---|---|---|
-| `kinkan-api` | ids, model, error, event, secret, ssh, sftp, forward, store, interact, term, agent, ipc | — |
-| `kinkan-ssh` | подключение, auth (agent → ключи → пароль → keyboard-interactive), jump-цепочки, SOCKS/HTTP/ProxyCommand, keepalive, reconnect, known_hosts-проверка, shell/exec/direct-tcpip/subsystem/tcpip-forward | `SessionManager` |
-| `kinkan-sftp` | SFTP поверх `open_subsystem("sftp")`, атомарная запись, движок передач | `RemoteFsFactory`, `RemoteFs`, `TransferEngine` |
-| `kinkan-forward` | слушатели L/R, SOCKS5 (CONNECT), счётчики | `ForwardManager` |
-| `kinkan-vault` | SQLite-схема + миграции, шифрование, keyring, аудит | `Vault`, `HostStore`, `CredentialStore`, `KnownHosts`, `AuditLog` |
-| `kinkan-config` | импорт `~/.ssh/config`, `settings.toml` | `SshConfigImporter` |
-| `kinkan-term` | обёртка wezterm-term → `TerminalModel`, кодирование ввода, поиск, профили TUI | `TerminalModel`, `TuiProfiles` |
-| `kinkan-agent` | инструменты, политика, подтверждения, фоновые jobs, парсеры docker/systemd, редакция секретов | `AgentService` |
-| `kinkan-mcp` | lib: IPC-сервер (в приложении) и клиент; bin `kinkan-mcp`: rmcp stdio-сервер | — |
-| `kinkan-core` | `Core`, `CoreConfig`, `Core::fake()`, `Core::open()` | — |
-| `kinkan-testkit` | fake-реализации всех трейтов, docker-compose sshd, хелперы | все трейты (fake) |
-| `kinkan-ui-term` | gpui-вью терминала | — |
-| `kinkan-ui-panels` | gpui-панели | — |
-| `kinkan-app` | окно, раскладка, тема, палитра, unlock, настройки, лента подтверждений, headless-режим | `Interaction`, `Approver` |
+| `moorline-api` | ids, model, error, event, secret, ssh, sftp, forward, store, interact, term, agent, ipc | — |
+| `moorline-ssh` | подключение, auth (agent → ключи → пароль → keyboard-interactive), jump-цепочки, SOCKS/HTTP/ProxyCommand, keepalive, reconnect, known_hosts-проверка, shell/exec/direct-tcpip/subsystem/tcpip-forward | `SessionManager` |
+| `moorline-sftp` | SFTP поверх `open_subsystem("sftp")`, атомарная запись, движок передач | `RemoteFsFactory`, `RemoteFs`, `TransferEngine` |
+| `moorline-forward` | слушатели L/R, SOCKS5 (CONNECT), счётчики | `ForwardManager` |
+| `moorline-vault` | SQLite-схема + миграции, шифрование, keyring, аудит | `Vault`, `HostStore`, `CredentialStore`, `KnownHosts`, `AuditLog` |
+| `moorline-config` | импорт `~/.ssh/config`, `settings.toml` | `SshConfigImporter` |
+| `moorline-term` | обёртка wezterm-term → `TerminalModel`, кодирование ввода, поиск, профили TUI | `TerminalModel`, `TuiProfiles` |
+| `moorline-agent` | инструменты, политика, подтверждения, фоновые jobs, парсеры docker/systemd, редакция секретов | `AgentService` |
+| `moorline-mcp` | lib: IPC-сервер (в приложении) и клиент; bin `moorline-mcp`: rmcp stdio-сервер | — |
+| `moorline-core` | `Core`, `CoreConfig`, `Core::fake()`, `Core::open()` | — |
+| `moorline-testkit` | fake-реализации всех трейтов, docker-compose sshd, хелперы | все трейты (fake) |
+| `moorline-ui-term` | gpui-вью терминала | — |
+| `moorline-ui-panels` | gpui-панели | — |
+| `moorline-app` | окно, раскладка, тема, палитра, unlock, настройки, лента подтверждений, headless-режим | `Interaction`, `Approver` |
 
 ## 4. Потоки данных
 
 **Подключение и терминал**
 ```
-UI: клик по хосту → Core.sessions.connect(host) ──► kinkan-ssh
-   kinkan-ssh: HostStore.host() → CredentialStore.secret()/private_key()
+UI: клик по хосту → Core.sessions.connect(host) ──► moorline-ssh
+   moorline-ssh: HostStore.host() → CredentialStore.secret()/private_key()
                → KnownHosts.lookup() → при новом/изменённом ключе Interaction.confirm_host_key()
    → SessionId; CoreEvent::SessionState в broadcast
 UI: open_shell(SessionId, PtyRequest) → ShellHandle{input, output, exit}
    поток output (Bytes) → TerminalModel.advance() в отдельной tokio-задаче
    → take_damage()/take_events() → cx.notify() не чаще кадра
-   ввод: gpui Keystroke → kinkan_api::term::Key → encode_key() → ShellInput::Data
+   ввод: gpui Keystroke → moorline_api::term::Key → encode_key() → ShellInput::Data
 ```
 
 **Передача файлов** (`Endpoint::Local|Remote` × `Endpoint::Local|Remote`)
@@ -105,22 +104,22 @@ TransferEngine.start(spec) → для Remote: sessions.connect(host, reuse) → 
 
 **Агент** (Claude Desktop → сервер)
 ```
-Claude Desktop ─stdio/MCP─► kinkan-mcp (rmcp, tools = ToolName по порядку)
-   └─ local socket / named pipe, NDJSON, Hello{token} ─► kinkan-app (IpcServer)
-        └─ AgentService (kinkan-agent)
+Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp, tools = ToolName по порядку)
+   └─ local socket / named pipe, NDJSON, Hello{token} ─► moorline-app (IpcServer)
+        └─ AgentService (moorline-agent)
              1. resolve HostRef (id или точный label); Hidden → NotFound
              2. classify(tool,args) → ToolClass; needs_approval(policy, class)
              3. если нужно: Approver.request() → лента подтверждений в UI
              4. выполнить через Core (sessions/fs/transfers/forwards)
              5. обрезать/редактировать вывод, записать AuditEntry (хэш-цепочка)
-   Если приложение не запущено: мост запускает `kinkan --headless-agent`,
+   Если приложение не запущено: мост запускает `moorline --headless-agent`,
    там Approver = всегда Deny, vault разблокируется только из keyring.
 ```
 
 ## 5. MCP-интерфейс для агентов
 
 - Транспорт к Claude: **stdio** (так Claude Desktop запускает локальные серверы; MCPB-бандл `.mcpb`
-  ставится двойным кликом). Этот же бинарь подключается к Claude Code: `claude mcp add kinkan -- kinkan-mcp`.
+  ставится двойным кликом). Этот же бинарь подключается к Claude Code: `claude mcp add moorline -- moorline-mcp`.
 - Спецификация MCP 2026-07-28: сервер без состояния, долгие операции через наши `JobId`/`TransferId`
   (опрос `job_status`/`transfer_status`), а не через server-push. Не использовать устаревшие Roots/Sampling/Logging.
 - 25 инструментов, порядок фиксирован (`ToolName`), описания короткие, ответы — компактный JSON:
@@ -136,10 +135,10 @@ Claude Desktop ─stdio/MCP─► kinkan-mcp (rmcp, tools = ToolName по пор
 | Аудит | `audit_tail` | Read |
 
 - Опасные шаблоны exec (минимум): `rm -rf`, `mkfs`, `dd of=`, `shutdown|reboot|poweroff`, `:(){`,
-  `chmod -R 777 /`, `> /dev/sd`, `iptables -F`, `userdel`, `DROP DATABASE`. Список в `kinkan-agent/src/policy/danger.rs`, расширяемый в настройках.
+  `chmod -R 777 /`, `> /dev/sd`, `iptables -F`, `userdel`, `DROP DATABASE`. Список в `moorline-agent/src/policy/danger.rs`, расширяемый в настройках.
 - Ограничения ответа: stdout/stderr по 64 КиБ, `fs_read` до 1 МиБ, списки до 500 элементов с `next_cursor`.
 - Редакция: значения, похожие на приватные ключи, токены (`AKIA…`, `ghp_…`, `-----BEGIN … PRIVATE KEY-----`, `password=`), заменяются на `«redacted»` в ответах и аудите.
-- В комплекте: `packaging/mcpb/manifest.json` (сервер-бинарь `kinkan-mcp` для macOS/Windows) и
+- В комплекте: `packaging/mcpb/manifest.json` (сервер-бинарь `moorline-mcp` для macOS/Windows) и
   `packaging/skill/SKILL.md` — как агенту работать: сначала `host_status`/`logs`, потом действие; большие выводы по курсору; не повторять Dangerous без нового запроса пользователя.
 
 ## 6. Безопасность
@@ -172,20 +171,20 @@ Claude Desktop ─stdio/MCP─► kinkan-mcp (rmcp, tools = ToolName по пор
 
 ## 8. Терминал
 
-- `kinkan-term` (модель): wezterm-term за трейтом `TerminalModel`. Поддержка: true color, 256 цветов,
+- `moorline-term` (модель): wezterm-term за трейтом `TerminalModel`. Поддержка: true color, 256 цветов,
   все виды подчёркиваний, OSC 8, OSC 7 (cwd → SFTP-панель следует), OSC 52 (через вопрос), OSC 133 (зоны команд),
   OSC 9/777 уведомления, Sixel/Kitty/iTerm2-картинки, bracketed paste, все режимы мыши, focus events,
   kitty keyboard protocol, альтернативный экран, regex-поиск, выделение (символ/слово/строка/блок), scrollback 100k строк.
-- `kinkan-ui-term` (вью): рисует `visible_lines()` пачками `StyledRun` (лигатуры через шейпинг рана),
+- `moorline-ui-term` (вью): рисует `visible_lines()` пачками `StyledRun` (лигатуры через шейпинг рана),
   кэш строк по damage, картинки текстурами по `image_id`, курсор с миганием, IME, drag&drop файла → SFTP-загрузка в cwd.
 - **Оверлей для TUI:** при альтернативном экране `TuiProfiles::active_profile(command, title)` выбирает профиль,
   вью показывает плавающую панель кнопок; кнопка → `encode_button()` → байты в шелл.
-  Встроенные профили (`crates/kinkan-term/profiles/*.toml`): nano, vim/nvim, htop/btop, less/man, mc, tmux.
-  Пользовательские профили в `<config>/kinkan/profiles/` перекрывают встроенные.
+  Встроенные профили (`crates/moorline-term/profiles/*.toml`): nano, vim/nvim, htop/btop, less/man, mc, tmux.
+  Пользовательские профили в `<config>/moorline/profiles/` перекрывают встроенные.
 
 ## 9. Хранилище и данные
 
-- Файлы: `<data_dir>/kinkan/vault.sqlite`, `<config_dir>/kinkan/settings.toml`, `<config_dir>/kinkan/agent.token`, `profiles/`.
+- Файлы: `<data_dir>/moorline/vault.sqlite`, `<config_dir>/moorline/settings.toml`, `<config_dir>/moorline/agent.token`, `profiles/`.
 - SQLite-таблицы (миграции с `PRAGMA user_version`): `meta`, `hosts`, `groups`, `identities`, `secrets`, `snippets`,
   `forwards`, `known_hosts`, `audit`. Открытые поля — JSON в колонке `data`; секреты только в `secrets` (шифротекст).
 - Задел под синхронизацию (0.2, iroh): у каждой записи `id` (UUID), `updated_at`, `deleted` (tombstone) —

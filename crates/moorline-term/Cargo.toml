@@ -1,0 +1,17 @@
+[package]
+name = "moorline-term"
+description = "TerminalModel on wezterm-term plus TUI button profiles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+moorline-api = { path = "../moorline-api" }
+wezterm-term.workspace = true
+termwiz.workspace = true
+serde.workspace = true
+toml.workspace = true
+regex.workspace = true
+tracing.workspace = true
