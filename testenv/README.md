@@ -58,7 +58,10 @@ docker compose -f testenv/docker-compose.yml exec target-b tc qdisc replace dev 
 docker compose -f testenv/docker-compose.yml exec target-b tc qdisc del dev eth0 root
 ```
 
-Remove netem right after a measurement: other tests share the servers.
+Remove netem right after a measurement: other tests share the servers. `kill_ssh_sessions` drops
+every session on the server, other tests' too: keep such a test in a test binary of its own
+(cargo runs test binaries one at a time, tests inside one binary in parallel). When several
+people or agents share one testenv, run tests that delay or drop connections on a private copy.
 
 ## Running a private copy
 

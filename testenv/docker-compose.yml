@@ -2,7 +2,7 @@
 # passwordless sudo. Ports are published on 127.0.0.1 only; docker-in-docker is not published.
 #
 #   docker compose -f testenv/docker-compose.yml up -d --build --wait
-#   sh testenv/smoke.sh
+#   cargo test -p moorline-testkit -- --ignored
 #   docker compose -f testenv/docker-compose.yml down -v
 #
 # bastion   jump host (no docker, no systemd)

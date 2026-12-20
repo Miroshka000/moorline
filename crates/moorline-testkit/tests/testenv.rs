@@ -1,6 +1,7 @@
 //! e2e against the docker testenv: the three servers are up, `ssh -p` logs in with the test key
-//! (host keys checked), the bastion jumps, the targets have docker, the systemd stub and the
-//! extra shells, and the netem and session-kill helpers work. Needs the `ssh` client.
+//! (host keys checked), the bastion jumps, and the targets have docker, the systemd stub and the
+//! extra shells. Needs the `ssh` client. The netem and session-kill helpers are checked in
+//! `testenv_faults.rs`.
 //!
 //! docker compose -f testenv/docker-compose.yml up -d --build --wait
 //! cargo test -p moorline-testkit -- --ignored
@@ -11,8 +12,7 @@ use moorline_testkit::env::{
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
+use std::time::Duration;
 
 const READY: Duration = Duration::from_secs(120);
 /// Name of the bastion in the generated ssh config.
@@ -191,49 +191,5 @@ fn targets_have_docker_the_systemd_stub_nginx_and_extra_shells() {
             "command -v docker systemctl || echo none"
         ),
         "none"
-    );
-}
-
-async fn banner_time(env: &TestEnv, server: Server) -> Duration {
-    let started = Instant::now();
-    env.banner(server).await.unwrap();
-    started.elapsed()
-}
-
-#[tokio::test]
-#[ignore = "needs testenv"]
-async fn netem_delays_a_server_until_cleared() {
-    let env = TestEnv::from_env();
-    env.set_netem(Server::TargetB, "delay 100ms").await.unwrap();
-    let delayed = banner_time(&env, Server::TargetB).await;
-    env.clear_netem(Server::TargetB).await.unwrap();
-    let cleared = banner_time(&env, Server::TargetB).await;
-    assert!(
-        delayed >= Duration::from_millis(150),
-        "delayed: {delayed:?}"
-    );
-    assert!(cleared < Duration::from_millis(150), "cleared: {cleared:?}");
-}
-
-#[tokio::test]
-#[ignore = "needs testenv"]
-async fn killing_ssh_sessions_drops_open_connections() {
-    let env = TestEnv::from_env();
-    let mut stream = tokio::net::TcpStream::connect((env.host.as_str(), env.port(Server::TargetA)))
-        .await
-        .unwrap();
-    let mut banner = [0u8; 8];
-    stream.read_exact(&mut banner).await.unwrap();
-    assert_eq!(&banner, b"SSH-2.0-");
-    env.kill_ssh_sessions(Server::TargetA).await.unwrap();
-    let mut rest = Vec::new();
-    let closed = tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut rest)).await;
-    assert!(closed.is_ok(), "the connection was not dropped");
-    assert!(
-        env.banner(Server::TargetA)
-            .await
-            .unwrap()
-            .starts_with("SSH-2.0-"),
-        "sshd still listens"
     );
 }

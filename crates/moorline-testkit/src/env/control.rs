@@ -46,7 +46,8 @@ impl TestEnv {
     }
 
     /// Kills every SSH connection of `server` (its `sshd-session` processes); sshd itself keeps
-    /// listening, so clients can reconnect.
+    /// listening, so clients can reconnect. Other tests' sessions on `server` drop too: keep such
+    /// a test in a test binary of its own (cargo runs test binaries one at a time).
     pub async fn kill_ssh_sessions(&self, server: Server) -> io::Result<()> {
         let script = "pkill -x sshd-session || true";
         self.compose_exec(server, &["sh", "-c", script])
