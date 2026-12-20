@@ -1,4 +1,5 @@
 use super::HostRef;
+use crate::agent::ToolClass;
 use crate::sftp::FileEntry;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -90,4 +91,39 @@ pub enum FsOp {
 pub struct FsOpReq {
     pub host: HostRef,
     pub op: FsOp,
+}
+
+impl FsOp {
+    /// Recursive removal is Dangerous; everything else is a targeted change.
+    pub fn class(&self) -> ToolClass {
+        match self {
+            FsOp::Remove {
+                recursive: true, ..
+            } => ToolClass::Dangerous,
+            FsOp::Mkdir { .. } | FsOp::Remove { .. } | FsOp::Rename { .. } | FsOp::Chmod { .. } => {
+                ToolClass::Write
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_recursive_remove_is_dangerous() {
+        let path = || "/srv/x".to_owned();
+        let remove = |recursive| FsOp::Remove {
+            path: path(),
+            recursive,
+        };
+        assert_eq!(remove(true).class(), ToolClass::Dangerous);
+        assert_eq!(remove(false).class(), ToolClass::Write);
+        let mkdir = FsOp::Mkdir {
+            path: path(),
+            recursive: true,
+        };
+        assert_eq!(mkdir.class(), ToolClass::Write);
+    }
 }

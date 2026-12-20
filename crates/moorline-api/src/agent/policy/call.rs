@@ -1,16 +1,46 @@
 use super::{AgentMode, ToolClass};
-use crate::agent::ToolName;
+use crate::agent::{RuleSubject, ToolName};
 use crate::ids::{GroupId, HostId};
 
-/// Where a local path falls, decided by `moorline-agent` after canonicalizing it
-/// (symlinks, junctions, case on Windows).
+/// What a remote call part acts on; rules are matched against it.
+///
+/// | Tool | Subject |
+/// |---|---|
+/// | `exec` | `Command(command)` |
+/// | `fs_*`, a remote side of `transfer`, `logs` with a file | `Path(path)` (both paths of a rename: two parts) |
+/// | `docker_compose`, `docker_image_action` build | `Path(project or context dir)` |
+/// | `service_*`, `logs` with a unit | `Name(unit)` |
+/// | `docker_logs`, `docker_container_action` | `Name(container)` |
+/// | `docker_image_action`, `docker_image_transfer` | `Name(image)`; tag: `Name(target)` |
+/// | `forward_open` | `Name("L:127.0.0.1:8080:db:5432")`, `R:…`, `D:127.0.0.1:1080` |
+/// | `forward_close` | `Name(forward id)` |
+/// | `host_status`, `docker_ps`, `docker_images` | `Name("")` |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteSubject {
+    Command(String),
+    Path(String),
+    Name(String),
+}
+
+impl RemoteSubject {
+    /// The subject as rules see it.
+    pub fn prepare(&self) -> RuleSubject {
+        match self {
+            Self::Command(command) => RuleSubject::command(command),
+            Self::Path(path) => RuleSubject::remote_path(path),
+            Self::Name(name) => RuleSubject::name(name),
+        }
+    }
+}
+
+/// What `moorline-agent` learned about a local path while canonicalizing it (symlinks,
+/// junctions, case on Windows). Which paths are sensitive is decided by [`super::evaluate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LocalPathKind {
     Regular,
-    /// On the built-in or user sensitive list, or a UNC/device path, or an alternate data stream.
-    Sensitive,
-    /// Moorline's own secrets (vault database, bridge token): never readable or writable by agents.
-    MoorlineSecret,
+    /// A UNC or device path, an alternate data stream, or a path that could not be canonicalized:
+    /// always asks.
+    Special,
 }
 
 /// The facts about a host the policy needs.
@@ -26,12 +56,11 @@ pub struct HostFacts {
 /// One thing a tool call touches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallPart {
-    /// An action on a saved host. `subject` is what rules match: the command for `exec`, the
-    /// normalized path for `fs_*` and `transfer`, the unit, container or image for the others.
+    /// An action on a saved host.
     Remote {
         host: HostFacts,
         class: ToolClass,
-        subject: String,
+        subject: RemoteSubject,
     },
     /// A file on this machine that the call reads or writes. `path` is canonical, with `/`
     /// separators.

@@ -18,6 +18,13 @@ pub enum AgentMode {
     Bypass,
 }
 
+impl AgentMode {
+    /// Agents may run commands on the host, with or without a question.
+    pub fn can_run_commands(self) -> bool {
+        matches!(self, Self::Ask | Self::AutoEdits | Self::Bypass)
+    }
+}
+
 /// How agents may touch files on this machine (the user's PC). One global setting.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

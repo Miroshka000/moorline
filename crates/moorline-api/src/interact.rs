@@ -44,7 +44,7 @@ pub struct AgentSignQuestion {
     pub key_fingerprint: String,
     /// Host key fingerprint of the destination, when the client sent `session-bind@openssh.com`.
     pub destination: Option<String>,
-    /// AI agents may run commands on `forwarding_host` (its mode is above `ReadOnly`).
+    /// AI agents may run commands on `forwarding_host` (`AgentMode::can_run_commands`).
     pub agent_can_exec: bool,
 }
 
@@ -64,7 +64,6 @@ pub trait Interaction: Send + Sync + 'static {
     /// keyboard-interactive / password / key passphrase. `None` = user cancelled.
     async fn prompt(&self, q: PromptQuestion) -> Option<Vec<crate::secret::Secret>>;
     /// A signature through the forwarded agent. Asked by `moorline-ssh`, which serves the
-    /// forwarded agent channel itself, wherever agents can run commands on the host (and
-    /// everywhere if `AgentSettings::confirm_all_agent_signatures`).
+    /// forwarded agent channel itself, when `AgentSettings::signature_needs_confirmation` says so.
     async fn confirm_agent_signature(&self, q: AgentSignQuestion) -> AgentSignDecision;
 }

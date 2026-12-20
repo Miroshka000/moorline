@@ -5,31 +5,46 @@ enum GlobToken {
     Literal(char),
 }
 
-fn glob_tokens(pattern: &str) -> Vec<GlobToken> {
-    let mut tokens = Vec::with_capacity(pattern.len());
-    let mut chars = pattern.chars();
-    while let Some(c) = chars.next() {
-        tokens.push(match c {
+/// The tokens of a pattern, read lazily.
+struct GlobTokens<'a> {
+    chars: std::str::Chars<'a>,
+}
+
+impl Iterator for GlobTokens<'_> {
+    type Item = GlobToken;
+
+    fn next(&mut self) -> Option<GlobToken> {
+        let c = self.chars.next()?;
+        Some(match c {
             '*' => GlobToken::AnyRun,
             '?' => GlobToken::AnyOne,
-            '\\' => GlobToken::Literal(chars.next().unwrap_or('\\')),
+            '\\' => GlobToken::Literal(self.chars.next().unwrap_or('\\')),
             other => GlobToken::Literal(other),
-        });
+        })
     }
-    tokens
+}
+
+fn glob_tokens(pattern: &str) -> GlobTokens<'_> {
+    GlobTokens {
+        chars: pattern.chars(),
+    }
 }
 
 /// True when the pattern has an unescaped `*` or `?`.
 pub(super) fn has_wildcards(pattern: &str) -> bool {
-    glob_tokens(pattern)
-        .iter()
-        .any(|t| matches!(t, GlobToken::AnyRun | GlobToken::AnyOne))
+    glob_tokens(pattern).any(|t| matches!(t, GlobToken::AnyRun | GlobToken::AnyOne))
 }
 
 /// Glob match of the whole `text`: `*` any run (also empty), `?` one character, `\x` literal `x`.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    let tokens = glob_tokens(pattern);
     let text: Vec<char> = text.chars().collect();
+    glob_match_chars(pattern, &text, false)
+}
+
+/// [`glob_match`] on text already split into chars; `ignore_case` compares letters without case.
+pub(super) fn glob_match_chars(pattern: &str, text: &[char], ignore_case: bool) -> bool {
+    let tokens: Vec<GlobToken> = glob_tokens(pattern).collect();
+    let same = |p: char, t: char| p == t || (ignore_case && p.to_lowercase().eq(t.to_lowercase()));
     let (mut ti, mut xi) = (0, 0);
     // Last `*` seen: (its token index, the text index it currently stops at).
     let mut backtrack: Option<(usize, usize)> = None;
@@ -43,7 +58,7 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
                 ti += 1;
                 xi += 1;
             }
-            Some(GlobToken::Literal(c)) if *c == text[xi] => {
+            Some(GlobToken::Literal(c)) if same(*c, text[xi]) => {
                 ti += 1;
                 xi += 1;
             }
@@ -100,5 +115,22 @@ mod tests {
             assert!(glob_match(&glob_escape(text), text), "{text}");
         }
         assert!(!glob_match(&glob_escape("a*b"), "aXb"));
+    }
+
+    #[test]
+    fn ignore_case_folds_letters_only_when_asked() {
+        let text: Vec<char> = "C:/Users/Me/.SSH/id".chars().collect();
+        assert!(glob_match_chars("*/.ssh/*", &text, true));
+        assert!(!glob_match_chars("*/.ssh/*", &text, false));
+        let cyrillic: Vec<char> = "ПУТЬ".chars().collect();
+        assert!(glob_match_chars("путь", &cyrillic, true));
+    }
+
+    #[test]
+    fn wildcards_are_found_unless_escaped() {
+        assert!(has_wildcards("ls *"));
+        assert!(has_wildcards("h?st"));
+        assert!(!has_wildcards(r"a\*b\?c"));
+        assert!(!has_wildcards("plain"));
     }
 }

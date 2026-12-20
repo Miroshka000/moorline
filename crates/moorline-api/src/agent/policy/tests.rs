@@ -1,7 +1,7 @@
 use super::*;
-use crate::agent::{PermissionRule, RuleAction, RuleScope, ToolName};
-use crate::ids::HostId;
-use chrono::Utc;
+use crate::agent::test_support::{SHARE_RULE, host_facts, rule};
+use crate::agent::{RuleAction, RuleScope, ToolName};
+use chrono::{Duration, Utc};
 
 const MODES: [AgentMode; 5] = [
     AgentMode::Hidden,
@@ -17,25 +17,50 @@ const CLASSES: [ToolClass; 4] = [
     ToolClass::Dangerous,
 ];
 
-fn host(mode: AgentMode) -> HostFacts {
-    HostFacts {
-        id: HostId::new(),
-        mode,
-        groups: vec![],
-        tags: vec![],
+/// A decision with the grants reduced to "offered or not".
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    Allow,
+    Ask,
+    AskOnly,
+    Deny(DenyReason),
+}
+
+fn outcome(decision: Decision) -> Outcome {
+    match decision {
+        Decision::Allow => Outcome::Allow,
+        Decision::Ask { grants } if grants.is_empty() => Outcome::AskOnly,
+        Decision::Ask { .. } => Outcome::Ask,
+        Decision::Deny(reason) => Outcome::Deny(reason),
     }
 }
 
-fn remote(tool: ToolName, mode: AgentMode, class: ToolClass, subject: &str) -> PolicyCall {
+const HIDDEN: Outcome = Outcome::Deny(DenyReason::HostHidden);
+const READ_ONLY: Outcome = Outcome::Deny(DenyReason::ReadOnly);
+
+fn remote_part(host: HostFacts, class: ToolClass, subject: RemoteSubject) -> CallPart {
+    CallPart::Remote {
+        host,
+        class,
+        subject,
+    }
+}
+
+fn call(tool: ToolName, parts: Vec<CallPart>) -> PolicyCall {
     PolicyCall {
         tool,
         client: "claude-code".into(),
-        parts: vec![CallPart::Remote {
-            host: host(mode),
-            class,
-            subject: subject.into(),
-        }],
+        parts,
     }
+}
+
+fn exec_on(mode: AgentMode, class: ToolClass, command: &str) -> PolicyCall {
+    let part = remote_part(
+        host_facts(mode, &[]),
+        class,
+        RemoteSubject::Command(command.into()),
+    );
+    call(ToolName::Exec, vec![part])
 }
 
 fn local(kind: LocalPathKind, path: &str) -> CallPart {
@@ -49,31 +74,27 @@ fn with_rules(rules: &[(&str, RuleAction)]) -> AgentSettings {
     AgentSettings {
         rules: rules
             .iter()
-            .map(|(text, action)| PermissionRule::parse(text, *action, RuleScope::All).unwrap())
+            .map(|(text, action)| rule(text, *action, RuleScope::All))
             .collect(),
         ..AgentSettings::default()
     }
 }
 
-const ALLOW: Decision = Decision::Allow;
-const ASK: Decision = Decision::Ask { grantable: true };
-const ASK_ONLY: Decision = Decision::Ask { grantable: false };
-const HIDDEN: Decision = Decision::Deny(DenyReason::HostHidden);
-const READ_ONLY: Decision = Decision::Deny(DenyReason::ReadOnly);
+fn decide(settings: &AgentSettings, call: &PolicyCall) -> Outcome {
+    outcome(evaluate(settings, call, Utc::now()))
+}
 
-/// Expected decision without rules, for every mode × class.
-fn expected(mode: AgentMode, class: ToolClass) -> Decision {
+/// Expected outcome without rules, for every mode × class.
+fn expected(mode: AgentMode, class: ToolClass) -> Outcome {
     use AgentMode as M;
     use ToolClass as C;
     match (mode, class) {
         (M::Hidden, _) => HIDDEN,
-        (_, C::Read) => ALLOW,
+        (_, C::Read) => Outcome::Allow,
         (M::ReadOnly, _) => READ_ONLY,
-        (M::Ask, C::Write | C::Exec) => ASK,
-        (M::Ask | M::AutoEdits | M::Bypass, C::Dangerous) => ASK_ONLY,
-        (M::AutoEdits, C::Write) => ALLOW,
-        (M::AutoEdits, C::Exec) => ASK,
-        (M::Bypass, _) => ALLOW,
+        (_, C::Dangerous) => Outcome::AskOnly,
+        (M::Ask, _) | (M::AutoEdits, C::Exec) => Outcome::Ask,
+        (M::AutoEdits, C::Write) | (M::Bypass, _) => Outcome::Allow,
     }
 }
 
@@ -82,12 +103,8 @@ fn every_mode_and_class_without_rules() {
     let settings = AgentSettings::default();
     for mode in MODES {
         for class in CLASSES {
-            let call = remote(ToolName::Exec, mode, class, "do something");
-            assert_eq!(
-                evaluate(&settings, &call, Utc::now()),
-                expected(mode, class),
-                "{mode:?} × {class:?}"
-            );
+            let got = decide(&settings, &exec_on(mode, class, "do something"));
+            assert_eq!(got, expected(mode, class), "{mode:?} × {class:?}");
         }
     }
 }
@@ -95,213 +112,242 @@ fn every_mode_and_class_without_rules() {
 #[test]
 fn bypass_runs_dangerous_only_when_the_user_says_so() {
     let mut settings = AgentSettings::default();
-    let call = remote(
-        ToolName::Exec,
-        AgentMode::Bypass,
-        ToolClass::Dangerous,
-        "reboot",
-    );
-    assert_eq!(evaluate(&settings, &call, Utc::now()), ASK_ONLY);
+    let reboot = exec_on(AgentMode::Bypass, ToolClass::Dangerous, "reboot");
+    assert_eq!(decide(&settings, &reboot), Outcome::AskOnly);
     settings.dangerous_asks_in_bypass = false;
-    assert_eq!(evaluate(&settings, &call, Utc::now()), ALLOW);
+    assert_eq!(decide(&settings, &reboot), Outcome::Allow);
 }
 
 #[test]
 fn deny_beats_allow_and_ask_beats_allow() {
-    let now = Utc::now();
     let s = with_rules(&[
         ("exec(rm *)", RuleAction::Deny),
         ("exec", RuleAction::Allow),
         ("exec(git push*)", RuleAction::Ask),
     ]);
-    let call = |cmd| remote(ToolName::Exec, AgentMode::Ask, ToolClass::Exec, cmd);
+    let run = |cmd| decide(&s, &exec_on(AgentMode::Ask, ToolClass::Exec, cmd));
     assert_eq!(
-        evaluate(&s, &call("rm -rf /srv"), now),
-        Decision::Deny(DenyReason::Rule("exec(rm *)".into()))
+        run("rm -rf /srv"),
+        Outcome::Deny(DenyReason::Rule("exec(rm *)".into()))
     );
-    assert_eq!(evaluate(&s, &call("git push origin"), now), ASK_ONLY);
-    assert_eq!(evaluate(&s, &call("make build"), now), ALLOW);
+    assert_eq!(run("git push origin"), Outcome::AskOnly);
+    assert_eq!(run("make build"), Outcome::Allow);
 }
 
 #[test]
 fn allow_rules_do_not_lift_read_only_hidden_or_dangerous() {
-    let now = Utc::now();
     let s = with_rules(&[("exec", RuleAction::Allow)]);
-    let read_only = remote(ToolName::Exec, AgentMode::ReadOnly, ToolClass::Exec, "ls");
-    assert_eq!(evaluate(&s, &read_only, now), READ_ONLY);
-    let hidden = remote(ToolName::Exec, AgentMode::Hidden, ToolClass::Read, "ls");
-    assert_eq!(evaluate(&s, &hidden, now), HIDDEN);
-    let dangerous = remote(
-        ToolName::Exec,
-        AgentMode::AutoEdits,
-        ToolClass::Dangerous,
-        "x",
+    let run = |mode, class| decide(&s, &exec_on(mode, class, "ls"));
+    assert_eq!(run(AgentMode::ReadOnly, ToolClass::Exec), READ_ONLY);
+    assert_eq!(run(AgentMode::Hidden, ToolClass::Read), HIDDEN);
+    assert_eq!(
+        run(AgentMode::AutoEdits, ToolClass::Dangerous),
+        Outcome::AskOnly
     );
-    assert_eq!(evaluate(&s, &dangerous, now), ASK_ONLY);
 }
 
 #[test]
-fn deny_rules_apply_even_in_bypass_and_to_reads() {
+fn deny_rules_apply_in_bypass_to_reads_and_to_dotted_paths() {
     let s = with_rules(&[("fs_read(/etc/shadow)", RuleAction::Deny)]);
-    let call = remote(
-        ToolName::FsRead,
-        AgentMode::Bypass,
-        ToolClass::Read,
-        "/etc/shadow",
-    );
-    assert!(matches!(
-        evaluate(&s, &call, Utc::now()),
-        Decision::Deny(DenyReason::Rule(_))
-    ));
+    for path in ["/etc/shadow", "/etc/ssh/../shadow", "/etc/./shadow"] {
+        let part = remote_part(
+            host_facts(AgentMode::Bypass, &[]),
+            ToolClass::Read,
+            RemoteSubject::Path(path.into()),
+        );
+        assert!(
+            matches!(
+                decide(&s, &call(ToolName::FsRead, vec![part])),
+                Outcome::Deny(DenyReason::Rule(_))
+            ),
+            "{path}"
+        );
+    }
 }
 
 #[test]
 fn ask_rules_apply_in_bypass() {
     let s = with_rules(&[("service_action(*)", RuleAction::Ask)]);
-    let call = remote(
-        ToolName::ServiceAction,
-        AgentMode::Bypass,
+    let part = remote_part(
+        host_facts(AgentMode::Bypass, &[]),
         ToolClass::Write,
-        "nginx.service",
+        RemoteSubject::Name("nginx.service".into()),
     );
-    assert_eq!(evaluate(&s, &call, Utc::now()), ASK_ONLY);
+    assert_eq!(
+        decide(&s, &call(ToolName::ServiceAction, vec![part])),
+        Outcome::AskOnly
+    );
 }
 
 #[test]
-fn expired_grant_no_longer_allows() {
+fn a_grant_from_a_question_lets_the_same_call_through_until_it_expires() {
     let now = Utc::now();
+    let host = host_facts(AgentMode::Ask, &[]);
+    let make = || {
+        let subject = RemoteSubject::Command("make  build".into());
+        call(
+            ToolName::Exec,
+            vec![remote_part(host.clone(), ToolClass::Exec, subject)],
+        )
+    };
+    let Decision::Ask { grants } = evaluate(&AgentSettings::default(), &make(), now) else {
+        panic!("Ask mode must ask");
+    };
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].scope, RuleScope::Host(host.id));
     let mut s = AgentSettings::default();
-    s.rules.push(PermissionRule::exact_grant(
-        ToolName::Exec,
-        RuleScope::All,
-        "make build",
-        Some("claude-code".into()),
-        Some(now + chrono::Duration::minutes(10)),
-    ));
-    let call = remote(
-        ToolName::Exec,
-        AgentMode::Ask,
-        ToolClass::Exec,
-        "make build",
+    let expires = now + Duration::minutes(10);
+    s.rules.extend(
+        grants
+            .into_iter()
+            .map(|g| g.into_rule(Some("claude-code".into()), Some(expires))),
     );
-    assert_eq!(evaluate(&s, &call, now), ALLOW);
-    assert_eq!(
-        evaluate(&s, &call, now + chrono::Duration::minutes(11)),
-        ASK
-    );
+
+    assert_eq!(outcome(evaluate(&s, &make(), now)), Outcome::Allow);
+    let later = now + Duration::minutes(11);
+    assert_eq!(outcome(evaluate(&s, &make(), later)), Outcome::Ask);
     let other_client = PolicyCall {
         client: "claude-ai".into(),
-        ..call
+        ..make()
     };
-    assert_eq!(evaluate(&s, &other_client, now), ASK);
+    assert_eq!(outcome(evaluate(&s, &other_client, now)), Outcome::Ask);
+    let other_host = exec_on(AgentMode::Ask, ToolClass::Exec, "make build");
+    assert_eq!(outcome(evaluate(&s, &other_host, now)), Outcome::Ask);
 }
 
 #[test]
-fn local_paths_follow_access_mode_and_sensitivity() {
-    let now = Utc::now();
+fn a_path_above_its_root_is_never_offered_a_grant() {
+    let part = remote_part(
+        host_facts(AgentMode::Ask, &[]),
+        ToolClass::Write,
+        RemoteSubject::Path("/../etc/passwd".into()),
+    );
+    let decision = decide(
+        &AgentSettings::default(),
+        &call(ToolName::FsWrite, vec![part]),
+    );
+    assert_eq!(decision, Outcome::AskOnly);
+}
+
+#[test]
+fn local_paths_follow_access_mode_lists_and_kind() {
     let mut s = AgentSettings::default();
-    let call = |kind| PolicyCall {
-        tool: ToolName::Transfer,
-        client: "claude-code".into(),
-        parts: vec![local(kind, "C:/Users/me/report.txt")],
-    };
-    assert_eq!(evaluate(&s, &call(LocalPathKind::Regular), now), ASK);
-    s.local_access = LocalAccessMode::Auto;
-    assert_eq!(evaluate(&s, &call(LocalPathKind::Regular), now), ALLOW);
-    assert_eq!(evaluate(&s, &call(LocalPathKind::Sensitive), now), ASK_ONLY);
+    let copy = |path: &str, kind| call(ToolName::Transfer, vec![local(kind, path)]);
+    let report = "C:/Users/me/report.txt";
     assert_eq!(
-        evaluate(&s, &call(LocalPathKind::MoorlineSecret), now),
-        Decision::Deny(DenyReason::MoorlineSecret)
+        decide(&s, &copy(report, LocalPathKind::Regular)),
+        Outcome::Ask
+    );
+    s.local_access = LocalAccessMode::Auto;
+    assert_eq!(
+        decide(&s, &copy(report, LocalPathKind::Regular)),
+        Outcome::Allow
+    );
+    assert_eq!(
+        decide(&s, &copy("//server/share/x", LocalPathKind::Special)),
+        Outcome::AskOnly
+    );
+    let key = "C:/Users/me/.ssh/id_ed25519";
+    assert_eq!(
+        decide(&s, &copy(key, LocalPathKind::Regular)),
+        Outcome::AskOnly
+    );
+    let token = "C:/Users/me/AppData/Roaming/moorline/agent.token";
+    assert_eq!(
+        decide(&s, &copy(token, LocalPathKind::Regular)),
+        Outcome::Deny(DenyReason::MoorlineSecret)
+    );
+    s.sensitive_paths.push("*/Secrets/*".into());
+    let secret_note = "C:/Users/me/secrets/note.txt";
+    assert_eq!(
+        decide(&s, &copy(secret_note, LocalPathKind::Regular)),
+        Outcome::AskOnly
     );
 }
 
 #[test]
 fn local_allow_rule_skips_the_question_but_not_for_sensitive_paths() {
-    let now = Utc::now();
     let s = AgentSettings {
-        rules: vec![
-            PermissionRule::parse(
-                "transfer(C:/Users/me/share/*)",
-                RuleAction::Allow,
-                RuleScope::Local,
-            )
-            .unwrap(),
-        ],
+        rules: vec![rule(SHARE_RULE, RuleAction::Allow, RuleScope::Local)],
         ..AgentSettings::default()
     };
-    let call = |kind, path: &str| PolicyCall {
-        tool: ToolName::Transfer,
-        client: "x".into(),
-        parts: vec![local(kind, path)],
+    let copy = |path: &str| {
+        call(
+            ToolName::Transfer,
+            vec![local(LocalPathKind::Regular, path)],
+        )
     };
-    let share = "C:/Users/me/share/a.txt";
+    assert_eq!(decide(&s, &copy("C:/Users/me/share/a.txt")), Outcome::Allow);
     assert_eq!(
-        evaluate(&s, &call(LocalPathKind::Regular, share), now),
-        ALLOW
+        decide(&s, &copy("C:/Users/me/share/.env")),
+        Outcome::AskOnly
     );
-    assert_eq!(
-        evaluate(&s, &call(LocalPathKind::Sensitive, share), now),
-        ASK_ONLY
-    );
-    let outside = "C:/Users/me/other.txt";
-    assert_eq!(
-        evaluate(&s, &call(LocalPathKind::Regular, outside), now),
-        ASK
-    );
+    assert_eq!(decide(&s, &copy("C:/Users/me/other.txt")), Outcome::Ask);
 }
 
 #[test]
 fn multi_part_call_takes_the_strictest_part() {
-    let now = Utc::now();
     let s = AgentSettings {
         local_access: LocalAccessMode::Auto,
         ..AgentSettings::default()
     };
-    let src = CallPart::Remote {
-        host: host(AgentMode::Bypass),
-        class: ToolClass::Read,
-        subject: "/srv/a".into(),
+    let remote = |mode, class, path: &str| {
+        remote_part(
+            host_facts(mode, &[]),
+            class,
+            RemoteSubject::Path(path.into()),
+        )
     };
-    let mut call = PolicyCall {
-        tool: ToolName::Transfer,
-        client: "x".into(),
-        parts: vec![src.clone(), local(LocalPathKind::Regular, "C:/tmp/a")],
+    let mut transfer = call(
+        ToolName::Transfer,
+        vec![
+            remote(AgentMode::Bypass, ToolClass::Read, "/srv/a"),
+            local(LocalPathKind::Regular, "C:/tmp/a"),
+        ],
+    );
+    assert_eq!(decide(&s, &transfer), Outcome::Allow);
+
+    transfer
+        .parts
+        .push(remote(AgentMode::Ask, ToolClass::Write, "/srv/b"));
+    assert_eq!(decide(&s, &transfer), Outcome::Ask);
+
+    transfer
+        .parts
+        .push(local(LocalPathKind::Regular, "C:/Users/me/.ssh/x"));
+    assert_eq!(decide(&s, &transfer), Outcome::AskOnly);
+
+    transfer
+        .parts
+        .push(remote(AgentMode::ReadOnly, ToolClass::Write, "/srv/c"));
+    assert_eq!(decide(&s, &transfer), READ_ONLY);
+
+    transfer
+        .parts
+        .push(remote(AgentMode::Hidden, ToolClass::Read, "/srv/d"));
+    assert_eq!(decide(&s, &transfer), HIDDEN);
+}
+
+#[test]
+fn grants_of_two_asking_parts_are_combined() {
+    let ask = |path: &str| {
+        remote_part(
+            host_facts(AgentMode::Ask, &[]),
+            ToolClass::Write,
+            RemoteSubject::Path(path.into()),
+        )
     };
-    assert_eq!(evaluate(&s, &call, now), ALLOW);
-
-    call.parts
-        .push(local(LocalPathKind::Sensitive, "C:/Users/me/.ssh/x"));
-    call.parts.push(CallPart::Remote {
-        host: host(AgentMode::Ask),
-        class: ToolClass::Write,
-        subject: "/srv/b".into(),
-    });
-    assert_eq!(evaluate(&s, &call, now), ASK_ONLY);
-
-    call.parts.push(CallPart::Remote {
-        host: host(AgentMode::ReadOnly),
-        class: ToolClass::Write,
-        subject: "/srv/c".into(),
-    });
-    assert_eq!(evaluate(&s, &call, now), READ_ONLY);
-
-    call.parts.push(CallPart::Remote {
-        host: host(AgentMode::Hidden),
-        class: ToolClass::Read,
-        subject: "/srv/d".into(),
-    });
-    assert_eq!(evaluate(&s, &call, now), HIDDEN);
+    let transfer = call(ToolName::Transfer, vec![ask("/srv/a"), ask("/srv/b")]);
+    let Decision::Ask { grants } = evaluate(&AgentSettings::default(), &transfer, Utc::now())
+    else {
+        panic!("both parts ask");
+    };
+    let patterns: Vec<_> = grants.iter().map(|g| g.pattern.as_str()).collect();
+    assert_eq!(patterns, ["/srv/a", "/srv/b"]);
 }
 
 #[test]
 fn call_without_parts_is_allowed() {
-    let call = PolicyCall {
-        tool: ToolName::HostsList,
-        client: "x".into(),
-        parts: vec![],
-    };
-    assert_eq!(
-        evaluate(&AgentSettings::default(), &call, Utc::now()),
-        ALLOW
-    );
+    let listing = call(ToolName::HostsList, vec![]);
+    assert_eq!(decide(&AgentSettings::default(), &listing), Outcome::Allow);
 }

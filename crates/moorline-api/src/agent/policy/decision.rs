@@ -1,3 +1,5 @@
+use super::Grant;
+
 /// Why a call was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DenyReason {
@@ -15,20 +17,35 @@ pub enum DenyReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
-    /// Ask a human. `grantable`: an allow grant ("for 10 minutes", "always") would decide this
-    /// call next time. False when Dangerous, a sensitive path or an ask rule forced the question.
+    /// Ask a human. `grants` are the exact allow rules that would let this call through next
+    /// time; empty when Dangerous, a sensitive path or an ask rule forced the question.
     Ask {
-        grantable: bool,
+        grants: Vec<Grant>,
     },
     Deny(DenyReason),
 }
 
 impl Decision {
-    /// The stricter of two decisions: a hidden host hides the whole call, then any deny, then ask.
+    /// A question that no grant can answer in advance.
+    pub fn ask_only() -> Self {
+        Decision::Ask { grants: Vec::new() }
+    }
+
+    /// The UI may offer "for 10 minutes" and "always".
+    pub fn grantable(&self) -> bool {
+        matches!(self, Decision::Ask { grants } if !grants.is_empty())
+    }
+
+    /// The stricter of two decisions: a hidden host hides the whole call, then any deny, then
+    /// ask. Two questions are grantable only together.
     pub fn stricter(self, other: Decision) -> Decision {
         match (self, other) {
-            (Decision::Ask { grantable: x }, Decision::Ask { grantable: y }) => {
-                Decision::Ask { grantable: x && y }
+            (Decision::Ask { grants: mut a }, Decision::Ask { grants: b }) => {
+                if a.is_empty() || b.is_empty() {
+                    return Decision::ask_only();
+                }
+                a.extend(b);
+                Decision::Ask { grants: a }
             }
             (a, b) if b.rank() > a.rank() => b,
             (a, _) => a,

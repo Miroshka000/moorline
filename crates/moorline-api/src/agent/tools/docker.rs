@@ -1,4 +1,5 @@
 use super::HostRef;
+use crate::agent::ToolClass;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -124,4 +125,110 @@ pub struct DockerImageTransferReq {
     pub from: HostRef,
     pub to: HostRef,
     pub image: String,
+}
+
+impl ContainerAction {
+    /// Stopping or removing a container is Dangerous; the rest is a targeted change.
+    pub fn class(&self) -> ToolClass {
+        match self {
+            ContainerAction::Stop | ContainerAction::Remove => ToolClass::Dangerous,
+            ContainerAction::Start
+            | ContainerAction::Restart
+            | ContainerAction::Pause
+            | ContainerAction::Unpause => ToolClass::Write,
+        }
+    }
+}
+
+impl ImageAction {
+    /// Build runs arbitrary Dockerfile steps (Exec); push publishes and remove/prune destroy
+    /// (Dangerous); pull and tag are targeted changes.
+    pub fn class(&self) -> ToolClass {
+        match self {
+            ImageAction::Pull { .. } | ImageAction::Tag { .. } => ToolClass::Write,
+            ImageAction::Build { .. } => ToolClass::Exec,
+            ImageAction::Push { .. } | ImageAction::Remove { .. } | ImageAction::Prune { .. } => {
+                ToolClass::Dangerous
+            }
+        }
+    }
+}
+
+impl ComposeAction {
+    /// `down` is Dangerous; `ps`/`logs`/`config` only read.
+    pub fn class(&self) -> ToolClass {
+        match self {
+            ComposeAction::Ps | ComposeAction::Logs | ComposeAction::Config => ToolClass::Read,
+            ComposeAction::Up | ComposeAction::Pull | ComposeAction::Restart => ToolClass::Write,
+            ComposeAction::Down => ToolClass::Dangerous,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn container_actions_follow_the_class_table() {
+        for (action, class) in [
+            (ContainerAction::Start, ToolClass::Write),
+            (ContainerAction::Restart, ToolClass::Write),
+            (ContainerAction::Pause, ToolClass::Write),
+            (ContainerAction::Unpause, ToolClass::Write),
+            (ContainerAction::Stop, ToolClass::Dangerous),
+            (ContainerAction::Remove, ToolClass::Dangerous),
+        ] {
+            assert_eq!(action.class(), class, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn image_actions_follow_the_class_table() {
+        let image = || "app:1".to_owned();
+        for (action, class) in [
+            (ImageAction::Pull { image: image() }, ToolClass::Write),
+            (
+                ImageAction::Tag {
+                    source: image(),
+                    target: image(),
+                },
+                ToolClass::Write,
+            ),
+            (
+                ImageAction::Build {
+                    context_dir: "/srv/app".into(),
+                    tag: image(),
+                    dockerfile: None,
+                },
+                ToolClass::Exec,
+            ),
+            (ImageAction::Push { image: image() }, ToolClass::Dangerous),
+            (
+                ImageAction::Remove {
+                    image: image(),
+                    force: false,
+                },
+                ToolClass::Dangerous,
+            ),
+            (ImageAction::Prune { all: false }, ToolClass::Dangerous),
+        ] {
+            assert_eq!(action.class(), class, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn compose_actions_follow_the_class_table() {
+        for (action, class) in [
+            (ComposeAction::Ps, ToolClass::Read),
+            (ComposeAction::Logs, ToolClass::Read),
+            (ComposeAction::Config, ToolClass::Read),
+            (ComposeAction::Up, ToolClass::Write),
+            (ComposeAction::Pull, ToolClass::Write),
+            (ComposeAction::Restart, ToolClass::Write),
+            (ComposeAction::Down, ToolClass::Dangerous),
+        ] {
+            assert_eq!(action.class(), class, "{action:?}");
+        }
+    }
 }

@@ -16,8 +16,8 @@ use async_trait::async_trait;
 /// Agent forwarding: only `open_shell` channels request it (when `Host::agent_forwarding`);
 /// exec, subsystem and direct-tcpip channels never do. `moorline-ssh` serves the forwarded agent
 /// channel itself — keys from the vault, or proxied to the system agent / Pageant — and asks
-/// `Interaction::confirm_agent_signature` before each signature where agents can run commands
-/// on the host (everywhere if `AgentSettings::confirm_all_agent_signatures`).
+/// `Interaction::confirm_agent_signature` before each signature when
+/// `AgentSettings::signature_needs_confirmation` says so.
 #[async_trait]
 pub trait SessionManager: Send + Sync + 'static {
     /// The session stays up while any lease is alive.

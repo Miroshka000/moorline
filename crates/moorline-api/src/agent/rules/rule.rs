@@ -1,12 +1,10 @@
-use super::glob::has_wildcards;
-use super::{glob_escape, glob_match, is_simple_command, normalize_command};
+use super::RuleSubject;
 use crate::agent::{HostFacts, ToolName};
 use crate::ids::{GroupId, HostId};
 use crate::{KError, KResult};
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -82,24 +80,6 @@ impl PermissionRule {
         })
     }
 
-    /// An allow rule for exactly this subject: what "allow for 10 minutes" and "always" save.
-    pub fn exact_grant(
-        tool: ToolName,
-        scope: RuleScope,
-        subject: &str,
-        client: Option<String>,
-        expires_at: Option<DateTime<Utc>>,
-    ) -> Self {
-        Self {
-            tool,
-            pattern: Some(glob_escape(&normalize_subject(tool, subject))),
-            action: RuleAction::Allow,
-            scope,
-            client,
-            expires_at,
-        }
-    }
-
     /// Does the rule apply to this call part at all (tool, client, expiry, scope)?
     pub fn applies(
         &self,
@@ -115,23 +95,14 @@ impl PermissionRule {
     }
 
     /// Does the pattern match the subject, under the restrictions in the module docs?
-    pub fn matches_subject(&self, target: RuleTarget<'_>, subject: &str) -> bool {
+    pub fn matches(&self, subject: &RuleSubject) -> bool {
         let Some(pattern) = &self.pattern else {
             return true;
         };
         if self.action == RuleAction::Allow {
-            let unsafe_subject = if self.tool == ToolName::Exec {
-                has_wildcards(pattern) && !is_simple_command(subject)
-            } else {
-                has_parent_segment(subject)
-            };
-            return !unsafe_subject && glob_match(pattern, &normalize_subject(self.tool, subject));
+            return subject.admits_allow(pattern) && subject.matches_exactly(pattern);
         }
-        let subject = normalize_subject(self.tool, subject);
-        match target {
-            RuleTarget::Local => glob_match(&pattern.to_lowercase(), &subject.to_lowercase()),
-            RuleTarget::Host(_) => glob_match(pattern, &subject),
-        }
+        subject.matches_loosely(pattern)
     }
 
     fn scope_covers(&self, target: RuleTarget<'_>) -> bool {
@@ -153,16 +124,4 @@ impl fmt::Display for PermissionRule {
             None => write!(f, "{}", self.tool),
         }
     }
-}
-
-fn normalize_subject(tool: ToolName, subject: &str) -> Cow<'_, str> {
-    if tool == ToolName::Exec {
-        Cow::Owned(normalize_command(subject))
-    } else {
-        Cow::Borrowed(subject)
-    }
-}
-
-fn has_parent_segment(path: &str) -> bool {
-    path.split(['/', '\\']).any(|segment| segment == "..")
 }

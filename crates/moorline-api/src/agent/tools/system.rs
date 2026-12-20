@@ -1,4 +1,5 @@
 use super::HostRef;
+use crate::agent::ToolClass;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -61,4 +62,36 @@ pub struct LogsReq {
 pub struct TextResult {
     pub text: String,
     pub truncated: bool,
+}
+
+impl ServiceAction {
+    /// Stopping or disabling a unit is Dangerous; the rest is a targeted change.
+    pub fn class(&self) -> ToolClass {
+        match self {
+            ServiceAction::Stop | ServiceAction::Disable => ToolClass::Dangerous,
+            ServiceAction::Start
+            | ServiceAction::Restart
+            | ServiceAction::Reload
+            | ServiceAction::Enable => ToolClass::Write,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_and_disable_are_dangerous() {
+        for (action, class) in [
+            (ServiceAction::Start, ToolClass::Write),
+            (ServiceAction::Restart, ToolClass::Write),
+            (ServiceAction::Reload, ToolClass::Write),
+            (ServiceAction::Enable, ToolClass::Write),
+            (ServiceAction::Stop, ToolClass::Dangerous),
+            (ServiceAction::Disable, ToolClass::Dangerous),
+        ] {
+            assert_eq!(action.class(), class, "{action:?}");
+        }
+    }
 }

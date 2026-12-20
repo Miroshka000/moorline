@@ -16,7 +16,8 @@ pub struct AgentSettings {
     pub local_access: LocalAccessMode,
     /// Checked deny → ask → allow; within each action the first match wins.
     pub rules: Vec<PermissionRule>,
-    /// Extra sensitive local path globs, on top of the built-in list in `moorline-agent`.
+    /// Extra local paths that always ask, on top of `BUILTIN_SENSITIVE_PATHS`: globs matched
+    /// like local deny rules (without case, on canonical paths with `/` separators).
     pub sensitive_paths: Vec<String>,
     /// Ask for Dangerous calls even in `Bypass` mode.
     pub dangerous_asks_in_bypass: bool,
@@ -25,6 +26,14 @@ pub struct AgentSettings {
     /// Also confirm forwarded-agent signatures on hosts where agents cannot run commands
     /// (where they can, signatures are always confirmed).
     pub confirm_all_agent_signatures: bool,
+}
+
+impl AgentSettings {
+    /// Whether `moorline-ssh` asks the user before signing through the agent forwarded to a host
+    /// in `mode`.
+    pub fn signature_needs_confirmation(&self, mode: AgentMode) -> bool {
+        self.confirm_all_agent_signatures || mode.can_run_commands()
+    }
 }
 
 impl Default for AgentSettings {
@@ -51,5 +60,27 @@ mod tests {
         assert_eq!(s.default_mode, AgentMode::Ask);
         assert!(s.dangerous_asks_in_bypass);
         assert_eq!(s.approval_timeout_secs, DEFAULT_APPROVAL_TIMEOUT_SECS);
+    }
+
+    #[test]
+    fn signatures_are_confirmed_wherever_agents_can_run_commands() {
+        let relaxed = AgentSettings {
+            confirm_all_agent_signatures: false,
+            ..AgentSettings::default()
+        };
+        for (mode, confirmed) in [
+            (AgentMode::Hidden, false),
+            (AgentMode::ReadOnly, false),
+            (AgentMode::Ask, true),
+            (AgentMode::AutoEdits, true),
+            (AgentMode::Bypass, true),
+        ] {
+            assert_eq!(
+                relaxed.signature_needs_confirmation(mode),
+                confirmed,
+                "{mode:?}"
+            );
+            assert!(AgentSettings::default().signature_needs_confirmation(mode));
+        }
     }
 }

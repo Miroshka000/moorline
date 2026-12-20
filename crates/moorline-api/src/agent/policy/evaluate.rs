@@ -1,8 +1,8 @@
 use super::{
-    AgentMode, AgentSettings, CallPart, Decision, DenyReason, HostFacts, LocalAccessMode,
-    LocalPathKind, PolicyCall, ToolClass,
+    AgentMode, AgentSettings, BUILTIN_SENSITIVE_PATHS, CallPart, Decision, DenyReason, Grant,
+    HostFacts, LocalAccessMode, LocalPathKind, MOORLINE_SECRET_PATHS, PolicyCall, ToolClass,
 };
-use crate::agent::{PermissionRule, RuleAction, RuleTarget};
+use crate::agent::{PermissionRule, RuleAction, RuleScope, RuleSubject, RuleTarget};
 use chrono::{DateTime, Utc};
 
 /// Decide one call. Pure: same settings, call and time give the same answer.
@@ -24,8 +24,10 @@ fn evaluate_part(
             host,
             class,
             subject,
-        } => evaluate_remote(settings, call, host, *class, subject, now),
-        CallPart::Local { path, kind } => evaluate_local(settings, call, path, *kind, now),
+        } => evaluate_remote(settings, call, host, *class, &subject.prepare(), now),
+        CallPart::Local { path, kind } => {
+            evaluate_local(settings, call, &RuleSubject::local_path(path), *kind, now)
+        }
     }
 }
 
@@ -34,7 +36,7 @@ fn evaluate_remote(
     call: &PolicyCall,
     host: &HostFacts,
     class: ToolClass,
-    subject: &str,
+    subject: &RuleSubject,
     now: DateTime<Utc>,
 ) -> Decision {
     if host.mode == AgentMode::Hidden {
@@ -48,57 +50,69 @@ fn evaluate_remote(
     if host.mode == AgentMode::ReadOnly && class != ToolClass::Read {
         return Decision::Deny(DenyReason::ReadOnly);
     }
-    if rule(RuleAction::Ask).is_some() {
-        return Decision::Ask { grantable: false };
-    }
     let bypass_skips_danger = host.mode == AgentMode::Bypass && !settings.dangerous_asks_in_bypass;
-    if class == ToolClass::Dangerous && !bypass_skips_danger {
-        return Decision::Ask { grantable: false };
+    let dangerous_asks = class == ToolClass::Dangerous && !bypass_skips_danger;
+    if dangerous_asks || rule(RuleAction::Ask).is_some() {
+        return Decision::ask_only();
     }
-    if rule(RuleAction::Allow).is_some() {
+    if rule(RuleAction::Allow).is_some() || mode_runs(host.mode, class) {
         return Decision::Allow;
     }
-    mode_default(host.mode, class)
+    ask_with_grant(call, RuleScope::Host(host.id), subject)
 }
 
 fn evaluate_local(
     settings: &AgentSettings,
     call: &PolicyCall,
-    path: &str,
+    subject: &RuleSubject,
     kind: LocalPathKind,
     now: DateTime<Utc>,
 ) -> Decision {
-    let rule = |action| first_rule(settings, call, RuleTarget::Local, path, action, now);
+    let rule = |action| first_rule(settings, call, RuleTarget::Local, subject, action, now);
     if let Some(deny) = rule(RuleAction::Deny) {
         return Decision::Deny(DenyReason::Rule(deny.to_string()));
     }
-    match kind {
-        LocalPathKind::MoorlineSecret => return Decision::Deny(DenyReason::MoorlineSecret),
-        LocalPathKind::Sensitive => return Decision::Ask { grantable: false },
-        LocalPathKind::Regular => {}
+    if MOORLINE_SECRET_PATHS
+        .iter()
+        .any(|p| subject.matches_loosely(p))
+    {
+        return Decision::Deny(DenyReason::MoorlineSecret);
     }
-    if rule(RuleAction::Ask).is_some() {
-        return Decision::Ask { grantable: false };
+    let sensitive = kind == LocalPathKind::Special
+        || BUILTIN_SENSITIVE_PATHS
+            .iter()
+            .any(|p| subject.matches_loosely(p))
+        || settings
+            .sensitive_paths
+            .iter()
+            .any(|p| subject.matches_loosely(p));
+    if sensitive || rule(RuleAction::Ask).is_some() {
+        return Decision::ask_only();
     }
-    if rule(RuleAction::Allow).is_some() {
+    if rule(RuleAction::Allow).is_some() || settings.local_access == LocalAccessMode::Auto {
         return Decision::Allow;
     }
-    match settings.local_access {
-        LocalAccessMode::Ask => Decision::Ask { grantable: true },
-        LocalAccessMode::Auto => Decision::Allow,
-    }
+    ask_with_grant(call, RuleScope::Local, subject)
 }
 
-/// The mode's own answer. Reached only after hidden hosts, read-only refusals and Dangerous
-/// questions were settled above.
-fn mode_default(mode: AgentMode, class: ToolClass) -> Decision {
-    let runs = class == ToolClass::Read
+/// The mode's own answer, after hidden hosts, read-only refusals and questions were settled.
+fn mode_runs(mode: AgentMode, class: ToolClass) -> bool {
+    class == ToolClass::Read
         || mode == AgentMode::Bypass
-        || (mode == AgentMode::AutoEdits && class == ToolClass::Write);
-    if runs {
-        Decision::Allow
-    } else {
-        Decision::Ask { grantable: true }
+        || (mode == AgentMode::AutoEdits && class == ToolClass::Write)
+}
+
+/// A question that offers an exact grant for this part, when one could ever match.
+fn ask_with_grant(call: &PolicyCall, scope: RuleScope, subject: &RuleSubject) -> Decision {
+    let Some(pattern) = subject.exact_pattern() else {
+        return Decision::ask_only();
+    };
+    Decision::Ask {
+        grants: vec![Grant {
+            tool: call.tool,
+            scope,
+            pattern,
+        }],
     }
 }
 
@@ -106,13 +120,13 @@ fn first_rule<'s>(
     settings: &'s AgentSettings,
     call: &PolicyCall,
     target: RuleTarget<'_>,
-    subject: &str,
+    subject: &RuleSubject,
     action: RuleAction,
     now: DateTime<Utc>,
 ) -> Option<&'s PermissionRule> {
     settings.rules.iter().find(|rule| {
         rule.action == action
             && rule.applies(call.tool, &call.client, target, now)
-            && rule.matches_subject(target, subject)
+            && rule.matches(subject)
     })
 }

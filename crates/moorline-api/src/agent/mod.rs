@@ -15,6 +15,8 @@ mod catalog;
 mod policy;
 mod rules;
 mod service;
+#[cfg(test)]
+mod test_support;
 mod tool_name;
 mod tools;
 
