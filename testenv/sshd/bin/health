@@ -1,0 +1,8 @@
+#!/bin/bash
+# Docker health check: healthy once sshd answers with its banner.
+exec 3<>/dev/tcp/127.0.0.1/22 || exit 1
+read -r -t 5 banner <&3 || exit 1
+case $banner in
+    SSH-2.0-*) exit 0 ;;
+    *) exit 1 ;;
+esac

@@ -1,0 +1,31 @@
+# sshd of the Moorline testenv servers (bastion, target-a, target-b). Test-only.
+# Per-role additions (DOCKER_HOST) land in sshd_config.d/ at container start.
+Include /etc/ssh/sshd_config.d/*.conf
+
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_rsa_key
+
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication yes
+UsePAM yes
+TrustedUserCAKeys /etc/ssh/user_ca.pub
+
+# Jumps (direct-tcpip), -L/-R/-D, agent forwarding for the forwarded-agent tests.
+AllowTcpForwarding yes
+AllowAgentForwarding yes
+GatewayPorts clientspecified
+X11Forwarding no
+PermitTunnel no
+
+# Transfers open several connections and many channels at once.
+MaxSessions 64
+MaxStartups 200:30:400
+MaxAuthTries 20
+
+AcceptEnv LANG LC_* MOORLINE_*
+PrintMotd no
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

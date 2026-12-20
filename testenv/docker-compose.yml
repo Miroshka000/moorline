@@ -1,0 +1,97 @@
+# Moorline testenv: three OpenSSH servers for e2e tests. TEST-ONLY: fixed keys, a known password,
+# passwordless sudo. Ports are published on 127.0.0.1 only; docker-in-docker is not published.
+#
+#   docker compose -f testenv/docker-compose.yml up -d --build --wait
+#   sh testenv/smoke.sh
+#   docker compose -f testenv/docker-compose.yml down -v
+#
+# bastion   jump host (no docker, no systemd)
+# target-a  docker CLI on its own docker-in-docker (image testenv/busybox:1, container `ticker`),
+#           systemctl/journalctl stubs, passwordless sudo for `tester`
+# target-b  like target-a with an empty docker; extra users `fishuser` (fish) and `tcshuser` (tcsh)
+# nginx     static page on nginx:80, reachable from the servers (for -L / -D tests)
+#
+# Every SSH server has NET_ADMIN, so `tc netem` can add delay or loss (see testenv/README.md).
+name: moorline-testenv
+
+x-sshd: &sshd
+  build:
+    context: .
+    dockerfile: sshd/Dockerfile
+  init: true
+  cap_add: [NET_ADMIN]
+  restart: "no"
+
+x-dind: &dind
+  image: docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
+  privileged: true
+  environment:
+    # Plain TCP inside the compose network only; the port is never published.
+    DOCKER_TLS_CERTDIR: ""
+  healthcheck:
+    test: ["CMD", "docker", "info"]
+    interval: 30s
+    timeout: 10s
+    start_period: 120s
+    start_interval: 1s
+
+services:
+  bastion:
+    <<: *sshd
+    hostname: bastion
+    environment:
+      TESTENV_ROLE: bastion
+    ports:
+      - "127.0.0.1:${MOORLINE_TESTENV_BASTION_PORT:-2221}:22"
+
+  target-a:
+    <<: *sshd
+    hostname: target-a
+    environment:
+      TESTENV_ROLE: target-a
+      TESTENV_DOCKER_HOST: tcp://dind-a:2375
+    ports:
+      - "127.0.0.1:${MOORLINE_TESTENV_TARGET_A_PORT:-2222}:22"
+    depends_on:
+      dind-a:
+        condition: service_healthy
+
+  target-b:
+    <<: *sshd
+    hostname: target-b
+    environment:
+      TESTENV_ROLE: target-b
+      TESTENV_DOCKER_HOST: tcp://dind-b:2375
+    ports:
+      - "127.0.0.1:${MOORLINE_TESTENV_TARGET_B_PORT:-2223}:22"
+    depends_on:
+      dind-b:
+        condition: service_healthy
+
+  dind-a:
+    <<: *dind
+    hostname: dind-a
+
+  dind-b:
+    <<: *dind
+    hostname: dind-b
+
+  nginx:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    hostname: nginx
+    configs:
+      - source: nginx_index
+        target: /usr/share/nginx/html/index.html
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+configs:
+  nginx_index:
+    content: |
+      <!doctype html>
+      <title>moorline testenv</title>
+      <p>moorline-testenv-nginx</p>

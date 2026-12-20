@@ -1,6 +1,6 @@
 [package]
 name = "moorline-testkit"
-description = "In-memory fakes of every moorline-api trait + docker sshd harness helpers."
+description = "In-memory fakes of every moorline-api trait, fake_core(), conformance suites and the testenv helper."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,14 @@ moorline-api = { path = "../moorline-api" }
 tokio.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

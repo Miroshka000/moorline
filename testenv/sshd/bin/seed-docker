@@ -1,0 +1,34 @@
+#!/bin/sh
+# target-a only: an image and a running container in docker-in-docker, made offline (no registry),
+# for docker_ps, docker_logs and the image transfer to target-b. Idempotent.
+set -eu
+export DOCKER_HOST="${TESTENV_DOCKER_HOST:?}"
+image=testenv/busybox:1
+
+tries=0
+until docker info >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 120 ]; then
+        echo "seed-docker: no docker daemon at $DOCKER_HOST" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    root=$(mktemp -d)
+    mkdir -p "$root/bin"
+    # busybox-static: one static binary is a whole userland.
+    cp /bin/busybox "$root/bin/busybox"
+    for applet in sh echo sleep cat ls date seq wc head tail; do
+        ln -s busybox "$root/bin/$applet"
+    done
+    tar -C "$root" -c . | docker import \
+        --change 'ENV PATH=/bin' --change 'CMD ["/bin/sh"]' - "$image" >/dev/null
+    rm -rf "$root"
+fi
+
+if ! docker container inspect ticker >/dev/null 2>&1; then
+    docker run -d --name ticker --restart unless-stopped "$image" \
+        sh -c 'i=0; while true; do i=$((i + 1)); echo "tick $i"; sleep 2; done' >/dev/null
+fi

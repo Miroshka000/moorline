@@ -1,0 +1,40 @@
+#!/bin/sh
+# Image build step: the test user, keys, known hosts and demo files. Runs once, as root.
+set -eu
+keys=/testenv/keys
+
+useradd --create-home --shell /bin/bash --uid 1000 tester
+printf 'tester:%s\n' "$(cat "$keys/password")" | chpasswd
+install -d -m 700 -o tester -g tester /home/tester/.ssh
+cat "$keys/id_ed25519.pub" "$keys/id_rsa.pub" "$keys/id_ed25519_passphrase.pub" \
+    > /home/tester/.ssh/authorized_keys
+chown tester:tester /home/tester/.ssh/authorized_keys
+chmod 600 /home/tester/.ssh/authorized_keys
+
+install -m 644 "$keys/user_ca.pub" /etc/ssh/user_ca.pub
+
+# ssh between the servers (forwarded-agent tests) knows every server by its compose name.
+for server in bastion target-a target-b; do
+    for key in /testenv/hostkeys/"$server"/ssh_host_*_key.pub; do
+        printf '%s %s\n' "$server" "$(cut -d' ' -f1,2 "$key")"
+    done
+done > /etc/ssh/ssh_known_hosts
+
+# A plain log file for the `logs` tool (read over SFTP).
+install -d -m 755 /var/log/app
+i=1
+while [ "$i" -le 500 ]; do
+    printf '2026-12-20T10:%02d:%02dZ INFO app: request %d handled\n' \
+        $((i / 60 % 60)) $((i % 60)) "$i"
+    i=$((i + 1))
+done > /var/log/app/app.log
+chmod 644 /var/log/app/app.log
+
+# A compose project that needs no registry: it uses the image seeded into docker-in-docker.
+install -d -m 755 /srv/compose-demo
+cat > /srv/compose-demo/compose.yaml <<'EOF'
+services:
+  web:
+    image: testenv/busybox:1
+    command: ["sh", "-c", "while true; do echo compose-web; sleep 5; done"]
+EOF

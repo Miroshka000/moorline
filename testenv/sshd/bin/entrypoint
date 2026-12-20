@@ -1,0 +1,58 @@
+#!/bin/sh
+# Container start: set up the server for its role, then run sshd in the foreground.
+set -eu
+role=${TESTENV_ROLE:?set TESTENV_ROLE to bastion, target-a or target-b}
+bin=/opt/testenv/bin
+
+install_host_keys() {
+    for key in /testenv/hostkeys/"$role"/ssh_host_*_key; do
+        install -m 600 "$key" /etc/ssh/
+        install -m 644 "$key.pub" /etc/ssh/
+    done
+}
+
+# add_user NAME SHELL: same password and keys as `tester`.
+add_user() {
+    id "$1" >/dev/null 2>&1 && return 0
+    useradd --create-home --shell "$2" "$1"
+    printf '%s:%s\n' "$1" "$(cat /testenv/keys/password)" | chpasswd
+    install -d -m 700 -o "$1" -g "$1" "/home/$1/.ssh"
+    install -m 600 -o "$1" -g "$1" /home/tester/.ssh/authorized_keys "/home/$1/.ssh/authorized_keys"
+}
+
+setup_target() {
+    printf 'tester ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/tester
+    chmod 440 /etc/sudoers.d/tester
+    ln -sf "$bin/systemctl" /usr/local/bin/systemctl
+    ln -sf "$bin/journalctl" /usr/local/bin/journalctl
+    mkdir -p /run/systemd/system
+    "$bin/systemd-seed"
+    # sshd drops the container environment: hand DOCKER_HOST to every session explicitly.
+    printf 'SetEnv DOCKER_HOST=%s\n' "${TESTENV_DOCKER_HOST:?targets need TESTENV_DOCKER_HOST}" \
+        > /etc/ssh/sshd_config.d/docker.conf
+}
+
+install_host_keys
+case $role in
+    bastion)
+        # A plain jump host: no docker, no systemd tools (openssh-server pulls in the package).
+        rm -f /usr/bin/docker /usr/libexec/docker/cli-plugins/docker-compose \
+            /usr/bin/systemctl /usr/bin/journalctl
+        ;;
+    target-a)
+        setup_target
+        "$bin/seed-docker"
+        ;;
+    target-b)
+        setup_target
+        add_user fishuser /usr/bin/fish
+        add_user tcshuser /usr/bin/tcsh
+        ;;
+    *)
+        echo "unknown TESTENV_ROLE: $role" >&2
+        exit 1
+        ;;
+esac
+
+mkdir -p /run/sshd
+exec /usr/sbin/sshd -D -e

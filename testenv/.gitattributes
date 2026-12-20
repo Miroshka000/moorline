@@ -1,0 +1,3 @@
+# Everything here goes into Linux containers: scripts and keys must keep LF line endings
+# even on a Windows checkout with core.autocrlf=true.
+* text eol=lf
