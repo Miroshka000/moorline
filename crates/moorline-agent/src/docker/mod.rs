@@ -5,5 +5,6 @@
 mod compose;
 mod containers;
 mod image_transfer;
+mod image_words;
 mod images;
 mod parse;

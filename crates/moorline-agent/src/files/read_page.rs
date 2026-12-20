@@ -34,27 +34,12 @@ pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResul
     let start = start.min(size);
     let max_lines = req.max_lines.max(1) as usize;
     let data = read_ahead(fs, path, start, size, max_lines).await?;
-    let (mut used, lines) = page_end(&data, max_lines, DEFAULT_RESULT_BYTES);
-    if let Err(error) = std::str::from_utf8(&data[..used])
-        && error.error_len().is_none()
-        && error.valid_up_to() > 0
-    {
-        // A character cut by the budget: the next page starts with it.
-        used = error.valid_up_to();
-    }
+    let (used, lines) = page_bytes(&data, max_lines);
     let page = &data[..used];
-    let (content, is_base64, redacted) = match std::str::from_utf8(page) {
-        Ok(text) => {
-            let inside_key = start > 0 && opens_key_before(fs, path, start).await?;
-            let content = redacted_piece(text, inside_key);
-            let changed = content != text;
-            (content, false, changed)
-        }
-        Err(_) => (STANDARD.encode(page), true, false),
-    };
+    let (content, is_base64, hidden) = page_text(fs, path, start, page).await?;
     let end = start + used as u64;
     // A hash of a file whose secrets were hidden would let them be guessed offline.
-    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES && !redacted;
+    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES && !hidden;
     Ok(FsReadResult {
         path: path.to_owned(),
         total_size: size,
@@ -64,6 +49,36 @@ pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResul
         is_base64,
         sha256: whole.then(|| hex::encode(Sha256::digest(page))),
     })
+}
+
+/// How many bytes of `data` the page takes and how many whole lines they hold; a character cut
+/// by the budget waits for the next page.
+fn page_bytes(data: &[u8], max_lines: usize) -> (usize, u64) {
+    let (mut used, lines) = page_end(data, max_lines, DEFAULT_RESULT_BYTES);
+    if let Err(error) = std::str::from_utf8(&data[..used])
+        && error.error_len().is_none()
+        && error.valid_up_to() > 0
+    {
+        used = error.valid_up_to();
+    }
+    (used, lines)
+}
+
+/// The page as redacted text (also when it starts inside a key) or as base64; `true` when
+/// something was hidden.
+async fn page_text(
+    fs: &dyn RemoteFs,
+    path: &str,
+    start: u64,
+    page: &[u8],
+) -> KResult<(String, bool, bool)> {
+    let Ok(text) = std::str::from_utf8(page) else {
+        return Ok((STANDARD.encode(page), true, false));
+    };
+    let inside_key = start > 0 && opens_key_before(fs, path, start).await?;
+    let content = redacted_piece(text, inside_key);
+    let hidden = content != text;
+    Ok((content, false, hidden))
 }
 
 /// The text just before `start` leaves a private key open: a page from there starts inside it,

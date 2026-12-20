@@ -1,5 +1,6 @@
+use super::image_words::{BuildPaths, image_subject, image_words};
 use super::parse::{JSON_LINES, images};
-use crate::call::CallPlan;
+use crate::call::{CallPlan, Ticket};
 use crate::exec::JobCommand;
 use crate::files::PathPart;
 use crate::remote::LastLink;
@@ -54,30 +55,9 @@ impl AgentServiceImpl {
         let args = image_words(&req.action, None).join(" ");
         let host = self.resolve_audited(cx, tool, &req.host, &args).await?;
         let plan = CallPlan::new(tool, args);
-        let class = req.action.class();
-        let (plan, ticket, build) = match &req.action {
-            ImageAction::Build {
-                context_dir,
-                dockerfile,
-                ..
-            } => {
-                let build = BuildPaths {
-                    context: context_dir.to_string(),
-                    dockerfile: dockerfile.as_ref().map(ToString::to_string),
-                };
-                let (plan, real) = self.build_plan(cx, plan, &host, &build, class).await?;
-                let ticket = self.gate.authorize(cx, &plan).await?;
-                (plan, ticket, Some(real))
-            }
-            action => {
-                let subject = RemoteSubject::Name(image_subject(action));
-                let plan = self
-                    .on_host(cx, plan, &host, class, subject, Vec::new())
-                    .await?;
-                let ticket = self.gate.authorize(cx, &plan).await?;
-                (plan, ticket, None)
-            }
-        };
+        let (plan, ticket, build) = self
+            .authorize_image_action(cx, plan, &host, &req.action)
+            .await?;
         let result = async {
             let job = JobCommand {
                 host: host.id,
@@ -90,6 +70,37 @@ impl AgentServiceImpl {
         }
         .await;
         self.gate.finish(cx, &plan, ticket, result).await
+    }
+
+    /// The decision on an image action; a build also returns the real paths it checked.
+    async fn authorize_image_action(
+        &self,
+        cx: &CallContext,
+        plan: CallPlan,
+        host: &Host,
+        action: &ImageAction,
+    ) -> KResult<(CallPlan, Ticket, Option<BuildPaths>)> {
+        let class = action.class();
+        if let ImageAction::Build {
+            context_dir,
+            dockerfile,
+            ..
+        } = action
+        {
+            let build = BuildPaths {
+                context: context_dir.to_string(),
+                dockerfile: dockerfile.as_ref().map(ToString::to_string),
+            };
+            let (plan, real) = self.build_plan(cx, plan, host, &build, class).await?;
+            let ticket = self.gate.authorize(cx, &plan).await?;
+            return Ok((plan, ticket, Some(real)));
+        }
+        let subject = RemoteSubject::Name(image_subject(action));
+        let plan = self
+            .on_host(cx, plan, host, class, subject, Vec::new())
+            .await?;
+        let ticket = self.gate.authorize(cx, &plan).await?;
+        Ok((plan, ticket, None))
     }
 
     /// The context folder and the Dockerfile of a build in the plan; returns their real paths.
@@ -129,108 +140,5 @@ impl AgentServiceImpl {
                 dockerfile,
             },
         ))
-    }
-}
-
-/// Where a build reads from.
-struct BuildPaths {
-    context: String,
-    dockerfile: Option<String>,
-}
-
-/// What the policy matches: the image, the new name of a tag, nothing for a prune.
-fn image_subject(action: &ImageAction) -> String {
-    match action {
-        ImageAction::Pull { image }
-        | ImageAction::Push { image }
-        | ImageAction::Remove { image, .. } => image.to_string(),
-        ImageAction::Tag { target, .. } => target.to_string(),
-        ImageAction::Build { tag, .. } => tag.to_string(),
-        ImageAction::Prune { .. } => String::new(),
-    }
-}
-
-/// The docker command of an action; a build reads from `build` (real paths) when given.
-fn image_words(action: &ImageAction, build: Option<&BuildPaths>) -> Vec<String> {
-    let words: Vec<&str> = match action {
-        ImageAction::Pull { image } => vec!["docker", "pull", "--", image.as_str()],
-        ImageAction::Push { image } => vec!["docker", "push", "--", image.as_str()],
-        ImageAction::Remove { image, force } => {
-            let mut words = vec!["docker", "rmi"];
-            if *force {
-                words.push("--force");
-            }
-            words.extend(["--", image.as_str()]);
-            words
-        }
-        ImageAction::Tag { source, target } => {
-            vec!["docker", "tag", "--", source.as_str(), target.as_str()]
-        }
-        ImageAction::Build {
-            context_dir,
-            tag,
-            dockerfile,
-        } => {
-            let mut words = vec!["docker", "build", "--tag", tag.as_str()];
-            let file = build
-                .and_then(|b| b.dockerfile.as_deref())
-                .or(dockerfile.as_ref().map(|f| f.as_str()));
-            if let Some(file) = file {
-                words.extend(["--file", file]);
-            }
-            let context = build.map_or(context_dir.as_str(), |b| b.context.as_str());
-            words.extend(["--", context]);
-            words
-        }
-        ImageAction::Prune { all } => {
-            let mut words = vec!["docker", "image", "prune", "--force"];
-            if *all {
-                words.push("--all");
-            }
-            words
-        }
-    };
-    words.into_iter().map(str::to_owned).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use moorline_api::shell::{ImageRef, RemotePath};
-
-    #[test]
-    fn every_action_ends_its_options_before_the_names() {
-        let image = || ImageRef::new("app:1").unwrap();
-        let build = ImageAction::Build {
-            context_dir: RemotePath::new("/srv/app").unwrap(),
-            tag: image(),
-            dockerfile: Some(RemotePath::new("/srv/app/Dockerfile.prod").unwrap()),
-        };
-        let real = BuildPaths {
-            context: "/data/app".into(),
-            dockerfile: Some("/data/app/Dockerfile.prod".into()),
-        };
-        assert_eq!(
-            image_words(&build, Some(&real)),
-            [
-                "docker",
-                "build",
-                "--tag",
-                "app:1",
-                "--file",
-                "/data/app/Dockerfile.prod",
-                "--",
-                "/data/app"
-            ]
-        );
-        let remove = ImageAction::Remove {
-            image: image(),
-            force: true,
-        };
-        assert_eq!(
-            image_words(&remove, None),
-            ["docker", "rmi", "--force", "--", "app:1"]
-        );
-        assert_eq!(image_subject(&ImageAction::Prune { all: true }), "");
     }
 }
