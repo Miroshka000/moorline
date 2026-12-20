@@ -5,8 +5,10 @@
 
 #![allow(dead_code)]
 
+pub mod injection;
 pub mod openssh;
 pub mod sftp;
+mod ssh_config;
 
 use moorline_agent::{AgentDeps, AgentServiceImpl};
 use moorline_api::KResult;
@@ -14,13 +16,13 @@ use moorline_api::agent::{AgentMode, CallContext, ToolName, dispatch};
 use moorline_api::ids::HostId;
 use moorline_api::model::Host;
 use moorline_api::ssh::{ConnectOptions, ExecOutput, ExecRequest, SessionManager};
-use moorline_testkit::env::{FISH_USER, Server, TCSH_USER, TestEnv, TestKey, USER};
+use moorline_testkit::env::{FISH_USER, Server, TCSH_USER, TestEnv, USER};
 use moorline_testkit::fixtures::Fixtures;
 use moorline_testkit::{FakeCore, ScriptedApprover};
 use openssh::OpenSsh;
 use serde_json::{Value, json};
 use sftp::SftpFactory;
-use std::path::Path;
+use ssh_config::ssh_config;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -158,55 +160,5 @@ impl E2e {
             );
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-    }
-}
-
-/// An ssh config with a copy of the test key that only the owner can read, and known hosts
-/// made from the committed host keys.
-fn ssh_config(env: &TestEnv, dir: &Path) -> std::path::PathBuf {
-    let key = dir.join("key");
-    std::fs::write(&key, env.private_key(TestKey::Ed25519).expect("test key")).expect("key copy");
-    owner_only(&key);
-    let mut known = String::new();
-    for server in Server::ALL {
-        let line = env.host_key(server).expect("host key");
-        let key_part: Vec<&str> = line.split_whitespace().take(2).collect();
-        known += &format!(
-            "[{}]:{} {}\n",
-            env.host,
-            env.port(server),
-            key_part.join(" ")
-        );
-    }
-    let known_hosts = dir.join("known_hosts");
-    std::fs::write(&known_hosts, known).expect("known hosts");
-    let slashed = |p: &Path| p.to_string_lossy().replace('\\', "/");
-    let config = dir.join("config");
-    let text = format!(
-        "Host *\n  IdentityFile {}\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  \
-         UserKnownHostsFile {}\n  HostKeyAlgorithms ssh-ed25519\n  ConnectTimeout 20\n  LogLevel ERROR\n",
-        slashed(&key),
-        slashed(&known_hosts),
-    );
-    std::fs::write(&config, text).expect("ssh config");
-    config
-}
-
-fn owner_only(path: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
-    }
-    #[cfg(windows)]
-    {
-        let user = std::env::var("USERNAME").expect("USERNAME");
-        let status = std::process::Command::new("icacls")
-            .arg(path)
-            .args(["/inheritance:r", "/grant:r", &format!("{user}:F")])
-            .output()
-            .expect("icacls")
-            .status;
-        assert!(status.success(), "icacls");
     }
 }

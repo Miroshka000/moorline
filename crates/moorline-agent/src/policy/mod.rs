@@ -6,6 +6,7 @@
 
 mod args;
 mod danger;
+mod danger_args;
 mod exec_class;
 mod read_only;
 mod read_only_specs;
