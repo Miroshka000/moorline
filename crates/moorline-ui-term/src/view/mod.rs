@@ -1,0 +1,38 @@
+//! [`TerminalView`]: the gpui entity, its shell, input handling and what floats over the grid.
+
+mod clipboard;
+mod drop;
+mod event;
+mod frame_prep;
+mod ime;
+mod keyboard;
+mod lifecycle;
+mod links;
+mod loops;
+mod mouse;
+mod output;
+mod prompt;
+mod prompt_bar;
+mod reconnect;
+mod render;
+mod scroll;
+mod search;
+mod search_bar;
+mod selection;
+mod source;
+mod state;
+mod state_bar;
+mod terminal_view;
+mod tui_bar;
+
+pub use event::*;
+pub use source::*;
+pub use terminal_view::*;
+
+use links::HoveredLink;
+use prompt::Prompt;
+use search::SearchBar;
+use selection::SelectionDrag;
+
+#[cfg(test)]
+mod tests;
