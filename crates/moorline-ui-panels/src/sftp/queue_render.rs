@@ -124,46 +124,27 @@ impl TransferQueue {
     /// Pause or resume, and cancel, while the transfer is not finished.
     fn controls(&self, progress: &TransferProgress, cx: &mut Context<Self>) -> Vec<Button> {
         let id = progress.id;
-        let button = |name: &str, label: String, control: Control, cx: &mut Context<Self>| {
-            Button::new(element_id(&format!("transfer-{name}"), id))
-                .xsmall()
-                .ghost()
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.control(id, control, cx)))
+        let shown: &[(&str, &str, Control)] = match progress.state {
+            TransferState::Done | TransferState::Failed { .. } | TransferState::Cancelled => &[],
+            TransferState::Paused => &[
+                ("resume", "transfers.resume", Control::Resume),
+                ("cancel", "common.cancel", Control::Cancel),
+            ],
+            TransferState::Queued | TransferState::Running => &[
+                ("pause", "transfers.pause", Control::Pause),
+                ("cancel", "common.cancel", Control::Cancel),
+            ],
         };
-        match progress.state {
-            TransferState::Done | TransferState::Failed { .. } | TransferState::Cancelled => {
-                Vec::new()
-            }
-            TransferState::Paused => vec![
-                button(
-                    "resume",
-                    t!("transfers.resume").into_owned(),
-                    Control::Resume,
-                    cx,
-                ),
-                button(
-                    "cancel",
-                    t!("common.cancel").into_owned(),
-                    Control::Cancel,
-                    cx,
-                ),
-            ],
-            TransferState::Queued | TransferState::Running => vec![
-                button(
-                    "pause",
-                    t!("transfers.pause").into_owned(),
-                    Control::Pause,
-                    cx,
-                ),
-                button(
-                    "cancel",
-                    t!("common.cancel").into_owned(),
-                    Control::Cancel,
-                    cx,
-                ),
-            ],
-        }
+        (shown.iter())
+            .map(|&(name, label, control)| {
+                Button::new(element_id(&format!("transfer-{name}"), id))
+                    .xsmall()
+                    .ghost()
+                    .label(t!(label).into_owned())
+                    .debug_selector(move || format!("transfer-{name}"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.control(id, control, cx)))
+            })
+            .collect()
     }
 
     /// The panel's name for a transfer it started, else the file in flight.

@@ -2,6 +2,7 @@
 
 mod plan;
 mod render;
+mod save;
 #[cfg(test)]
 mod tests;
 mod view;

@@ -57,6 +57,7 @@ keys.damaged: The key file is damaged
 keys.no_public_key: "Put the .pub file next to this key: its public half is not in the file"
 common.ok: OK
 sftp.this_computer: This computer
+sftp.hosts_unavailable: "Hosts are not available: %{reason}"
 sftp.up: Up
 sftp.up_hint: Parent folder (Backspace)
 sftp.refresh: Refresh

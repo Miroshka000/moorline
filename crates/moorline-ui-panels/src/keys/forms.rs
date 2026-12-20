@@ -5,8 +5,9 @@ use super::texts::import_error_text;
 use super::view::{KeyForm, KeyManager, KeyManagerEvent};
 use crate::common::{Notice, pick_file_into};
 use gpui::{Context, Window};
-use moorline_api::KError;
+use moorline_api::ids::IdentityId;
 use moorline_api::secret::Secret;
+use moorline_api::{KError, KResult};
 use rust_i18n::t;
 
 impl KeyManager {
@@ -95,33 +96,40 @@ impl KeyManager {
                 .map_err(|error| KError::Invalid(import_error_text(&error)))
         });
         self.busy = true;
-        self.runtime.run_in(
-            window,
-            cx,
-            async move {
-                let key = prepared.await?;
-                identities
-                    .add_identity(key.label, key.kind, key.private_key, passphrase)
-                    .await
-            },
-            |this, result, window, cx| {
-                this.busy = false;
-                match result {
-                    Ok(id) => {
-                        this.form = KeyForm::None;
-                        // The passphrase is in the vault now; the field does not keep it.
-                        this.passphrase_input
-                            .update(cx, |input, cx| input.set_value("", window, cx));
-                        this.notice = Some(Notice::info(t!("keys.imported").into_owned()));
-                        cx.emit(KeyManagerEvent::Added(id));
-                        this.reload(cx);
-                    }
-                    Err(KError::Invalid(text)) => this.notice = Some(Notice::error_text(text)),
-                    Err(error) => this.notice = Some(Notice::error(&error)),
-                }
-                cx.notify();
-            },
-        );
+        let work = async move {
+            let key = prepared.await?;
+            identities
+                .add_identity(key.label, key.kind, key.private_key, passphrase)
+                .await
+        };
+        self.runtime
+            .run_in(window, cx, work, |this, result, window, cx| {
+                this.imported(result, window, cx)
+            });
+    }
+
+    /// After an import: the new key in the list (the passphrase field emptied) or the error.
+    fn imported(
+        &mut self,
+        result: KResult<IdentityId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = false;
+        match result {
+            Ok(id) => {
+                self.form = KeyForm::None;
+                // The passphrase is in the vault now; the field does not keep it.
+                self.passphrase_input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                self.notice = Some(Notice::info(t!("keys.imported").into_owned()));
+                cx.emit(KeyManagerEvent::Added(id));
+                self.reload(cx);
+            }
+            Err(KError::Invalid(text)) => self.notice = Some(Notice::error_text(text)),
+            Err(error) => self.notice = Some(Notice::error(&error)),
+        }
+        cx.notify();
     }
 
     pub(super) fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {

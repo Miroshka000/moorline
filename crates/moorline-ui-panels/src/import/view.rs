@@ -1,9 +1,8 @@
 //! The `~/.ssh/config` import wizard: choose a file, look at what it holds, take what you want.
 
-use super::plan::{ImportChoice, expand_home};
+use super::plan::ImportChoice;
 use crate::actions::{Cancel, PANEL, Save};
 use crate::common::{CoreRuntime, Notice, on_enter, pick_file_into};
-use crate::keys::key_file;
 use gpui::{
     AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     Stateful, Subscription, Window,
@@ -11,9 +10,8 @@ use gpui::{
 use gpui_component::input::InputState;
 use moorline_api::KResult;
 use moorline_api::core::Core;
-use moorline_api::model::{Host, Identity, IdentityKind};
+use moorline_api::model::{Host, Identity};
 use moorline_api::store::ImportPreview;
-use rust_i18n::t;
 use std::path::PathBuf;
 
 /// What the wizard tells the app.
@@ -122,57 +120,6 @@ impl ImportWizard {
         });
     }
 
-    /// Saves the checked hosts (and the jump hosts they need) and key files.
-    pub(super) fn import(&mut self, cx: &mut Context<Self>) {
-        let Some(choice) = self.choice.as_ref().filter(|_| !self.busy) else {
-            return;
-        };
-        let (hosts, added) = choice.hosts_to_save();
-        let key_files: Vec<String> = choice
-            .key_files_to_add()
-            .iter()
-            .map(|path| expand_home(path, self.home.as_deref()))
-            .collect();
-        let (store, identities) = (self.core.hosts.clone(), self.core.identities.clone());
-        let kinds = self
-            .runtime
-            .spawn_blocking(move || Ok(key_file_kinds(key_files)));
-        self.busy = true;
-        self.runtime.run(
-            cx,
-            async move {
-                let host_count = hosts.len();
-                for host in hosts {
-                    store.upsert_host(host).await?;
-                }
-                let keys = kinds.await?;
-                let key_count = keys.len();
-                for (label, kind) in keys {
-                    identities.add_identity(label, kind, None, None).await?;
-                }
-                Ok((host_count, key_count))
-            },
-            move |this, result, cx| {
-                this.busy = false;
-                match result {
-                    Ok((hosts, keys)) => {
-                        this.choice = None;
-                        this.done = Some((hosts, keys));
-                        this.notice = (!added.is_empty()).then(|| {
-                            Notice::info(
-                                t!("import.jumps_added", hosts = added.join(", ")).into_owned(),
-                            )
-                        });
-                        cx.emit(ImportEvent::Imported { hosts, keys });
-                    }
-                    Err(error) => this.notice = Some(Notice::error(&error)),
-                }
-                cx.notify();
-            },
-        );
-        cx.notify();
-    }
-
     pub(super) fn close(&mut self, cx: &mut Context<Self>) {
         cx.emit(ImportEvent::Closed);
     }
@@ -187,26 +134,4 @@ impl ImportWizard {
             .on_action(cx.listener(|this, _: &Save, _, cx| this.import(cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.close(cx)))
     }
-}
-
-/// A `KeyFile` identity for each path, named after the file; whether a passphrase protects it
-/// is read from the file when it can be (a missing file is added as unprotected). Blocking.
-fn key_file_kinds(paths: Vec<String>) -> Vec<(String, IdentityKind)> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let has_passphrase = crate::keys::read_small(&path)
-                .ok()
-                .and_then(|bytes| key_file::inspect(&String::from_utf8_lossy(&bytes)).ok())
-                .is_some_and(|info| info.encrypted);
-            let label = crate::keys::default_label(&path);
-            (
-                label,
-                IdentityKind::KeyFile {
-                    path,
-                    has_passphrase,
-                },
-            )
-        })
-        .collect()
 }

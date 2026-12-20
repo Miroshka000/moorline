@@ -2,11 +2,8 @@
 
 use super::form_view::FormInputs;
 use super::rows::{ForwardRow, merge};
-use crate::actions::{
-    Cancel, Delete, LIST, NewItem, Open, PANEL, Refresh, Save, SelectNext, SelectPrevious,
-};
-use crate::common::{BusEvent, CoreRuntime, Notice, listen, step_cursor};
-use gpui::{Context, Div, FocusHandle, InteractiveElement as _, Stateful, Task, Window};
+use crate::common::{BusEvent, CoreRuntime, Notice, listen};
+use gpui::{Context, FocusHandle, Task, Window};
 use moorline_api::KResult;
 use moorline_api::core::Core;
 use moorline_api::event::CoreEvent;
@@ -60,14 +57,6 @@ impl ForwardsPanel {
                 BusEvent::Core(_) => {}
             },
         );
-        let ticker = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(COUNTER_REFRESH).await;
-                if this.update(cx, |this, cx| this.refresh_live(cx)).is_err() {
-                    return;
-                }
-            }
-        });
         let mut panel = Self {
             core,
             runtime: CoreRuntime::current(),
@@ -82,7 +71,7 @@ impl ForwardsPanel {
             notice: None,
             confirm_delete: None,
             _bus: bus,
-            _ticker: ticker,
+            _ticker: counter_ticker(cx),
         };
         panel.reload(cx);
         panel
@@ -176,53 +165,16 @@ impl ForwardsPanel {
             },
         );
     }
+}
 
-    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        self.cursor = step_cursor(self.cursor, delta, self.rows.len());
-        self.confirm_delete = None;
-        cx.notify();
-    }
-
-    /// Enter on a row: start it if stopped, stop it if running.
-    fn toggle_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(row) = self.cursor.and_then(|i| self.rows.get(i)).cloned() else {
-            return;
-        };
-        match (&row.live, row.is_running()) {
-            (Some(live), true) => self.stop(live.id, cx),
-            _ => self.start(row.spec, cx),
+/// Reads the counters of running forwards every [`COUNTER_REFRESH`] while the panel lives.
+fn counter_ticker(cx: &mut Context<ForwardsPanel>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor().timer(COUNTER_REFRESH).await;
+            if this.update(cx, |this, cx| this.refresh_live(cx)).is_err() {
+                return;
+            }
         }
-    }
-
-    pub(super) fn wire_actions(
-        &self,
-        root: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        root.key_context(PANEL)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &NewItem, window, cx| this.open_form(window, cx)))
-            .on_action(cx.listener(|this, _: &Save, window, cx| this.submit(window, cx)))
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_form(window, cx)))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.reload(cx)))
-    }
-
-    pub(super) fn wire_list_actions(
-        &self,
-        list: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        list.key_context(LIST)
-            .track_focus(&self.list_focus)
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &Open, _, cx| this.toggle_selected(cx)))
-            .on_action(cx.listener(|this, _: &Delete, _, cx| {
-                this.confirm_delete = this
-                    .cursor
-                    .and_then(|i| this.rows.get(i))
-                    .and_then(|row| row.saved);
-                cx.notify();
-            }))
-    }
+    })
 }

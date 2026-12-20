@@ -1,12 +1,12 @@
 //! The host editor's fields as typed, and turning them back into a `Host`.
 
 use super::jumps::{self, JumpProblem};
+use super::parse::{non_empty, parse_color, parse_env, parse_keepalive, parse_port, parse_tags};
 use super::proxy::{ProxyForm, ProxyProblem};
 use chrono::{DateTime, Utc};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId, IdentityId};
 use moorline_api::model::{Host, ProxySpec};
-use moorline_api::shell::EnvName;
 use std::collections::BTreeMap;
 
 pub const DEFAULT_SSH_PORT: u16 = 22;
@@ -109,24 +109,12 @@ impl HostForm {
         Ok(base)
     }
 
-    /// Parses the fields that can be wrong; collects every problem.
+    /// Parses the fields that can be wrong; collects every problem, in the form's order.
     fn check(&self, host: HostId, others: &[Host]) -> Result<Checked, Vec<HostProblem>> {
         let mut problems = Vec::new();
-        let address = self.address.trim();
-        if address.is_empty() {
-            problems.push(HostProblem::AddressMissing);
-        } else if address.contains(char::is_whitespace) {
-            problems.push(HostProblem::AddressHasSpaces);
-        }
-        let port = noted(parse_port(&self.port), HostProblem::Port, &mut problems);
-        if self.username.trim().is_empty() {
-            problems.push(HostProblem::UserMissing);
-        }
-        let keepalive = noted(
-            parse_keepalive(&self.keepalive),
-            HostProblem::Keepalive,
-            &mut problems,
-        );
+        let port = self.check_login(&mut problems);
+        let keepalive = parse_keepalive(&self.keepalive);
+        let keepalive = noted(keepalive, HostProblem::Keepalive, &mut problems);
         let env = (parse_env(&self.env))
             .map_err(|line| problems.push(HostProblem::EnvLine(line)))
             .ok();
@@ -134,9 +122,7 @@ impl HostForm {
         if let Err(problem) = jumps::expand(host, &self.jump_hosts, others) {
             problems.push(HostProblem::Jump(problem));
         }
-        let proxy = self
-            .proxy
-            .to_spec()
+        let proxy = (self.proxy.to_spec())
             .map_err(|p| problems.push(HostProblem::Proxy(p)))
             .ok();
         match (port, keepalive, env, color, proxy) {
@@ -153,6 +139,21 @@ impl HostForm {
             }
             _ => Err(problems),
         }
+    }
+
+    /// Address, port and user; the port when it is right.
+    fn check_login(&self, problems: &mut Vec<HostProblem>) -> Option<u16> {
+        let address = self.address.trim();
+        if address.is_empty() {
+            problems.push(HostProblem::AddressMissing);
+        } else if address.contains(char::is_whitespace) {
+            problems.push(HostProblem::AddressHasSpaces);
+        }
+        let port = noted(parse_port(&self.port), HostProblem::Port, problems);
+        if self.username.trim().is_empty() {
+            problems.push(HostProblem::UserMissing);
+        }
+        port
     }
 }
 
@@ -171,71 +172,6 @@ fn noted<T>(value: Option<T>, problem: HostProblem, problems: &mut Vec<HostProbl
         problems.push(problem);
     }
     value
-}
-
-/// 1..=65535; empty means 22.
-pub fn parse_port(text: &str) -> Option<u16> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(DEFAULT_SSH_PORT);
-    }
-    text.parse().ok().filter(|port| *port != 0)
-}
-
-/// Seconds; empty or 0 means "no keepalive". `None` = not a number.
-fn parse_keepalive(text: &str) -> Option<Option<u32>> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(None);
-    }
-    text.parse::<u32>()
-        .ok()
-        .map(|secs| (secs > 0).then_some(secs))
-}
-
-/// `NAME=value` lines; blank lines are skipped. `Err(line)` names the first bad one.
-fn parse_env(text: &str) -> Result<BTreeMap<String, String>, usize> {
-    let mut env = BTreeMap::new();
-    for (index, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let (name, value) = line.split_once('=').ok_or(index + 1)?;
-        let name = EnvName::new(name.trim()).map_err(|_| index + 1)?;
-        env.insert(name.as_str().to_owned(), value.to_owned());
-    }
-    Ok(env)
-}
-
-/// `#rrggbb` or empty.
-fn parse_color(text: &str) -> Option<Option<String>> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(None);
-    }
-    let hex = text.strip_prefix('#')?;
-    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| Some(text.to_ascii_lowercase()))
-}
-
-/// Comma- or space-separated, trimmed, without duplicates, in order.
-fn parse_tags(text: &str) -> Vec<String> {
-    let mut tags: Vec<String> = Vec::new();
-    for tag in text
-        .split([',', ' '])
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-    {
-        if !tags.iter().any(|known| known == tag) {
-            tags.push(tag.to_owned());
-        }
-    }
-    tags
-}
-
-fn non_empty(text: &str) -> Option<String> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
 }
 
 #[cfg(test)]

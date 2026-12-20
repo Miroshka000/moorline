@@ -2,7 +2,7 @@
 
 use super::view::{SnippetEditor, SnippetsPanel};
 use crate::common::Notice;
-use gpui::{AppContext as _, Context, Window};
+use gpui::{App, AppContext as _, Context, Window};
 use gpui_component::input::{InputState, TextareaState};
 use moorline_api::ids::SnippetId;
 use moorline_api::model::Snippet;
@@ -65,30 +65,11 @@ impl SnippetsPanel {
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
-        let name = editor.name.read(cx).value().trim().to_owned();
-        let body = editor.body.read(cx).value().trim_end().to_owned();
-        if name.is_empty() || body.trim().is_empty() {
-            self.notice = Some(Notice::error_text(
-                t!("snippets.name_and_body").into_owned(),
-            ));
+        let Some(snippet) = editor.snippet(cx) else {
+            let text = t!("snippets.name_and_body").into_owned();
+            self.notice = Some(Notice::error_text(text));
             cx.notify();
             return;
-        }
-        let tags = editor
-            .tags
-            .read(cx)
-            .value()
-            .split([',', ' '])
-            .map(str::trim)
-            .filter(|tag| !tag.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let snippet = Snippet {
-            id: editor.id,
-            name,
-            body,
-            description: editor.description.read(cx).value().trim().to_owned(),
-            tags,
         };
         let store = self.core.hosts.clone();
         self.runtime.run_in(
@@ -106,5 +87,28 @@ impl SnippetsPanel {
                 this.reload(window, cx);
             },
         );
+    }
+}
+
+impl SnippetEditor {
+    /// The snippet as typed, if it has a name and a body.
+    fn snippet(&self, cx: &App) -> Option<Snippet> {
+        let name = self.name.read(cx).value().trim().to_owned();
+        let body = self.body.read(cx).value().trim_end().to_owned();
+        if name.is_empty() || body.trim().is_empty() {
+            return None;
+        }
+        let tags = (self.tags.read(cx).value().split([',', ' ']))
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Some(Snippet {
+            id: self.id,
+            name,
+            body,
+            description: self.description.read(cx).value().trim().to_owned(),
+            tags,
+        })
     }
 }

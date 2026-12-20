@@ -29,36 +29,37 @@ impl Render for ImportWizard {
         };
         self.wire_actions(root, cx)
             .child(header(t!("import.title").into_owned(), cx))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(div().flex_1().child(Input::new(&self.path_input).small()))
-                    .child(
-                        Button::new("import-browse")
-                            .small()
-                            .ghost()
-                            .label(t!("keys.browse").into_owned())
-                            .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
-                    )
-                    .child(
-                        Button::new("import-preview")
-                            .small()
-                            .primary()
-                            .loading(self.busy && self.choice.is_none())
-                            .label(t!("import.preview").into_owned())
-                            .on_click(cx.listener(|this, _, _, cx| this.preview(cx))),
-                    ),
-            )
+            .child(self.render_path_bar(cx))
             .children(render_notice(&self.notice, cx))
             .child(body)
     }
 }
 
 impl ImportWizard {
+    /// The config file to read, "Browse…" and "Preview".
+    fn render_path_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let browse = Button::new("import-browse")
+            .small()
+            .ghost()
+            .label(t!("keys.browse").into_owned())
+            .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
+        let preview = Button::new("import-preview")
+            .small()
+            .primary()
+            .loading(self.busy && self.choice.is_none())
+            .label(t!("import.preview").into_owned())
+            .on_click(cx.listener(|this, _, _, cx| this.preview(cx)));
+        h_flex()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(div().flex_1().child(Input::new(&self.path_input).small()))
+            .child(browse)
+            .child(preview)
+    }
+
     fn render_preview(&self, choice: &ImportChoice, cx: &mut Context<Self>) -> AnyElement {
         let hosts = (choice.preview.hosts.iter().enumerate())
             .map(|(index, host)| self.render_host(choice, index, host, cx))

@@ -4,24 +4,20 @@ use super::copy_plan::{CopyTarget, DraggedFiles};
 use super::location::Location;
 use super::pane_fs::PaneFs;
 use super::selection::Selection;
-use crate::common::{
-    BusEvent, Choice, CoreRuntime, Notice, host_title, listen, on_enter, sorted_hosts,
-};
+use crate::common::{Choice, CoreRuntime, Notice};
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Task,
+    UniformListScrollHandle, Window,
 };
-use gpui_component::IndexPath;
 use gpui_component::input::InputState;
-use gpui_component::select::{SelectEvent, SelectState};
+use gpui_component::select::{SearchableVec, SelectState};
 use moorline_api::core::Core;
-use moorline_api::event::CoreEvent;
 use moorline_api::model::Host;
 use moorline_api::sftp::FileEntry;
-use rust_i18n::t;
 use std::collections::HashSet;
 
-pub(super) type LocationSelect = SelectState<Vec<Choice<Location>>>;
+/// The location dropdown; typing part of a label filters the hosts.
+pub(super) type LocationSelect = SelectState<SearchableVec<Choice<Location>>>;
 
 /// What the pane asks of the panel around it.
 #[derive(Debug, Clone)]
@@ -62,6 +58,8 @@ pub struct FilePane {
     pub(super) loading: bool,
     pub(super) notice: Option<Notice>,
     pub(super) hosts: Vec<Host>,
+    /// Why the host list could not be read (a locked vault): the pane still works here.
+    pub(super) hosts_notice: Option<Notice>,
     pub(super) location_select: Entity<LocationSelect>,
     pub(super) path_input: Entity<InputState>,
     pub(super) name_input: Entity<InputState>,
@@ -91,36 +89,24 @@ impl FilePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let choices = location_choices(&[]);
-        let selected = choices
-            .iter()
-            .position(|c| c.value == location)
-            .map(IndexPath::new);
-        let location_select = cx.new(|cx| SelectState::new(choices, selected, window, cx));
-        let path_input = cx.new(|cx| InputState::new(window, cx));
-        let name_input = cx.new(|cx| InputState::new(window, cx));
-        let subscriptions = vec![
-            cx.subscribe_in(&location_select, window, Self::on_location_chosen),
-            on_enter(&path_input, window, cx, |this, input, window, cx| {
-                let path = input.read(cx).value().trim().to_owned();
-                this.navigate(path, window, cx);
-            }),
-            on_enter(&name_input, window, cx, |this, _, window, cx| {
-                this.commit_inline(window, cx)
-            }),
-        ];
-        let bus = listen(
-            &core,
-            window,
-            cx,
-            |this: &mut Self, event, window, cx| match event {
-                BusEvent::Core(CoreEvent::HostsChanged) | BusEvent::Resync => {
-                    this.reload_hosts(window, cx)
-                }
-                BusEvent::Core(_) => {}
-            },
-        );
-        let mut pane = Self {
+        let mut pane = Self::idle(core, side, location, window, cx);
+        pane.reload_hosts(window, cx);
+        pane.open_home(window, cx);
+        pane
+    }
+
+    /// The pane with its controls wired, before anything is read.
+    fn idle(
+        core: Core,
+        side: &'static str,
+        location: Location,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (controls, subscriptions) = Self::controls(location, window, cx);
+        let (location_select, path_input, name_input) = controls;
+        let bus = Self::follow_hosts(&core, window, cx);
+        Self {
             core,
             runtime: CoreRuntime::current(),
             focus: cx.focus_handle(),
@@ -135,6 +121,7 @@ impl FilePane {
             loading: false,
             notice: None,
             hosts: Vec::new(),
+            hosts_notice: None,
             location_select,
             path_input,
             name_input,
@@ -144,10 +131,7 @@ impl FilePane {
             generation: 0,
             _subscriptions: subscriptions,
             _bus: bus,
-        };
-        pane.reload_hosts(window, cx);
-        pane.open_home(window, cx);
-        pane
+        }
     }
 
     /// Shows `location`, starting in its home folder.
@@ -197,48 +181,4 @@ impl FilePane {
             dir: self.path.clone(),
         }
     }
-
-    fn on_location_chosen(
-        &mut self,
-        _: &Entity<LocationSelect>,
-        event: &SelectEvent<Vec<Choice<Location>>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let SelectEvent::Confirm(Some(location)) = event {
-            self.set_location(*location, window, cx);
-        }
-    }
-
-    fn reload_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hosts = self.core.hosts.clone();
-        self.runtime.run_in(
-            window,
-            cx,
-            async move { hosts.hosts().await },
-            |this, result, window, cx| {
-                // Without hosts (a locked vault) the pane still works on this machine.
-                this.hosts = result.unwrap_or_default();
-                let choices = location_choices(&this.hosts);
-                let current = this.location;
-                this.location_select.update(cx, |select, cx| {
-                    select.set_items(choices, window, cx);
-                    select.set_selected_value(&current, window, cx);
-                });
-                cx.notify();
-            },
-        );
-    }
-}
-
-/// "This computer" first, then the hosts by label.
-fn location_choices(hosts: &[Host]) -> Vec<Choice<Location>> {
-    let this_computer = SharedString::from(t!("sftp.this_computer").into_owned());
-    let mut choices = vec![Choice::new(Location::Local, this_computer)];
-    choices.extend(
-        sorted_hosts(hosts)
-            .into_iter()
-            .map(|host| Choice::new(Location::Remote(host.id), host_title(host))),
-    );
-    choices
 }

@@ -50,43 +50,24 @@ impl Inputs {
             let placeholder = placeholder.to_owned();
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
-        let label = input("web-1");
-        let address = input("203.0.113.10");
-        let port = input("22");
-        let username = input("root");
-        let tags = input("prod, web");
-        let keepalive = input("30");
-        let startup_command = input("tmux new -As main");
-        let color = input("#2563eb");
-        let proxy_address = input("proxy.example.com");
-        let proxy_port = input("1080");
-        let proxy_username = input("");
-        let proxy_command = input("ssh -W %h:%p gateway");
-        let proxy_password = cx.new(|cx| InputState::new(window, cx).masked(true));
-        let env = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .rows(ENV_ROWS)
-                .placeholder("APP_ENV=prod")
-        });
-        let notes = cx.new(|cx| TextareaState::new(window, cx).rows(NOTES_ROWS));
-        let empty_option = || Vec::<Choice<Option<GroupId>>>::new();
+        // Every `input` first: the closure holds `cx` until its last use.
         Self {
-            label,
-            address,
-            port,
-            username,
-            tags,
-            keepalive,
-            startup_command,
-            color,
-            env,
-            notes,
-            proxy_address,
-            proxy_port,
-            proxy_username,
-            proxy_password,
-            proxy_command,
-            group: cx.new(|cx| SelectState::new(empty_option(), None, window, cx)),
+            label: input("web-1"),
+            address: input("203.0.113.10"),
+            port: input("22"),
+            username: input("root"),
+            tags: input("prod, web"),
+            keepalive: input("30"),
+            startup_command: input("tmux new -As main"),
+            color: input("#2563eb"),
+            proxy_address: input("proxy.example.com"),
+            proxy_port: input("1080"),
+            proxy_username: input(""),
+            proxy_command: input("ssh -W %h:%p gateway"),
+            proxy_password: cx.new(|cx| InputState::new(window, cx).masked(true)),
+            env: cx.new(|cx| area(ENV_ROWS, "APP_ENV=prod", window, cx)),
+            notes: cx.new(|cx| area(NOTES_ROWS, "", window, cx)),
+            group: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),
             identity: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),
             proxy_identity: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),
             jump_add: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),
@@ -171,4 +152,16 @@ impl Inputs {
             notes: area(&self.notes),
         }
     }
+}
+
+/// A multi-line field of `rows` rows.
+fn area(
+    rows: usize,
+    placeholder: &str,
+    window: &mut Window,
+    cx: &mut Context<TextareaState>,
+) -> TextareaState {
+    TextareaState::new(window, cx)
+        .rows(rows)
+        .placeholder(placeholder.to_owned())
 }

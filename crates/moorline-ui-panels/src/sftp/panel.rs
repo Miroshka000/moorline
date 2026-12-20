@@ -6,13 +6,12 @@ use super::location::Location;
 use super::pane::{FilePane, FilePaneEvent};
 use super::pane_fs::PaneFs;
 use super::queue::TransferQueue;
-use super::queue_model::is_finished;
 use crate::common::{BusEvent, CoreRuntime, Notice, listen};
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use moorline_api::core::Core;
 use moorline_api::event::CoreEvent;
 use moorline_api::ids::{HostId, TransferId};
-use moorline_api::sftp::{ConflictPolicy, TransferState};
+use moorline_api::sftp::ConflictPolicy;
 use moorline_api::{KError, KResult};
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
@@ -29,7 +28,7 @@ pub struct SftpPanel {
     pub(super) pending: Option<CopyPlan>,
     pub(super) notice: Option<Notice>,
     /// Where each transfer started here lands, to refresh that pane when it is done.
-    started: HashMap<TransferId, CopyTarget>,
+    pub(super) started: HashMap<TransferId, CopyTarget>,
     _subscriptions: Vec<Subscription>,
     _bus: Task<()>,
 }
@@ -109,43 +108,34 @@ impl SftpPanel {
         let known = [&self.left, &self.right]
             .into_iter()
             .find_map(|pane| pane.read(cx).names_in(target.to, &target.dir));
-        let core = self.core.clone();
-        let listing = target.clone();
-        let work = async move {
-            let files = tokio::task::spawn_blocking(move || with_local_kinds(files))
-                .await
-                .map_err(|e| KError::Internal(format!("reading dropped files: {e}")))?;
-            let names = match known {
-                Some(names) => names,
-                None => {
-                    let fs = PaneFs::open(&core, listing.to).await?;
-                    let entries = fs.list(listing.dir.clone()).await?;
-                    entries.into_iter().map(|e| e.name).collect()
-                }
-            };
-            Ok((files, names))
-        };
-        self.runtime.run_in(
-            window,
-            cx,
-            work,
-            move |this, result: KResult<(DraggedFiles, HashSet<String>)>, window, cx| {
-                match result.map(|(files, names)| CopyPlan::new(files, target, &names)) {
-                    Ok(Ok(plan)) if plan.conflicts.is_empty() => {
-                        this.start(plan, ConflictPolicy::Fail, window, cx)
-                    }
-                    Ok(Ok(plan)) => this.pending = Some(plan),
-                    Ok(Err(CopyProblem::IntoItself(name))) => {
-                        this.notice = Some(Notice::error_text(
-                            t!("sftp.into_itself", name = name).into_owned(),
-                        ))
-                    }
-                    Ok(Err(CopyProblem::Nothing)) => {}
-                    Err(error) => this.notice = Some(Notice::error(&error)),
-                }
+        let work = kinds_and_names(self.core.clone(), files, target.clone(), known);
+        self.runtime
+            .run_in(window, cx, work, move |this, result, window, cx| {
+                let plan = result.map(|(files, names)| CopyPlan::new(files, target, &names));
+                this.planned(plan, window, cx);
                 cx.notify();
-            },
-        );
+            });
+    }
+
+    /// Starts a planned copy, or asks about the names that exist, or says why it cannot be.
+    fn planned(
+        &mut self,
+        plan: KResult<Result<CopyPlan, CopyProblem>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match plan {
+            Ok(Ok(plan)) if plan.conflicts.is_empty() => {
+                self.start(plan, ConflictPolicy::Fail, window, cx)
+            }
+            Ok(Ok(plan)) => self.pending = Some(plan),
+            Ok(Err(CopyProblem::IntoItself(name))) => {
+                let text = t!("sftp.into_itself", name = name).into_owned();
+                self.notice = Some(Notice::error_text(text));
+            }
+            Ok(Err(CopyProblem::Nothing)) => {}
+            Err(error) => self.notice = Some(Notice::error(&error)),
+        }
     }
 
     /// Answers the conflict question (`None` = cancel).
@@ -163,90 +153,23 @@ impl SftpPanel {
         }
         cx.notify();
     }
+}
 
-    /// A transfer started here finished: refresh the pane that shows its target (a failed or
-    /// cancelled copy changed nothing worth showing).
-    fn transfer_changed(
-        &mut self,
-        id: TransferId,
-        state: &TransferState,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !is_finished(state) {
-            return;
-        }
-        let Some(target) = self.started.remove(&id) else {
-            return;
-        };
-        if *state == TransferState::Done {
-            for pane in [self.left.clone(), self.right.clone()] {
-                pane.update(cx, |pane, cx| {
-                    pane.refresh_if_showing(target.to, &target.dir, window, cx)
-                });
-            }
-        }
+/// Which dropped files from this machine are folders, and the names in the target folder (the
+/// pane's if it shows that folder, else read).
+async fn kinds_and_names(
+    core: Core,
+    files: DraggedFiles,
+    target: CopyTarget,
+    known: Option<HashSet<String>>,
+) -> KResult<(DraggedFiles, HashSet<String>)> {
+    let files = tokio::task::spawn_blocking(move || with_local_kinds(files))
+        .await
+        .map_err(|e| KError::Internal(format!("reading dropped files: {e}")))?;
+    if let Some(names) = known {
+        return Ok((files, names));
     }
-
-    fn start(
-        &mut self,
-        plan: CopyPlan,
-        policy: ConflictPolicy,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let transfers = self.core.transfers.clone();
-        let titles: Vec<String> = plan
-            .items
-            .iter()
-            .map(|item| format!("{} → {}", item.name, self.place_name(&plan.target, cx)))
-            .collect();
-        let specs = plan.specs(policy);
-        let target = plan.target.clone();
-        self.notice = None;
-        self.runtime.run_in(
-            window,
-            cx,
-            async move {
-                let mut started = Vec::with_capacity(specs.len());
-                for spec in specs {
-                    started.push(transfers.start(spec).await);
-                }
-                Ok(started)
-            },
-            move |this, result: KResult<Vec<KResult<TransferId>>>, window, cx| {
-                let results = result.unwrap_or_else(|error| vec![Err(error)]);
-                for (started, title) in results.into_iter().zip(titles) {
-                    match started {
-                        Ok(id) => {
-                            this.started.insert(id, target.clone());
-                            this.queue
-                                .update(cx, |queue, cx| queue.set_title(id, title, cx));
-                            // It may have finished before its id came back to us.
-                            if let Some(progress) = this.core.transfers.status(id) {
-                                this.transfer_changed(id, &progress.state, window, cx);
-                            }
-                        }
-                        Err(error) => this.notice = Some(Notice::error(&error)),
-                    }
-                }
-                cx.notify();
-            },
-        );
-    }
-
-    /// `web-2:/tmp` or `This computer:C:\Users\me`.
-    fn place_name(&self, target: &CopyTarget, cx: &Context<Self>) -> String {
-        let host_label = target.to.host().and_then(|id| {
-            [&self.left, &self.right].into_iter().find_map(|pane| {
-                pane.read(cx)
-                    .hosts
-                    .iter()
-                    .find(|h| h.id == id)
-                    .map(|h| h.label.clone())
-            })
-        });
-        let place = host_label.unwrap_or_else(|| t!("sftp.this_computer").into_owned());
-        format!("{place}:{}", target.dir)
-    }
+    let fs = PaneFs::open(&core, target.to).await?;
+    let entries = fs.list(target.dir).await?;
+    Ok((files, entries.into_iter().map(|e| e.name).collect()))
 }

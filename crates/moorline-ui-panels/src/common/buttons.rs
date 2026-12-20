@@ -1,6 +1,9 @@
 //! The buttons every panel uses: plain small ones and the "are you sure?" pair.
 
-use gpui::{App, ClickEvent, Div, ElementId, ParentElement, SharedString, Styled, Window, div};
+use gpui::{
+    App, ClickEvent, Div, ElementId, InteractiveElement as _, ParentElement, SharedString, Styled,
+    Window, div,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Sizable as _, h_flex};
 use rust_i18n::t;
@@ -30,11 +33,13 @@ pub fn confirm_row(
         .child(
             small_button(element_id(id, "yes"), confirm)
                 .danger()
+                .debug_selector(|| format!("{id}-yes"))
                 .on_click(on_confirm),
         )
         .child(
             small_button(element_id(id, "no"), t!("common.cancel").into_owned())
                 .ghost()
+                .debug_selector(|| format!("{id}-no"))
                 .on_click(on_cancel),
         )
 }

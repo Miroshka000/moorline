@@ -1,18 +1,18 @@
 //! Drawing the forwards panel and its list.
 
+use super::render_row::state_label;
 use super::rows::{ForwardRow, describe};
 use super::view::ForwardsPanel;
 use crate::common::{
-    confirm_row, element_id, empty_state, format, header, muted, render_notice, small_button,
+    confirm_row, element_id, empty_state, header, muted, render_notice, small_button,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div,
 };
-use gpui_component::button::ButtonVariants as _;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme, h_flex, v_flex};
-use moorline_api::forward::ForwardState;
 use rust_i18n::t;
 
 impl Render for ForwardsPanel {
@@ -98,32 +98,6 @@ impl ForwardsPanel {
             .into_any_element()
     }
 
-    /// Host, route, traffic, who opened it, until when, auto start.
-    fn details(&self, row: &ForwardRow) -> Vec<String> {
-        let mut details = vec![self.host_label(row.host())];
-        if row.spec.label.is_some() {
-            details.push(describe(&row.spec.kind));
-        }
-        if let Some(live) = &row.live {
-            details.push(t!("forwards.connections", count = live.active_connections).into_owned());
-            details.push(format!(
-                "↓ {} ↑ {}",
-                format::bytes(live.bytes_in),
-                format::bytes(live.bytes_out)
-            ));
-        }
-        if let Some(client) = &row.spec.created_by {
-            details.push(t!("forwards.by_agent", client = client).into_owned());
-        }
-        if let Some(expires) = row.spec.expires_at {
-            details.push(t!("forwards.until", time = format::date(expires)).into_owned());
-        }
-        if row.spec.auto_start {
-            details.push(t!("forwards.auto").into_owned());
-        }
-        details
-    }
-
     /// Start or stop, and delete (after a question) for saved forwards.
     fn render_row_actions(
         &self,
@@ -145,60 +119,40 @@ impl ForwardsPanel {
             )
             .into_any_element();
         }
-        let toggle = match (row.is_running(), row.live.as_ref().map(|live| live.id)) {
-            (true, Some(id)) => small_button(
-                element_id("forward-stop", index),
-                t!("forwards.stop").into_owned(),
+        let delete = row.saved.map(|id| {
+            small_button(
+                element_id("forward-delete", index),
+                t!("common.delete").into_owned(),
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.stop(id, cx))),
-            _ => {
-                let spec = row.spec.clone();
-                small_button(
-                    element_id("forward-start", index),
-                    t!("forwards.start").into_owned(),
-                )
-                .primary()
-                .on_click(cx.listener(move |this, _, _, cx| this.start(spec.clone(), cx)))
-            }
-        };
+            .ghost()
+            .debug_selector(move || format!("forward-delete-{index}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.confirm_delete = Some(id);
+                cx.notify();
+            }))
+        });
         h_flex()
             .gap_1()
-            .child(toggle)
-            .when_some(row.saved, |this, id| {
-                this.child(
-                    small_button(
-                        element_id("forward-delete", index),
-                        t!("common.delete").into_owned(),
-                    )
-                    .ghost()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.confirm_delete = Some(id);
-                        cx.notify();
-                    })),
-                )
-            })
+            .child(toggle_button(index, row, cx))
+            .children(delete)
             .into_any_element()
     }
 }
 
-/// The state as one short word in its color: running green, failed red, the rest muted.
-fn state_label(row: &ForwardRow, cx: &Context<ForwardsPanel>) -> impl IntoElement {
-    let theme = cx.theme();
-    let (text, color) = match row.live.as_ref().map(|live| &live.state) {
-        Some(ForwardState::Listening { bound_port }) => (
-            t!("forwards.listening", port = bound_port).into_owned(),
-            theme.success,
-        ),
-        Some(ForwardState::Starting) => {
-            (t!("forwards.starting").into_owned(), theme.muted_foreground)
-        }
-        Some(ForwardState::Failed { error }) => (
-            t!("forwards.failed", error = error).into_owned(),
-            theme.danger,
-        ),
-        Some(ForwardState::Stopped) | None => {
-            (t!("forwards.stopped").into_owned(), theme.muted_foreground)
-        }
+/// "Stop" for a running forward, "Start" otherwise.
+fn toggle_button(index: usize, row: &ForwardRow, cx: &mut Context<ForwardsPanel>) -> Button {
+    let button = |name: &'static str, label: &str| {
+        small_button(element_id(name, index), t!(label).into_owned())
+            .debug_selector(move || format!("{name}-{index}"))
     };
-    div().flex_none().text_sm().text_color(color).child(text)
+    match (row.is_running(), row.live.as_ref().map(|live| live.id)) {
+        (true, Some(id)) => button("forward-stop", "forwards.stop")
+            .on_click(cx.listener(move |this, _, _, cx| this.stop(id, cx))),
+        _ => {
+            let spec = row.spec.clone();
+            button("forward-start", "forwards.start")
+                .primary()
+                .on_click(cx.listener(move |this, _, _, cx| this.start(spec.clone(), cx)))
+        }
+    }
 }

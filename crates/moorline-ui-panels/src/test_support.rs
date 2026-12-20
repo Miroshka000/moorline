@@ -83,6 +83,28 @@ pub fn draw(cx: &mut VisualTestContext) {
     });
 }
 
+/// `key` with the platform's command modifier: `ctrl-a` here, `cmd-a` on macOS.
+pub fn primary(key: &str) -> String {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{modifier}-{key}")
+}
+
+/// Clicks the middle of the element drawn with `selector` (drawn first, so it is current).
+pub fn click(cx: &mut VisualTestContext, selector: &str) {
+    draw(cx);
+    // `debug_bounds` takes `&'static str`; a test leaks a few short selectors.
+    let selector: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not on screen"))
+        .center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+}
+
 /// Types `text` into an input, replacing what was there.
 pub fn set_text(cx: &mut VisualTestContext, input: &Entity<InputState>, text: &str) {
     let text = text.to_owned();

@@ -57,6 +57,7 @@ keys.damaged: Файл ключа повреждён
 keys.no_public_key: "Положите рядом файл .pub: открытой части ключа в этом файле нет"
 common.ok: OK
 sftp.this_computer: Этот компьютер
+sftp.hosts_unavailable: "Хосты недоступны: %{reason}"
 sftp.up: Вверх
 sftp.up_hint: Родительская папка (Backspace)
 sftp.refresh: Обновить

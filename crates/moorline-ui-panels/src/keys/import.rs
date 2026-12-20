@@ -36,22 +36,16 @@ pub fn prepare(path: &str, label: &str, store_copy: bool) -> Result<KeyImport, K
     let text = std::str::from_utf8(bytes.expose())
         .map_err(|_| KeyImportError::Key(KeyFileError::NotAKey))?;
     let info = key_file::inspect(text).map_err(KeyImportError::Key)?;
-    let pub_line = read_line(&format!("{path}.pub"));
-    let public_key = match (info.public_key, pub_line) {
-        // The `.pub` file adds the comment the private file keeps encrypted.
-        (Some(key), Some(line)) if key_file::without_comment(&line) == key => line,
-        (Some(key), _) => key,
-        (None, Some(line)) => line,
-        (None, None) => return Err(KeyImportError::NoPublicKey),
-    };
+    let public_key = public_key_line(path, info.public_key)?;
     let label = match label.trim() {
         "" => default_label(path),
         label => label.to_owned(),
     };
     let has_passphrase = info.encrypted;
     if !store_copy {
+        let path = path.to_owned();
         let kind = IdentityKind::KeyFile {
-            path: path.to_owned(),
+            path,
             has_passphrase,
         };
         return Ok(KeyImport {
@@ -60,10 +54,37 @@ pub fn prepare(path: &str, label: &str, store_copy: bool) -> Result<KeyImport, K
             private_key: None,
         });
     }
-    let certificate = (info.format == KeyFormat::OpenSsh)
+    let kind = stored_kind(path, info.format, public_key, has_passphrase);
+    Ok(KeyImport {
+        label,
+        kind,
+        private_key: Some(bytes),
+    })
+}
+
+/// The public key to show: the key file's own (`in_file`), with the comment of the `.pub`
+/// file next to it when that is the same key; the `.pub` file alone when the key file hides
+/// its public half (PEM).
+fn public_key_line(path: &str, in_file: Option<String>) -> Result<String, KeyImportError> {
+    match (in_file, read_line(&format!("{path}.pub"))) {
+        (Some(key), Some(line)) if key_file::without_comment(&line) == key => Ok(line),
+        (Some(key), _) => Ok(key),
+        (None, Some(line)) => Ok(line),
+        (None, None) => Err(KeyImportError::NoPublicKey),
+    }
+}
+
+/// A key kept in the vault: with its certificate when an OpenSSH key has `<path>-cert.pub`.
+fn stored_kind(
+    path: &str,
+    format: KeyFormat,
+    public_key: String,
+    has_passphrase: bool,
+) -> IdentityKind {
+    let certificate = (format == KeyFormat::OpenSsh)
         .then(|| read_line(&format!("{path}-cert.pub")))
         .flatten();
-    let kind = match certificate {
+    match certificate {
         Some(certificate) => IdentityKind::Certificate {
             public_key,
             certificate,
@@ -72,12 +93,7 @@ pub fn prepare(path: &str, label: &str, store_copy: bool) -> Result<KeyImport, K
             public_key,
             has_passphrase,
         },
-    };
-    Ok(KeyImport {
-        label,
-        kind,
-        private_key: Some(bytes),
-    })
+    }
 }
 
 /// The public key line of a key file identity: its `.pub` file, else the key file itself.

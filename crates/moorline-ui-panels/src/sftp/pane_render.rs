@@ -29,6 +29,7 @@ impl Render for FilePane {
             )
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel_inline(window, cx)))
             .child(self.render_toolbar(cx))
+            .children(render_notice(&self.hosts_notice, cx))
             .children(render_notice(&self.notice, cx))
             .children(self.render_inline(cx))
             .children(self.render_confirm(cx))
@@ -71,6 +72,8 @@ impl FilePane {
             .gap_1()
             .child(
                 div()
+                    .id(element_id(side, "location"))
+                    .debug_selector(move || format!("{side}-location"))
                     .w(px(LOCATION_WIDTH))
                     .flex_none()
                     .child(Select::new(&self.location_select).small()),

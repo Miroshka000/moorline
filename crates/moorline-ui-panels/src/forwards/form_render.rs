@@ -5,7 +5,10 @@ use super::form_view::FormInputs;
 use super::view::ForwardsPanel;
 use crate::common::{field, small_button};
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Context, Div, Entity, IntoElement, ParentElement, SharedString, Styled, div, px};
+use gpui::{
+    Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement, SharedString,
+    Styled, div, px,
+};
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::select::Select;
@@ -97,6 +100,7 @@ impl ForwardsPanel {
             .child(
                 small_button("forward-submit", t!("forwards.submit").into_owned())
                     .primary()
+                    .debug_selector(|| "forward-submit".into())
                     .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
             )
             .child(
@@ -109,58 +113,60 @@ impl ForwardsPanel {
 
 /// Listen address and port; target host and port for `-L` and `-R`.
 fn render_addresses(form: &FormInputs, cx: &mut Context<ForwardsPanel>) -> Div {
-    let address = |caption: &str,
-                   input: &Entity<InputState>,
-                   which: ForwardField,
-                   cx: &mut Context<ForwardsPanel>| {
-        let caption = t!(caption).into_owned();
-        div().flex_1().child(field(
-            caption,
-            small_input(input),
-            error(form, which, "forwards.bad_address"),
-            cx,
-        ))
-    };
-    let port = |caption: &str,
-                input: &Entity<InputState>,
-                which: ForwardField,
-                cx: &mut Context<ForwardsPanel>| {
-        let caption = t!(caption).into_owned();
-        div().w(px(PORT_WIDTH)).child(field(
-            caption,
-            small_input(input),
-            error(form, which, "forwards.bad_port"),
-            cx,
-        ))
-    };
     let listen = [
-        address(
+        (
             "forwards.bind_addr",
             &form.bind_addr,
             ForwardField::BindAddr,
-            cx,
         ),
-        port(
+        (
             "forwards.bind_port",
             &form.bind_port,
             ForwardField::BindPort,
-            cx,
         ),
     ];
-    let row = h_flex().gap_3().items_start().children(listen);
-    if !form.kind.needs_target() {
-        return row;
-    }
-    row.child(address(
-        "forwards.target_host",
-        &form.target_host,
-        ForwardField::TargetHost,
-        cx,
-    ))
-    .child(port(
-        "forwards.target_port",
-        &form.target_port,
-        ForwardField::TargetPort,
+    let target = [
+        (
+            "forwards.target_host",
+            &form.target_host,
+            ForwardField::TargetHost,
+        ),
+        (
+            "forwards.target_port",
+            &form.target_port,
+            ForwardField::TargetPort,
+        ),
+    ];
+    let shown = if form.kind.needs_target() {
+        &[listen, target][..]
+    } else {
+        &[listen][..]
+    };
+    let fields: Vec<Div> = (shown.iter().flatten())
+        .map(|(caption, input, which)| address_field(form, caption, input, *which, cx))
+        .collect();
+    h_flex().gap_3().items_start().children(fields)
+}
+
+/// One field of [`render_addresses`]: a port is narrow, a host name takes the rest.
+fn address_field(
+    form: &FormInputs,
+    caption: &str,
+    input: &Entity<InputState>,
+    which: ForwardField,
+    cx: &mut Context<ForwardsPanel>,
+) -> Div {
+    let port = matches!(which, ForwardField::BindPort | ForwardField::TargetPort);
+    let (slot, problem) = if port {
+        (div().w(px(PORT_WIDTH)), "forwards.bad_port")
+    } else {
+        (div().flex_1(), "forwards.bad_address")
+    };
+    let caption = t!(caption).into_owned();
+    slot.child(field(
+        caption,
+        small_input(input),
+        error(form, which, problem),
         cx,
     ))
 }

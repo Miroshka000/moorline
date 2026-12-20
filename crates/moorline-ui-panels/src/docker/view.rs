@@ -2,12 +2,9 @@
 
 use super::command;
 use super::exec::checked;
-use super::parse::{self, image_reference};
-use crate::actions::{Cancel, Delete, LIST, Open, PANEL, Refresh, SelectNext, SelectPrevious};
-use crate::common::{CoreRuntime, Notice, step_cursor};
-use gpui::{
-    AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _, Stateful, Window,
-};
+use super::parse;
+use crate::common::{CoreRuntime, Notice};
+use gpui::{AppContext as _, Context, Entity, FocusHandle, Window};
 use gpui_component::input::InputState;
 use moorline_api::KError;
 use moorline_api::agent::{Container, ContainerAction, DockerImage};
@@ -116,7 +113,11 @@ impl DockerPanel {
             |this, output, cx| {
                 this.loading = false;
                 match checked(output).and_then(|stdout| parse::containers(&stdout)) {
-                    Ok(containers) => this.containers = containers,
+                    Ok(containers) => {
+                        // Docker may have been installed since the last look.
+                        this.missing = false;
+                        this.containers = containers;
+                    }
                     Err(error) => this.show_error(&error),
                 }
                 this.clamp_cursor();
@@ -143,12 +144,19 @@ impl DockerPanel {
         );
     }
 
+    /// A host without `docker` gets the empty state, not an error; an answer from docker
+    /// itself (`Remote`) shows it is installed after all.
     pub(super) fn show_error(&mut self, error: &KError) {
-        if matches!(error, KError::NotFound(what) if what == "docker") {
-            self.missing = true;
-            self.notice = None;
-        } else {
-            self.notice = Some(Notice::error(error));
+        match error {
+            KError::NotFound(what) if what == "docker" => {
+                self.missing = true;
+                self.notice = None;
+            }
+            KError::Remote(_) => {
+                self.missing = false;
+                self.notice = Some(Notice::error(error));
+            }
+            _ => self.notice = Some(Notice::error(error)),
         }
     }
 
@@ -169,65 +177,5 @@ impl DockerPanel {
             DockerTab::Containers => self.containers.len(),
             DockerTab::Images => self.images.len(),
         }
-    }
-
-    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        self.cursor = step_cursor(self.cursor, delta, self.row_count());
-        self.danger = None;
-        cx.notify();
-    }
-
-    fn open_selected(&mut self, cx: &mut Context<Self>) {
-        if self.tab == DockerTab::Containers
-            && let Some(container) = self.cursor.and_then(|i| self.containers.get(i))
-        {
-            let name = container.name.clone();
-            self.show_logs(name, cx);
-        }
-    }
-
-    fn delete_selected(&mut self, cx: &mut Context<Self>) {
-        match self.tab {
-            DockerTab::Containers => {
-                if let Some(container) = self.cursor.and_then(|i| self.containers.get(i)) {
-                    let name = container.name.clone();
-                    self.container_action(name, ContainerAction::Remove, false, cx);
-                }
-            }
-            DockerTab::Images => {
-                if let Some(image) = self.cursor.and_then(|i| self.images.get(i)) {
-                    let reference = image_reference(image);
-                    self.remove_image(reference, false, cx);
-                }
-            }
-        }
-    }
-
-    pub(super) fn wire_actions(
-        &self,
-        root: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        root.key_context(PANEL)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
-            .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                this.danger = None;
-                this.logs = None;
-                cx.notify();
-            }))
-    }
-
-    pub(super) fn wire_list_actions(
-        &self,
-        list: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        list.key_context(LIST)
-            .track_focus(&self.list_focus)
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &Open, _, cx| this.open_selected(cx)))
-            .on_action(cx.listener(|this, _: &Delete, _, cx| this.delete_selected(cx)))
     }
 }

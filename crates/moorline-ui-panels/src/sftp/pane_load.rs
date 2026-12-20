@@ -1,88 +1,79 @@
 //! Reading a pane's folder: connecting, listing, reconnecting, keeping the selection.
 
 use super::listing::is_hidden;
+use super::location::Location;
 use super::pane::FilePane;
 use super::pane_fs::PaneFs;
 use crate::common::Notice;
 use gpui::{Context, Window};
+use moorline_api::KError;
+use moorline_api::KResult;
+use moorline_api::core::Core;
 use moorline_api::sftp::FileEntry;
-use moorline_api::{KError, KResult};
+use std::future::Future;
+
+/// A folder as read, with the file system if it had to be opened (again) for it.
+struct Listing {
+    fs: Option<PaneFs>,
+    path: String,
+    entries: Vec<FileEntry>,
+}
 
 impl FilePane {
     /// Connects if needed, then lists the home folder.
     pub(super) fn open_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let core = self.core.clone();
-        let location = self.location;
-        let generation = self.next_generation();
-        self.loading = true;
-        self.runtime.run_in(
-            window,
-            cx,
-            async move {
-                let fs = PaneFs::open(&core, location).await?;
-                let home = fs.home().await?;
-                let entries = fs.list(home.clone()).await?;
-                Ok((fs, home, entries))
-            },
-            move |this, result: KResult<(PaneFs, String, Vec<FileEntry>)>, window, cx| {
-                if generation != this.generation {
-                    return;
-                }
-                this.loading = false;
-                match result {
-                    Ok((fs, home, entries)) => {
-                        this.fs = Some(fs);
-                        this.show(home, entries, window, cx);
-                    }
-                    Err(error) => this.notice = Some(Notice::error(&error)),
-                }
-                cx.notify();
-            },
-        );
-        cx.notify();
+        let work = home_listing(self.core.clone(), self.location);
+        self.list_with(work, None, window, cx);
     }
 
     /// Lists `path`, reconnecting once if the session dropped.
     pub(super) fn load(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(fs) = self.fs.clone() else {
-            self.open_home(window, cx);
-            return;
-        };
-        let core = self.core.clone();
-        let location = self.location;
+        self.load_after(path, None, window, cx);
+    }
+
+    /// Lists `path` after a change; `outcome` (what went wrong with the change) stays on show
+    /// over the fresh listing, which would otherwise clear it.
+    pub(super) fn load_after(
+        &mut self,
+        path: String,
+        outcome: Option<Notice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (core, location) = (self.core.clone(), self.location);
+        match self.fs.clone() {
+            Some(fs) => {
+                let work = folder_listing(core, location, fs, path);
+                self.list_with(work, outcome, window, cx);
+            }
+            None => self.list_with(home_listing(core, location), outcome, window, cx),
+        }
+    }
+
+    fn list_with(
+        &mut self,
+        work: impl Future<Output = KResult<Listing>> + Send + 'static,
+        outcome: Option<Notice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let generation = self.next_generation();
         self.loading = true;
-        self.runtime.run_in(
-            window,
-            cx,
-            async move {
-                let path = fs.resolve(path).await?;
-                match fs.list(path.clone()).await {
-                    Err(KError::Disconnected) => {
-                        let fs = PaneFs::open(&core, location).await?;
-                        let entries = fs.list(path.clone()).await?;
-                        Ok((Some(fs), path, entries))
-                    }
-                    listed => Ok((None, path, listed?)),
-                }
-            },
-            move |this, result: KResult<(Option<PaneFs>, String, Vec<FileEntry>)>, window, cx| {
+        self.runtime
+            .run_in(window, cx, work, move |this, result, window, cx| {
                 if generation != this.generation {
                     return;
                 }
                 this.loading = false;
                 match result {
-                    Ok((reopened, path, entries)) => {
-                        if let Some(fs) = reopened {
-                            this.fs = Some(fs);
-                        }
-                        this.show(path, entries, window, cx);
-                    }
+                    Ok(listing) => this.show(listing, window, cx),
                     Err(error) => this.notice = Some(Notice::error(&error)),
                 }
+                if outcome.is_some() {
+                    this.notice = outcome;
+                }
                 cx.notify();
-            },
-        );
+            });
         cx.notify();
     }
 
@@ -91,21 +82,19 @@ impl FilePane {
         self.generation
     }
 
-    fn show(
-        &mut self,
-        path: String,
-        entries: Vec<FileEntry>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let same_folder = path == self.path;
+    /// Shows a listing; the cursor stays on the same name when the folder is the same.
+    fn show(&mut self, listing: Listing, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(fs) = listing.fs {
+            self.fs = Some(fs);
+        }
+        let same_folder = listing.path == self.path;
         let cursor_name = self
             .selection
             .cursor()
             .and_then(|index| self.entry(index))
             .map(|entry| entry.name.clone());
-        self.path = path;
-        self.entries = entries;
+        self.path = listing.path;
+        self.entries = listing.entries;
         self.notice = None;
         self.update_visible();
         self.selection.clear();
@@ -134,7 +123,47 @@ impl FilePane {
         self.visible.get(index).and_then(|i| self.entries.get(*i))
     }
 
-    fn visible_index_of(&self, name: &str) -> Option<usize> {
+    /// The visible row of the entry called `name`.
+    pub(super) fn visible_index_of(&self, name: &str) -> Option<usize> {
         (0..self.visible.len()).find(|i| self.entry(*i).is_some_and(|e| e.name == name))
+    }
+}
+
+/// Opens the location's file system and lists its home folder.
+async fn home_listing(core: Core, location: Location) -> KResult<Listing> {
+    let fs = PaneFs::open(&core, location).await?;
+    let path = fs.home().await?;
+    let entries = fs.list(path.clone()).await?;
+    Ok(Listing {
+        fs: Some(fs),
+        path,
+        entries,
+    })
+}
+
+/// Lists `path` (typed paths resolved first), opening the file system again once if the
+/// session dropped.
+async fn folder_listing(
+    core: Core,
+    location: Location,
+    fs: PaneFs,
+    path: String,
+) -> KResult<Listing> {
+    let path = fs.resolve(path).await?;
+    match fs.list(path.clone()).await {
+        Err(KError::Disconnected) => {
+            let fs = PaneFs::open(&core, location).await?;
+            let entries = fs.list(path.clone()).await?;
+            Ok(Listing {
+                fs: Some(fs),
+                path,
+                entries,
+            })
+        }
+        listed => Ok(Listing {
+            fs: None,
+            path,
+            entries: listed?,
+        }),
     }
 }
