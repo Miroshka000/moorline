@@ -1,0 +1,40 @@
+# tmux with the default prefix C-b. A different prefix: copy this file to the profiles folder
+# and change the keys.
+name = "tmux"
+
+[matcher]
+command = '^tmux\b'
+
+[[buttons]]
+label = { en = "New window", ru = "Новое окно" }
+keys = "C-b c"
+
+[[buttons]]
+label = { en = "Next window", ru = "Следующее окно" }
+keys = "C-b n"
+
+[[buttons]]
+label = { en = "Split right", ru = "Разделить вправо" }
+keys = "C-b %"
+
+[[buttons]]
+label = { en = "Split down", ru = "Разделить вниз" }
+keys = 'C-b "'
+
+[[buttons]]
+label = { en = "Zoom pane", ru = "Развернуть панель" }
+keys = "C-b z"
+
+[[buttons]]
+label = { en = "Detach", ru = "Отключиться" }
+keys = "C-b d"
+
+[[buttons]]
+label = { en = "Previous window", ru = "Предыдущее окно" }
+keys = "C-b p"
+secondary = true
+
+[[buttons]]
+label = { en = "Copy mode", ru = "Режим копирования" }
+keys = "C-b ["
+secondary = true

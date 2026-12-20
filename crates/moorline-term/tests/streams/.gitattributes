@@ -1,0 +1,2 @@
+# Recorded terminal output: the exact bytes matter (CR LF, ESC), so git must never convert them.
+* binary

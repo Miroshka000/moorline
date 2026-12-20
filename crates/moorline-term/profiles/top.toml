@@ -1,0 +1,32 @@
+# top from procps. It draws on the primary screen, so the profile does not wait for the
+# alternate one.
+name = "top"
+
+[matcher]
+command = '^top\b'
+alt_screen_only = false
+
+[[buttons]]
+label = { en = "By CPU", ru = "По CPU" }
+keys = "P"
+
+[[buttons]]
+label = { en = "By memory", ru = "По памяти" }
+keys = "M"
+
+[[buttons]]
+label = { en = "Tree", ru = "Дерево" }
+keys = "V"
+
+[[buttons]]
+label = { en = "Kill", ru = "Завершить" }
+keys = "k"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "q"
+
+[[buttons]]
+label = { en = "Help", ru = "Справка" }
+keys = "h"
+secondary = true

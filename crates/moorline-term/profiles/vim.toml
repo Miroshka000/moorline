@@ -1,0 +1,36 @@
+# Vim, Neovim and vi. Every button leaves the current mode first.
+name = "vim"
+
+[matcher]
+command = '^(n?vim?|view|vimdiff)\b'
+title = '(?i)\s-\s(n?vim)$'
+
+[[buttons]]
+label = { en = "Save", ru = "Сохранить" }
+keys = "Esc :w Enter"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "Esc :q Enter"
+
+[[buttons]]
+label = { en = "Save and quit", ru = "Сохранить и выйти" }
+keys = "Esc :wq Enter"
+
+[[buttons]]
+label = { en = "Find", ru = "Найти" }
+keys = "Esc /"
+
+[[buttons]]
+label = { en = "Undo", ru = "Отменить" }
+keys = "Esc u"
+
+[[buttons]]
+label = { en = "Redo", ru = "Повторить" }
+keys = "Esc C-r"
+secondary = true
+
+[[buttons]]
+label = { en = "Quit without saving", ru = "Выйти без сохранения" }
+keys = "Esc :q! Enter"
+secondary = true
