@@ -1,0 +1,200 @@
+//! Reading a private key file from disk into what `IdentityStore::add_identity` takes.
+
+use super::key_file::{self, KeyFileError, KeyFormat};
+use moorline_api::KError;
+use moorline_api::model::IdentityKind;
+use moorline_api::secret::SecretBytes;
+use std::path::Path;
+
+/// What to add to the vault for one key file.
+pub struct KeyImport {
+    pub label: String,
+    pub kind: IdentityKind,
+    /// The file's bytes when the vault keeps a copy (`StoredKey`, `Certificate`).
+    pub private_key: Option<SecretBytes>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeyImportError {
+    Read(String),
+    Key(KeyFileError),
+    /// A PEM key without a `.pub` file next to it: its public half cannot be shown.
+    NoPublicKey,
+}
+
+/// Reads the key at `path` and decides how to keep it: a copy in the vault (`store_copy`, with
+/// its certificate if `<path>-cert.pub` exists) or a reference to the file. Blocking.
+pub fn prepare(path: &str, label: &str, store_copy: bool) -> Result<KeyImport, KeyImportError> {
+    let bytes = SecretBytes::new(
+        std::fs::read(path).map_err(|e| KeyImportError::Read(format!("{path}: {e}")))?,
+    );
+    let text = std::str::from_utf8(bytes.expose())
+        .map_err(|_| KeyImportError::Key(KeyFileError::NotAKey))?;
+    let info = key_file::inspect(text).map_err(KeyImportError::Key)?;
+    let pub_line = read_line(&format!("{path}.pub"));
+    let public_key = match (info.public_key, pub_line) {
+        // The `.pub` file adds the comment the private file keeps encrypted.
+        (Some(key), Some(line)) if key_file::without_comment(&line) == key => line,
+        (Some(key), _) => key,
+        (None, Some(line)) => line,
+        (None, None) => return Err(KeyImportError::NoPublicKey),
+    };
+    let label = match label.trim() {
+        "" => default_label(path),
+        label => label.to_owned(),
+    };
+    let has_passphrase = info.encrypted;
+    if !store_copy {
+        let kind = IdentityKind::KeyFile {
+            path: path.to_owned(),
+            has_passphrase,
+        };
+        return Ok(KeyImport {
+            label,
+            kind,
+            private_key: None,
+        });
+    }
+    let certificate = (info.format == KeyFormat::OpenSsh)
+        .then(|| read_line(&format!("{path}-cert.pub")))
+        .flatten();
+    let kind = match certificate {
+        Some(certificate) => IdentityKind::Certificate {
+            public_key,
+            certificate,
+        },
+        None => IdentityKind::StoredKey {
+            public_key,
+            has_passphrase,
+        },
+    };
+    Ok(KeyImport {
+        label,
+        kind,
+        private_key: Some(bytes),
+    })
+}
+
+/// The public key line of a key file identity: its `.pub` file, else the key file itself.
+/// Blocking.
+pub fn public_key_of_file(path: &str) -> Result<String, KError> {
+    if let Some(line) = read_line(&format!("{path}.pub")) {
+        return Ok(line);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| KError::Io(format!("{path}: {e}")))?;
+    key_file::inspect(&text)
+        .ok()
+        .and_then(|info| info.public_key)
+        .ok_or_else(|| KError::NotFound(format!("{path}.pub")))
+}
+
+/// The file name: `id_ed25519` for `~/.ssh/id_ed25519`.
+pub fn default_label(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+fn read_line(path: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    key_file::public_key_line(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn testenv_keys() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testenv/keys")
+    }
+
+    fn key(name: &str) -> String {
+        testenv_keys().join(name).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_stored_copy_keeps_the_bytes_and_the_pub_comment() {
+        let import = prepare(&key("id_ed25519"), "", true).unwrap();
+        assert_eq!(import.label, "id_ed25519");
+        let IdentityKind::StoredKey {
+            public_key,
+            has_passphrase,
+        } = &import.kind
+        else {
+            panic!("{:?}", import.kind);
+        };
+        assert!(public_key.ends_with("tester@moorline-testenv"));
+        assert!(!has_passphrase);
+        let bytes = import.private_key.unwrap();
+        assert!(
+            bytes
+                .expose()
+                .starts_with(b"-----BEGIN OPENSSH PRIVATE KEY-----")
+        );
+    }
+
+    #[test]
+    fn a_certificate_next_to_the_key_comes_along() {
+        let import = prepare(&key("id_cert"), "ci", true).unwrap();
+        assert_eq!(import.label, "ci");
+        assert!(matches!(
+            &import.kind,
+            IdentityKind::Certificate { certificate, .. }
+                if certificate.starts_with("ssh-ed25519-cert-v01@openssh.com ")
+        ));
+    }
+
+    #[test]
+    fn a_reference_keeps_only_the_path() {
+        let path = key("id_ed25519_passphrase");
+        let import = prepare(&path, "", false).unwrap();
+        assert!(import.private_key.is_none());
+        assert_eq!(
+            import.kind,
+            IdentityKind::KeyFile {
+                path: path.clone(),
+                has_passphrase: true
+            }
+        );
+        assert!(
+            public_key_of_file(&path)
+                .unwrap()
+                .starts_with("ssh-ed25519 ")
+        );
+    }
+
+    #[test]
+    fn pem_keys_need_a_pub_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.pem");
+        std::fs::write(
+            &path,
+            "-----BEGIN RSA PRIVATE KEY-----\nAA==\n-----END RSA PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert_eq!(
+            prepare(&path, "", true).err(),
+            Some(KeyImportError::NoPublicKey)
+        );
+        std::fs::copy(key("id_rsa.pub"), format!("{path}.pub")).unwrap();
+        let import = prepare(&path, "", true).unwrap();
+        assert!(
+            matches!(import.kind, IdentityKind::StoredKey { ref public_key, .. } if public_key.starts_with("ssh-rsa "))
+        );
+    }
+
+    #[test]
+    fn unreadable_and_foreign_files_are_refused() {
+        assert!(matches!(
+            prepare(&key("missing"), "", true),
+            Err(KeyImportError::Read(_))
+        ));
+        assert_eq!(
+            prepare(&key("id_ed25519.pub"), "", true).err(),
+            Some(KeyImportError::Key(KeyFileError::NotAKey))
+        );
+    }
+}

@@ -1,0 +1,268 @@
+_version: 1
+units.b: B
+units.kib: KB
+units.mib: MB
+units.gib: GB
+units.tib: TB
+units.per_second: "%{size}/s"
+error.not_found: "Not found: %{what}"
+error.vault_locked: The vault is locked
+error.auth_failed: "Sign-in failed: %{detail}"
+error.host_key_rejected: "Host key rejected for %{host}"
+error.connection: "Cannot connect: %{detail}"
+error.disconnected: The connection dropped
+error.timeout: "No answer in %{secs} s"
+error.remote: "The command failed: %{detail}"
+error.sftp: "SFTP: %{detail}"
+error.io: "Disk error: %{detail}"
+error.invalid: "Invalid input: %{detail}"
+error.conflict: "Changed in the meantime: %{detail}"
+error.unsupported: "Not supported: %{detail}"
+error.cancelled: Cancelled
+error.internal: "Something went wrong: %{detail}"
+common.cancel: Cancel
+common.delete: Delete
+common.save: Save
+keys.title: Keys
+keys.generate: New key
+keys.import: Import
+keys.generate_submit: Create
+keys.import_submit: Import
+keys.label: Name
+keys.label_placeholder: e.g. work laptop
+keys.default_label: ed25519 key
+keys.path: Private key file
+keys.path_placeholder: ~/.ssh/id_ed25519
+keys.path_missing: Choose a key file
+keys.browse: Browse…
+keys.passphrase: Passphrase
+keys.passphrase_placeholder: Leave empty to be asked on connect
+keys.passphrase_hint: Only for keys protected by a passphrase
+keys.store_copy: Keep a copy in the vault
+keys.generated: "Key created. Add the public key to ~/.ssh/authorized_keys on the server:"
+keys.imported: Key imported
+keys.copied: Public key copied
+keys.copy: Copy public key
+keys.deleted: Deleted
+keys.confirm_delete: Delete for good?
+keys.empty: No keys yet
+keys.used_by: "Used by: %{hosts}"
+keys.with_passphrase: "%{kind}, with passphrase"
+keys.kind_file: "Key file %{path}"
+keys.kind_password: Password
+keys.kind_agent: Key in ssh-agent
+keys.read_failed: "Cannot read the file: %{detail}"
+keys.not_a_key: Not a private key file
+keys.damaged: The key file is damaged
+keys.no_public_key: "Put the .pub file next to this key: its public half is not in the file"
+common.ok: OK
+sftp.this_computer: This computer
+sftp.up: Up
+sftp.up_hint: Parent folder (Backspace)
+sftp.refresh: Refresh
+sftp.new_folder: New folder
+sftp.new_folder_hint: New folder (F7)
+sftp.new_folder_name: "New folder:"
+sftp.rename_to: "Rename %{name} to:"
+sftp.bad_name: A name cannot be empty or contain / or \
+sftp.confirm_delete_one: "Delete %{name}?"
+sftp.confirm_delete_many: "Delete %{count} items?"
+sftp.name: Name
+sftp.size: Size
+sftp.modified: Modified
+sftp.mode: Permissions
+sftp.empty_folder: Empty folder. Drop files here to copy them.
+sftp.loading: Loading…
+sftp.footer: "%{count} items, %{selected} selected"
+sftp.drag_count: "%{count} items"
+sftp.into_itself: "Cannot copy %{name} into itself"
+sftp.conflict_one: "%{name} already exists there."
+sftp.conflict_many: "%{count} items already exist there."
+sftp.replace: Replace
+sftp.skip: Skip
+sftp.resume: Resume
+sftp.keep_both: Keep both
+transfers.title: Transfers
+transfers.idle: Nothing running
+transfers.running: "%{count} running, %{speed}"
+transfers.clear: Clear finished
+transfers.empty: Drag files between the panes to copy them.
+transfers.untitled: Transfer
+transfers.files: "%{done} of %{total} files"
+transfers.pause: Pause
+transfers.resume: Resume
+transfers.queued: Queued
+transfers.paused: Paused
+transfers.done: Done
+transfers.failed: "Failed: %{error}"
+transfers.cancelled: Cancelled
+forwards.title: Port forwarding
+forwards.title_host: "Port forwarding on %{host}"
+forwards.new: New forward
+forwards.new_hint: New forward (Ctrl+N)
+forwards.empty: No forwards yet
+forwards.connections: "%{count} conn."
+forwards.by_agent: "opened by %{client}"
+forwards.until: "until %{time}"
+forwards.auto: starts with the host
+forwards.start: Start
+forwards.stop: Stop
+forwards.confirm_delete: Delete this forward?
+forwards.listening: "on port %{port}"
+forwards.starting: starting
+forwards.failed: "failed: %{error}"
+forwards.stopped: stopped
+forwards.host: Host
+forwards.host_missing: Choose a host
+forwards.kind: Type
+forwards.local: Local (-L)
+forwards.remote: Remote (-R)
+forwards.dynamic: SOCKS (-D)
+forwards.bind_addr: Listen on
+forwards.bind_port: Port
+forwards.target_host: To host
+forwards.target_port: Port
+forwards.label: Name
+forwards.label_placeholder: e.g. postgres
+forwards.port_placeholder: "8080"
+forwards.target_host_placeholder: 127.0.0.1
+forwards.bad_address: One host name or address
+forwards.bad_port: A port from 1 to 65535
+forwards.save: Save
+forwards.auto_start: Start with the host
+forwards.submit: Start
+common.close: Close
+docker.title: "Docker on %{host}"
+docker.refresh: Refresh
+docker.containers: "Containers (%{count})"
+docker.images: "Images (%{count})"
+docker.missing: No docker command on this host
+docker.no_containers: No containers
+docker.no_images: No images
+docker.compose: "compose %{project}"
+docker.logs: Logs
+docker.logs_of: "Last %{lines} lines of %{name}"
+docker.loading_logs: Loading…
+docker.start: Start
+docker.stop: Stop
+docker.restart: Restart
+docker.pause: Pause
+docker.unpause: Resume
+docker.pull: Pull
+docker.pull_placeholder: Image to pull, e.g. nginx:1.29
+docker.pulling: "Pulling %{image}…"
+docker.pulled: Image pulled
+docker.confirm_stop: "Stop %{name}?"
+docker.confirm_remove: "Remove container %{name}?"
+docker.confirm_remove_image: "Remove image %{image}?"
+common.save_hint: Save (Ctrl+S)
+snippets.title: Snippets
+snippets.title_host: "Snippets for %{host}"
+snippets.new: New snippet
+snippets.new_hint: New snippet (Ctrl+N)
+snippets.search: Search snippets
+snippets.empty: No snippets yet
+snippets.pinned: pinned
+snippets.paste: Paste
+snippets.paste_hint: Paste into the terminal (Enter)
+snippets.run: Run
+snippets.run_hint: Paste and press Enter (Ctrl+Enter)
+snippets.edit: Edit
+snippets.pin: Pin to host
+snippets.unpin: Unpin
+snippets.confirm_delete: Delete this snippet?
+snippets.name: Name
+snippets.name_placeholder: e.g. Restart nginx
+snippets.body: Command
+snippets.body_placeholder: "tail -n {{lines}} /var/log/app.log"
+snippets.body_hint: "Write {{name}} where a value goes: it is asked for before pasting."
+snippets.description: Description
+snippets.tags: Tags
+snippets.tags_placeholder: ops, web
+snippets.name_and_body: A snippet needs a name and a command
+snippets.saved: Saved
+snippets.missing_value: "Fill in %{name}"
+snippets.control_character: "%{name} cannot hold line breaks or control characters"
+import.title: Import from OpenSSH config
+import.intro: Choose an ssh config file and press Show. Nothing is saved until you import.
+import.preview: Show
+import.hosts: Hosts
+import.key_files: Key files
+import.warnings: Not imported
+import.via: "via %{hosts}"
+import.already_saved: already saved
+import.submit: "Import %{hosts} hosts and %{keys} keys"
+import.done: "Imported %{hosts} hosts and %{keys} keys."
+import.done_button: Done
+import.jumps_added: "Also imported the jump hosts: %{hosts}"
+hosts.new_title: New host
+hosts.edit_title: "Host %{host}"
+hosts.gone: This host was deleted
+hosts.no_group: No group
+hosts.login_auto: Automatic
+hosts.proxy_no_password: No password
+hosts.deleted_host: deleted host
+hosts.fix_fields: Fix the marked fields
+hosts.saved: Saved
+hosts.proxy_password_label: "Proxy password for %{host}"
+hosts.section_main: Host
+hosts.label: Name
+hosts.address: Address
+hosts.port: Port
+hosts.username: User
+hosts.group: Group
+hosts.tags: Tags
+hosts.address_missing: Enter an address
+hosts.address_spaces: An address has no spaces
+hosts.bad_port: A port from 1 to 65535
+hosts.user_missing: Enter a user name
+hosts.section_login: Sign-in
+hosts.identity: Key or password
+hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt."
+hosts.section_jumps: Jump hosts
+hosts.no_jumps: Direct connection
+hosts.jump_add: Add a jump host
+hosts.jump_remove: Remove
+hosts.jump_cycle: "The chain leads back to %{host}"
+hosts.jump_too_deep: "More than %{max} hops"
+hosts.jump_missing: A jump host was deleted
+hosts.section_proxy: Proxy
+hosts.proxy_none: None
+hosts.proxy_socks5: SOCKS5
+hosts.proxy_http: HTTP
+hosts.proxy_command_kind: Command
+hosts.proxy_address: Proxy address
+hosts.proxy_username: Proxy user
+hosts.proxy_password: Saved password
+hosts.proxy_new_password: Or a new password
+hosts.proxy_password_hint: A new password is kept encrypted in the vault as its own entry.
+hosts.proxy_command: ProxyCommand
+hosts.proxy_command_hint: "Runs on this machine; %h and %p are the host and port."
+hosts.command_missing: Enter the command
+hosts.section_connection: Connection
+hosts.keepalive: Keepalive, seconds
+hosts.bad_keepalive: A number of seconds
+hosts.env: Environment (NAME=value per line)
+hosts.bad_env: "Line %{line}: write NAME=value"
+hosts.startup_command: Run after sign-in
+hosts.section_agent: AI agents
+hosts.bypass_question: Agents will run commands here without asking. Turn it on?
+hosts.bypass_confirm: Turn on
+hosts.agent_forwarding: Forward ssh-agent
+hosts.agent_forwarding_hint: Programs on the server can sign with your keys; Moorline asks before each signature.
+hosts.section_look: Look
+hosts.color: Color
+hosts.bad_color: "A color like #2563eb"
+hosts.notes: Notes
+hosts.delete: Delete host
+hosts.confirm_delete: Delete this host for good?
+modes.hidden: Hidden
+modes.read_only: Read only
+modes.ask: Ask
+modes.auto_edits: Auto edits
+modes.bypass: Bypass
+modes.hidden_text: Agents do not see this host.
+modes.read_only_text: Agents only read (status, logs, files).
+modes.ask_text: Agents read; everything else asks you first.
+modes.auto_edits_text: Agents read and change files; commands and dangerous steps ask.
+modes.bypass_text: Agents do everything without asking; dangerous steps still ask by default.

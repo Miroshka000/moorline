@@ -1,0 +1,268 @@
+_version: 1
+units.b: Б
+units.kib: КБ
+units.mib: МБ
+units.gib: ГБ
+units.tib: ТБ
+units.per_second: "%{size}/с"
+error.not_found: "Не найдено: %{what}"
+error.vault_locked: Хранилище заблокировано
+error.auth_failed: "Не удалось войти: %{detail}"
+error.host_key_rejected: "Ключ хоста %{host} отклонён"
+error.connection: "Нет соединения: %{detail}"
+error.disconnected: Соединение разорвано
+error.timeout: "Нет ответа за %{secs} с"
+error.remote: "Команда завершилась с ошибкой: %{detail}"
+error.sftp: "SFTP: %{detail}"
+error.io: "Ошибка диска: %{detail}"
+error.invalid: "Неверные данные: %{detail}"
+error.conflict: "Изменено за это время: %{detail}"
+error.unsupported: "Не поддерживается: %{detail}"
+error.cancelled: Отменено
+error.internal: "Что-то пошло не так: %{detail}"
+common.cancel: Отмена
+common.delete: Удалить
+common.save: Сохранить
+keys.title: Ключи
+keys.generate: Новый ключ
+keys.import: Импорт
+keys.generate_submit: Создать
+keys.import_submit: Импортировать
+keys.label: Название
+keys.label_placeholder: например, рабочий ноутбук
+keys.default_label: Ключ ed25519
+keys.path: Файл закрытого ключа
+keys.path_placeholder: ~/.ssh/id_ed25519
+keys.path_missing: Выберите файл ключа
+keys.browse: Обзор…
+keys.passphrase: Пароль ключа
+keys.passphrase_placeholder: Пусто — спросить при подключении
+keys.passphrase_hint: Только для ключей с паролем
+keys.store_copy: Хранить копию в хранилище
+keys.generated: "Ключ создан. Добавьте открытый ключ в ~/.ssh/authorized_keys на сервере:"
+keys.imported: Ключ импортирован
+keys.copied: Открытый ключ скопирован
+keys.copy: Копировать ключ
+keys.deleted: Удалено
+keys.confirm_delete: Удалить насовсем?
+keys.empty: Ключей пока нет
+keys.used_by: "Используется: %{hosts}"
+keys.with_passphrase: "%{kind}, с паролем"
+keys.kind_file: "Файл ключа %{path}"
+keys.kind_password: Пароль
+keys.kind_agent: Ключ в ssh-agent
+keys.read_failed: "Не удалось прочитать файл: %{detail}"
+keys.not_a_key: Это не файл закрытого ключа
+keys.damaged: Файл ключа повреждён
+keys.no_public_key: "Положите рядом файл .pub: открытой части ключа в этом файле нет"
+common.ok: OK
+sftp.this_computer: Этот компьютер
+sftp.up: Вверх
+sftp.up_hint: Родительская папка (Backspace)
+sftp.refresh: Обновить
+sftp.new_folder: Новая папка
+sftp.new_folder_hint: Новая папка (F7)
+sftp.new_folder_name: "Новая папка:"
+sftp.rename_to: "Переименовать %{name} в:"
+sftp.bad_name: Имя не может быть пустым или содержать / и \
+sftp.confirm_delete_one: "Удалить %{name}?"
+sftp.confirm_delete_many: "Удалить объекты (%{count})?"
+sftp.name: Имя
+sftp.size: Размер
+sftp.modified: Изменён
+sftp.mode: Права
+sftp.empty_folder: Папка пуста. Перетащите сюда файлы, чтобы скопировать.
+sftp.loading: Загрузка…
+sftp.footer: "Объектов: %{count}, выбрано: %{selected}"
+sftp.drag_count: "Объектов: %{count}"
+sftp.into_itself: "Нельзя скопировать %{name} в саму себя"
+sftp.conflict_one: "%{name} уже есть в папке назначения."
+sftp.conflict_many: "Уже есть в папке назначения: %{count}."
+sftp.replace: Заменить
+sftp.skip: Пропустить
+sftp.resume: Докачать
+sftp.keep_both: Оставить оба
+transfers.title: Передачи
+transfers.idle: Ничего не передаётся
+transfers.running: "Идёт: %{count}, %{speed}"
+transfers.clear: Убрать завершённые
+transfers.empty: Перетащите файлы между панелями, чтобы скопировать.
+transfers.untitled: Передача
+transfers.files: "Файлов: %{done} из %{total}"
+transfers.pause: Пауза
+transfers.resume: Продолжить
+transfers.queued: В очереди
+transfers.paused: На паузе
+transfers.done: Готово
+transfers.failed: "Ошибка: %{error}"
+transfers.cancelled: Отменено
+forwards.title: Проброс портов
+forwards.title_host: "Проброс портов: %{host}"
+forwards.new: Новый проброс
+forwards.new_hint: Новый проброс (Ctrl+N)
+forwards.empty: Пробросов пока нет
+forwards.connections: "соед.: %{count}"
+forwards.by_agent: "открыл %{client}"
+forwards.until: "до %{time}"
+forwards.auto: запускается с хостом
+forwards.start: Запустить
+forwards.stop: Остановить
+forwards.confirm_delete: Удалить проброс?
+forwards.listening: "порт %{port}"
+forwards.starting: запускается
+forwards.failed: "ошибка: %{error}"
+forwards.stopped: остановлен
+forwards.host: Хост
+forwards.host_missing: Выберите хост
+forwards.kind: Тип
+forwards.local: Локальный (-L)
+forwards.remote: Удалённый (-R)
+forwards.dynamic: SOCKS (-D)
+forwards.bind_addr: Слушать на
+forwards.bind_port: Порт
+forwards.target_host: К хосту
+forwards.target_port: Порт
+forwards.label: Название
+forwards.label_placeholder: например, postgres
+forwards.port_placeholder: "8080"
+forwards.target_host_placeholder: 127.0.0.1
+forwards.bad_address: Одно имя хоста или адрес
+forwards.bad_port: Порт от 1 до 65535
+forwards.save: Сохранить
+forwards.auto_start: Запускать с хостом
+forwards.submit: Запустить
+common.close: Закрыть
+docker.title: "Docker: %{host}"
+docker.refresh: Обновить
+docker.containers: "Контейнеры (%{count})"
+docker.images: "Образы (%{count})"
+docker.missing: На этом хосте нет команды docker
+docker.no_containers: Контейнеров нет
+docker.no_images: Образов нет
+docker.compose: "compose %{project}"
+docker.logs: Логи
+docker.logs_of: "Последние %{lines} строк %{name}"
+docker.loading_logs: Загрузка…
+docker.start: Запустить
+docker.stop: Остановить
+docker.restart: Перезапустить
+docker.pause: Пауза
+docker.unpause: Продолжить
+docker.pull: Скачать
+docker.pull_placeholder: Образ, например nginx:1.29
+docker.pulling: "Скачивается %{image}…"
+docker.pulled: Образ скачан
+docker.confirm_stop: "Остановить %{name}?"
+docker.confirm_remove: "Удалить контейнер %{name}?"
+docker.confirm_remove_image: "Удалить образ %{image}?"
+common.save_hint: Сохранить (Ctrl+S)
+snippets.title: Сниппеты
+snippets.title_host: "Сниппеты: %{host}"
+snippets.new: Новый сниппет
+snippets.new_hint: Новый сниппет (Ctrl+N)
+snippets.search: Поиск сниппетов
+snippets.empty: Сниппетов пока нет
+snippets.pinned: закреплён
+snippets.paste: Вставить
+snippets.paste_hint: Вставить в терминал (Enter)
+snippets.run: Выполнить
+snippets.run_hint: Вставить и нажать Enter (Ctrl+Enter)
+snippets.edit: Изменить
+snippets.pin: Закрепить за хостом
+snippets.unpin: Открепить
+snippets.confirm_delete: Удалить сниппет?
+snippets.name: Название
+snippets.name_placeholder: например, Перезапуск nginx
+snippets.body: Команда
+snippets.body_placeholder: "tail -n {{lines}} /var/log/app.log"
+snippets.body_hint: "Пишите {{имя}} там, где нужно значение: его спросят перед вставкой."
+snippets.description: Описание
+snippets.tags: Теги
+snippets.tags_placeholder: ops, web
+snippets.name_and_body: У сниппета должны быть название и команда
+snippets.saved: Сохранено
+snippets.missing_value: "Заполните %{name}"
+snippets.control_character: "В %{name} не может быть переводов строки и управляющих символов"
+import.title: Импорт из конфигурации OpenSSH
+import.intro: Выберите файл конфигурации ssh и нажмите «Показать». Ничего не сохраняется до импорта.
+import.preview: Показать
+import.hosts: Хосты
+import.key_files: Файлы ключей
+import.warnings: Не импортируется
+import.via: "через %{hosts}"
+import.already_saved: уже сохранён
+import.submit: "Импортировать: хостов %{hosts}, ключей %{keys}"
+import.done: "Импортировано: хостов %{hosts}, ключей %{keys}."
+import.done_button: Готово
+import.jumps_added: "Заодно импортированы промежуточные хосты: %{hosts}"
+hosts.new_title: Новый хост
+hosts.edit_title: "Хост %{host}"
+hosts.gone: Этот хост удалён
+hosts.no_group: Без группы
+hosts.login_auto: Автоматически
+hosts.proxy_no_password: Без пароля
+hosts.deleted_host: удалённый хост
+hosts.fix_fields: Исправьте отмеченные поля
+hosts.saved: Сохранено
+hosts.proxy_password_label: "Пароль прокси для %{host}"
+hosts.section_main: Хост
+hosts.label: Название
+hosts.address: Адрес
+hosts.port: Порт
+hosts.username: Пользователь
+hosts.group: Группа
+hosts.tags: Теги
+hosts.address_missing: Укажите адрес
+hosts.address_spaces: В адресе не может быть пробелов
+hosts.bad_port: Порт от 1 до 65535
+hosts.user_missing: Укажите пользователя
+hosts.section_login: Вход
+hosts.identity: Ключ или пароль
+hosts.identity_hint: "Автоматически: ssh-agent, затем ключи по умолчанию, затем вопрос пароля."
+hosts.section_jumps: Промежуточные хосты
+hosts.no_jumps: Прямое подключение
+hosts.jump_add: Добавить промежуточный хост
+hosts.jump_remove: Убрать
+hosts.jump_cycle: "Цепочка возвращается к %{host}"
+hosts.jump_too_deep: "Больше %{max} переходов"
+hosts.jump_missing: Промежуточный хост удалён
+hosts.section_proxy: Прокси
+hosts.proxy_none: Нет
+hosts.proxy_socks5: SOCKS5
+hosts.proxy_http: HTTP
+hosts.proxy_command_kind: Команда
+hosts.proxy_address: Адрес прокси
+hosts.proxy_username: Пользователь прокси
+hosts.proxy_password: Сохранённый пароль
+hosts.proxy_new_password: Или новый пароль
+hosts.proxy_password_hint: Новый пароль хранится в хранилище в зашифрованном виде отдельной записью.
+hosts.proxy_command: ProxyCommand
+hosts.proxy_command_hint: "Выполняется на этом компьютере; %h и %p — хост и порт."
+hosts.command_missing: Укажите команду
+hosts.section_connection: Соединение
+hosts.keepalive: Keepalive, секунд
+hosts.bad_keepalive: Число секунд
+hosts.env: Переменные окружения (ИМЯ=значение, по строке)
+hosts.bad_env: "Строка %{line}: нужно ИМЯ=значение"
+hosts.startup_command: Выполнить после входа
+hosts.section_agent: ИИ-агенты
+hosts.bypass_question: Агенты будут выполнять здесь команды без вопросов. Включить?
+hosts.bypass_confirm: Включить
+hosts.agent_forwarding: Пробрасывать ssh-agent
+hosts.agent_forwarding_hint: Программы на сервере смогут подписывать вашими ключами; Moorline спрашивает перед каждой подписью.
+hosts.section_look: Вид
+hosts.color: Цвет
+hosts.bad_color: "Цвет вида #2563eb"
+hosts.notes: Заметки
+hosts.delete: Удалить хост
+hosts.confirm_delete: Удалить хост насовсем?
+modes.hidden: Скрыт
+modes.read_only: Только чтение
+modes.ask: Спрашивать
+modes.auto_edits: Авто-изменения
+modes.bypass: Без вопросов
+modes.hidden_text: Агенты не видят этот хост.
+modes.read_only_text: Агенты только читают (статус, логи, файлы).
+modes.ask_text: Агенты читают; всё остальное — после вашего подтверждения.
+modes.auto_edits_text: Агенты читают и меняют файлы; команды и опасные действия — с подтверждением.
+modes.bypass_text: Агенты делают всё без вопросов; опасные действия по умолчанию всё равно спрашивают.

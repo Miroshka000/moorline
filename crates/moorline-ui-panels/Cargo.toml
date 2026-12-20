@@ -11,3 +11,22 @@ publish = false
 moorline-api = { path = "../moorline-api" }
 gpui.workspace = true
 gpui-component.workspace = true
+rust-i18n.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+base64.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+moorline-api = { path = "../moorline-api", features = ["test-support"] }
+moorline-testkit = { path = "../moorline-testkit" }
+gpui = { workspace = true, features = ["test-support"] }
+# Opens real windows in examples/gallery.rs (gpui 0.3 keeps the platform backends in their own crate).
+gpui_platform = "=0.3.0"
+# The icons gpui-component draws (check marks, carets) for the gallery; the app ships its own.
+gpui-kit-assets = "1"
+tempfile.workspace = true
