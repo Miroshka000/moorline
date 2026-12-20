@@ -80,7 +80,7 @@ cargo check --workspace && cargo test --workspace
   (NotFound, VaultLocked, Conflict, пагинация, порядок). P0 гоняет их на fakes, P1–P6 — на своих реализациях.
 - Заранее в `[workspace.dependencies]`: sha2, hex, base64, hmac, hkdf, tokio-util, tempfile, proptest, insta,
   interprocess, windows-sys, nix (rust-i18n и static_assertions уже там), чтобы пакеты не разъехались по версиям.
-- `testenv/docker-compose.yml`: два OpenSSH-сервера (`target-a`, `target-b`) и `bastion` для jump; в `target-a` есть Docker CLI (docker-in-docker) и systemd-заглушка; ключи и пароль тестового пользователя в `testenv/keys/`. Хелпер `moorline_testkit::env::TestEnv` с адресами.
+- `testenv/docker-compose.yml`: два OpenSSH-сервера (`target-a`, `target-b`) и `bastion` для jump; в `target-a` есть Docker CLI (docker-in-docker) и systemd-заглушка; ключи и пароль тестового пользователя в `testenv/keys/`; на серверах можно включить задержку сети `tc netem` (capability `NET_ADMIN`) для замеров скорости передач. Хелпер `moorline_testkit::env::TestEnv` с адресами.
 - `deny.toml` с allowlist лицензий из CLAUDE.md.
 - CI `.github/workflows/ci.yml`: Linux/macOS/Windows (на Windows — NASM или `AWS_LC_SYS_PREBUILT_NASM=1`) → `cargo fmt --check`, `clippy -D warnings`, `cargo test`, `cargo deny check licenses`; e2e-джоба только на Linux с `docker compose`; отдельная nightly-джоба для фаззеров (I5).
 **Готово, когда:** `cargo test -p moorline-testkit` зелёный (fakes проходят свои conformance-тесты); `fake_core()` создаётся в тесте и `hosts.hosts()` возвращает фикстуры; `docker compose up` поднимает три сервера, по `ssh -p` на них можно зайти тестовым ключом.
@@ -97,7 +97,8 @@ cargo check --workspace && cargo test --workspace
 - Auth по порядку: идентичность хоста → ssh-agent (Unix socket / Windows OpenSSH pipe и Pageant) → ключи по умолчанию → пароль → keyboard-interactive (через `Interaction`).
 - Сертификаты OpenSSH, rsa-sha2-256/512, проверка ключа хоста через `KnownHosts` (по `HostId`) + `Interaction`.
 - Jump-цепочки (рекурсивно, цикл или глубина больше `MAX_JUMP_DEPTH` → `Invalid`), прокси SOCKS5/HTTP CONNECT (пароль — identity из `ProxySpec`)/ProxyCommand.
-- `SessionLease` (refcount, отключение после простоя), keepalive, реконнект под тем же `SessionId` с `SessionState::Reconnecting`.
+- `SessionLease` (refcount, отключение после простоя), реконнект под тем же `SessionId` с `SessionState::Reconnecting`.
+- Keepalive: TCP keepalive и SSH keepalive (`keepalive_secs`); тихий обрыв определяется по idle-таймауту ≈2.5× интервала; backoff переподключения с jitter на всех попытках, включая максимальную.
 - `open_shell`, `exec`/`exec_stream` (cwd и env только через `moorline_api::shell`; таймаут и `RemoteProcess::kill` убивают группу процессов; коды выхода `i32`), `open_direct_tcpip`, `open_subsystem`, `request_remote_forward`.
 - Agent forwarding только для shell-каналов: свой обработчик `auth-agent@openssh.com` (ключи из `SecretSource`, проксирование в системный агент/Pageant) с `Interaction::confirm_agent_signature` по правилам `AgentSettings`.
 **Готово:** e2e против testenv: вход по ключу, паролю и через `bastion`; exec возвращает stdout/stderr/код; shell принимает resize; смена ключа сервера вызывает `confirm_host_key` с `changed_from`; секреты не попадают в `Debug`/логи (тест); `exec` с таймаутом 1 с на `sleep 600` не оставляет `sleep` на сервере; обрыв соединения → `Reconnecting` → `Connected` с тем же `SessionId`; подпись через проброшенный агент спрашивает `confirm_agent_signature`, при `Deny` вход на второй хост не удаётся; conformance `session_manager` зелёный.
@@ -105,8 +106,9 @@ cargo check --workspace && cargo test --workspace
 ### P2 sftp — `crates/moorline-sftp/`
 Реализует `RemoteFsFactory`, `RemoteFs`, `TransferEngine` на russh-sftp поверх `SessionManager::open_subsystem`.
 - Атомарная запись (tmp + rename), `expect_sha256` (несовпадение → `KError::Conflict`), рекурсивные mkdir/remove (симлинки не разворачиваются), переоткрытие канала после реконнекта.
-- Движок: очередь, параллельные чанки с ограничением памяти, local↔remote и remote↔remote без временных файлов, докачка из `<имя>.moorline-part`, verify, pause/resume/cancel, события прогресса не чаще 4/с.
-**Готово:** e2e: файл 200 МБ туда и обратно совпадает по SHA-256; обрыв на середине + `Resume` докачивает; копия `target-a → target-b` директорией; память процесса при передаче < 64 МБ сверх базовой; рекурсивное удаление каталога с симлинком наружу не трогает цель; conformance `remote_fs`, `transfer_engine` зелёные.
+- Движок: очередь, local↔remote и remote↔remote без временных файлов, докачка из `<имя>.moorline-part`, verify, pause/resume/cancel, события прогресса не чаще 4/с с `active_files`.
+- Параллельность как в FileZilla, на трёх уровнях (док `TransferEngine`): до `Settings::parallel_files()` файлов сразу; свои SSH-соединения на хост (`connections_per_host()`, `ConnectOptions { reuse: false }`), файлы больше `SEGMENTED_FILE_BYTES` режутся на сегменты по ним; внутри файла — конвейер `TRANSFER_REQUESTS_IN_FLIGHT × TRANSFER_CHUNK_BYTES`; память ограничена.
+**Готово:** e2e: файл 200 МБ туда и обратно совпадает по SHA-256; обрыв на середине + `Resume` докачивает; копия `target-a → target-b` директорией; память процесса при передаче < 64 МБ сверх базовой на каждое соединение; рекурсивное удаление каталога с симлинком наружу не трогает цель; при задержке 50 мс (`netem`) 1000 файлов по 100 КиБ копируются минимум в 3 раза быстрее, чем при `parallel_files = 1`, а файл 1 ГиБ по двум соединениям — быстрее, чем по одному (цифры в отчёте); conformance `remote_fs`, `transfer_engine` зелёные.
 
 ### P3 forward — `crates/moorline-forward/`
 Реализует `ForwardManager`: Local, Remote, Dynamic (SOCKS5 CONNECT: IPv4/IPv6/домен), счётчики соединений и байтов,
@@ -132,11 +134,10 @@ cargo check --workspace && cargo test --workspace
 
 ### P6 agent — `crates/moorline-agent/`
 Реализует `AgentService` (`AgentServiceImpl::new(AgentDeps)`, от `moorline-core` агент не зависит).
-- Классификация каждого вызова по таблице ARCHITECTURE §5 в `PolicyCall`; решение только через `moorline_api::agent::evaluate`.
-  Встроенный read-only allowlist (с проверкой аргументов) и опасные шаблоны — в `src/policy/`.
-- Локальные пути: канонизация (симлинки, junction, регистр на Windows), UNC/`\\.\`/ADS → `Sensitive`, `vault.sqlite`/`agent.token` → `MoorlineSecret`, встроенный список чувствительных путей + `AgentSettings::sensitive_paths`.
-- Подтверждения: `Approver::request` не дольше `approval_timeout_secs`, затем `withdraw` и `KError::ApprovalTimeout`; `Cancel` из IPC снимает запрос; «На 10 мин» → `PermissionRule::exact_grant` в памяти, «Всегда» → в `AgentSettings`.
-- Ввод в команды — только через `moorline_api::shell`; файлы и логи — через SFTP; grep/tail у себя; бюджеты из `tools::limits`.
+- Каждый вызов → `PolicyCall` с `RemoteSubject` по таблице из `agent::policy::call`; классы структурных действий берутся из их методов `class()` (`FsOp`, `ContainerAction`, `ImageAction`, `ComposeAction`, `ServiceAction`, `ForwardKind`), сам P6 классифицирует только текст `exec`: встроенный read-only allowlist (с проверкой аргументов) и опасные шаблоны — в `src/policy/`. Решение — только `moorline_api::agent::evaluate`.
+- Локальные пути: канонизация (симлинки, junction, регистр на Windows, `/` как разделитель); UNC/`\\.\`/ADS → `LocalPathKind::Special`. Списки чувствительных путей и секретов Moorline проверяет сам `evaluate`.
+- Подтверждения: `Approver::request` не дольше `approval_timeout_secs`, затем `withdraw` и `KError::ApprovalTimeout`; `Cancel` из IPC снимает запрос; «На 10 мин» → `Grant::into_rule(Some(client), Some(срок))` из `Decision::Ask { grants }` в памяти, «Всегда» → `into_rule(None, None)` в `AgentSettings`.
+- Ввод в команды — только через `moorline_api::shell` (проверенные типы приходят уже в запросах); файлы и логи — через SFTP; grep/tail у себя; бюджеты и значения по умолчанию из `tools::limits`; `fs_read` отдаёт `next_cursor` с байтовым смещением.
 - `HostRef`: id → уникальный label → `Ambiguous`; Hidden → NotFound; инструменты без `host` скрывают скрытые хосты; `forward_close` — только свои пробросы; пробросы агента с TTL.
 - Jobs: фоновые exec после `background_after_secs`, курсоры `stdout_from`/`stderr_from`, `job_cancel` → `RemoteProcess::kill`.
 - Docker/systemd/journal: команды с `--format '{{json .}}'`/`systemctl show`, парсинг в типы `moorline-api::agent`; `docker_image_transfer` как поток `docker save` → `docker load` через `exec_stream`.
@@ -144,7 +145,7 @@ cargo check --workspace && cargo test --workspace
 **Готово:** корпус инъекций (`'`, `;`, `$()`, переводы строк, ведущий `-`) ни в одном инструменте не выполняет лишнего (e2e: файл-маркер не появляется); классификация покрыта тестом по таблице; локальные пути: UNC, junction, ADS, регистр; таймаут подтверждения снимает запрос из ленты; грант действует только для того же субъекта и клиента; e2e на testenv: `docker_ps`, `docker_logs`, перенос образа `target-a → target-b`, `service_status`; отказ пишется в аудит; редакция ловит тестовые секреты.
 
 ### P7 mcp — `crates/moorline-mcp/`, `packaging/mcpb/`, `packaging/skill/`
-- lib: `IpcServer` (принимает `Arc<dyn AgentService>`, сокет/pipe, токен в постоянное время, параллельные запросы, `Cancel`, `ListTools` из `tool_catalog()`, `Handover`) и `IpcClient`. Windows: pipe по SID, `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL владельца, клиент проверяет SID сервера.
+- lib: `IpcServer` (принимает `Arc<dyn AgentService>`, вызовы маршрутизирует `moorline_api::agent::dispatch`, сокет/pipe, токен в постоянное время, параллельные запросы, `Cancel`, `ListTools` из `tool_catalog()`, `Handover`) и `IpcClient`. Windows: pipe по SID, `FILE_FLAG_FIRST_PIPE_INSTANCE`, DACL владельца, клиент проверяет SID сервера.
 - bin `moorline-mcp`: rmcp stdio-сервер; список инструментов берёт у приложения (`ListTools`); `notifications/cancelled` → `Cancel`; если приложения нет — запускает бинарь из `app_path` с `--headless-agent` и ждёт сокет.
 - `packaging/mcpb/manifest.json` и скрипт сборки `.mcpb`; `packaging/skill/SKILL.md`; инструкции для Claude Desktop (JSON-конфиг) и Claude Code (`claude mcp add`).
 **Готово:** тест: `IpcServer` с fake-`AgentService` ↔ `moorline-mcp` ↔ клиент rmcp: `tools/list` совпадает с `tool_catalog()` (25 инструментов в фиксированном порядке), вызов `hosts_list` проходит; неверный токен отклоняется; `Cancel` снимает висящее подтверждение (`ScriptedApprover` видит `withdraw`); `Handover` освобождает сокет; сокет создаётся с правами 0600 (Unix); второй сервер на том же имени pipe не стартует (Windows).
@@ -159,7 +160,8 @@ gpui-вью для любого `TerminalModel` (разрабатывается 
 Окно и всё, что вокруг панелей и терминала; в R1 работает на `fake_core()` (feature `fake`).
 - Тема (светлая/тёмная, акцент, плотность), шрифты, раскладка из ARCHITECTURE §7, вкладки и сплиты (Ctrl+Tab / Ctrl+Shift+Tab, Ctrl/Cmd+1…9; на вкладке цвет хоста и состояние сессии), сайдбар хостов, палитра Ctrl/Cmd+K, экран unlock/создания vault, вкладка настроек, строка статуса, `--headless-agent` без окна, язык (`rust_i18n::set_locale`).
 - Режимы агента: индикатор на вкладке хоста и в строке статуса, смена кликом, из меню и по Ctrl/Cmd+Shift+A; «Без вопросов» — только через подтверждение. «Настройки → Агенты»: режим по умолчанию, `LocalAccessMode`, редактор правил (`PermissionRule::parse`), чувствительные пути, галка «Опасное спрашивать и в Без вопросов», таймаут, токен, журнал аудита.
-- Лента подтверждений (`Approver` на gpui, с `withdraw`): «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если `grantable`); системное уведомление, когда окно свёрнуто. Диалоги `Interaction`, включая подпись через проброшенный агент.
+- «Настройки → Передачи»: файлов одновременно и соединений на хост (`Settings::transfer_parallel_files`, `transfer_connections_per_host`).
+- Лента подтверждений (`Approver` на gpui, с `withdraw`): «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если `ApprovalRequest::grantable`); системное уведомление, когда окно свёрнуто. Диалоги `Interaction`, включая подпись через проброшенный агент.
 - При старте пишет `app_path` и, если сокет держит headless-процесс, шлёт ему `Handover`.
 - Встраивает `moorline-ui-term` и `moorline-ui-panels` через их публичные конструкторы (договорённость ниже).
 **Готово:** на `fake_core()` проходит сценарий: создать vault → увидеть хосты → открыть терминал (fake) → сплит → палитра → сменить режим хоста, включить «Без вопросов» с подтверждением → добавить правило → подтвердить запрос агента из `ScriptedApprover` (с `grantable` и без); скриншоты обеих тем в `docs/reports/P9/`.

@@ -18,8 +18,10 @@ Moorline — нативный SSH/SFTP-клиент на Rust (аналог Term
    конструктор `moorline-ssh`; в `Core` их нет.
 5. **Права агента выбирает человек.** Режим на хост (как в Claude Code), правила allow/ask/deny,
    подтверждение в окне приложения, MAC-цепочка аудита. Агент не может сменить режим или правила.
-6. **Ввод агента не попадает в шелл как есть.** Всё, что уходит в удалённую команду, проходит
-   валидаторы и `quote_posix` из `moorline_api::shell`. Файлы и логи читаются через SFTP.
+6. **Ввод агента не попадает в шелл как есть.** Unit, контейнер, образ, путь, `since` и имена переменных
+   приходят проверенными типами (`SystemdUnit`, `DockerName`, `ImageRef`, `RemotePath`, `Since`, `EnvName`):
+   запрос с синтаксисом шелла не проходит даже десериализацию. Каждое слово команды — через `quote_posix`
+   из `moorline_api::shell`. Файлы и логи читаются через SFTP.
 
 ## 2. Стек (проверено: `cargo check --workspace` проходит на Linux и Windows, Rust 1.100.1; на Windows `aws-lc-sys` нужен NASM или `AWS_LC_SYS_PREBUILT_NASM=1`)
 
@@ -104,12 +106,17 @@ UI: open_shell(lease.id, PtyRequest) → ShellHandle{input, output, exit}
 
 **Передача файлов** (`Endpoint::Local|Remote` × `Endpoint::Local|Remote`)
 ```
-TransferEngine.start(spec) → для Remote: sessions.connect(host) → fs(session) (переоткрывает умерший канал)
-  чтение: окно параллельных чтений по 256 КиБ (до 64 запросов / 16 МиБ в полёте)
+TransferEngine.start(spec) → для Remote: свои SSH-соединения на хост (connect с reuse: false,
+  Settings::connections_per_host(), по умолчанию 2) → fs(session) (переоткрывает умерший канал)
+  параллельность как в FileZilla, только глубже:
+    файлы — до Settings::parallel_files() одновременно (по умолчанию 4, до 10);
+    соединения — у каждого свой TCP-поток и свой sftp-server, терминал на общей сессии не тормозит;
+    файл больше SEGMENTED_FILE_BYTES (64 МиБ) режется на сегменты по этим соединениям;
+    внутри файла — конвейер TRANSFER_REQUESTS_IN_FLIGHT × TRANSFER_CHUNK_BYTES (64 × 256 КиБ = 16 МиБ в полёте)
   запись: упорядоченный writer, на диск или на сервер; недокачанное лежит как <имя>.moorline-part
   remote→remote: поток через память этой машины, без временных файлов
   докачка: ConflictPolicy::Resume по размеру и mtime; verify = SHA-256 после копии
-  прогресс: CoreEvent::Transfer, не чаще 4 раз в секунду на передачу
+  прогресс: CoreEvent::Transfer (active_files — файлы в работе), не чаще 4 раз в секунду на передачу
 ```
 
 **Агент** (Claude Desktop → сервер)
@@ -117,11 +124,13 @@ TransferEngine.start(spec) → для Remote: sessions.connect(host) → fs(sess
 Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инструментов берёт у приложения: ListTools)
    └─ local socket / named pipe, NDJSON, Hello{token} ─► moorline-app (IpcServer)
         └─ AgentService (moorline-agent)
+             0. agent::dispatch(service, tool, params): разбор запроса (проверенные типы) и вызов метода
              1. resolve HostRef: id → уникальный label → иначе KError::Ambiguous; Hidden → NotFound
-             2. classify(tool, args) → PolicyCall { parts: Remote{host, class, subject} | Local{path, kind} }
-             3. evaluate(agent_settings, call) → Allow | Ask{grantable} | Deny
+             2. classify(tool, args) → PolicyCall { parts: Remote{host, class, subject: RemoteSubject} | Local{path, kind} };
+                классы структурных действий — их методы class() из moorline-api, P6 классифицирует только текст exec
+             3. evaluate(agent_settings, call) → Allow | Ask{grants} | Deny
              4. Ask: Approver.request() ≤ approval_timeout_secs, потом withdraw(); Cancel от моста снимает сразу;
-                AllowFor/AllowAlways → точное allow-правило (грант)
+                AllowFor/AllowAlways → Grant::into_rule (точное правило с областью того хоста, что спросил)
              5. выполнить через Core; ввод в команды только через moorline_api::shell
              6. обрезать до бюджета, редактировать вывод, NewAuditEntry → AuditLog (HMAC-цепочка)
    Если приложение не запущено: мост читает <config>/moorline/app_path и запускает `moorline --headless-agent`;
@@ -135,8 +144,9 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
   ставится двойным кликом). Этот же бинарь подключается к Claude Code: `claude mcp add moorline -- moorline-mcp`.
 - Спецификация MCP 2026-07-28: сервер без состояния, долгие операции через наши `JobId`/`TransferId`
   (опрос `job_status`/`transfer_status`), а не через server-push. Не использовать устаревшие Roots/Sampling/Logging.
-- Каталог инструментов (имена, описания, JSON-схемы) — `moorline_api::agent::tool_catalog()`. Мост получает
-  его у приложения кадром `ListTools`, поэтому версии моста и приложения не расходятся в схемах.
+- Имена, описания, JSON-схемы, трейт `AgentService` и маршрутизация `agent::dispatch` порождаются одной таблицей
+  (`moorline-api/src/agent/surface/table.rs`). Каталог `agent::tool_catalog()` мост получает у приложения кадром
+  `ListTools`, поэтому версии моста и приложения не расходятся в схемах.
 - 25 инструментов, порядок фиксирован (`ToolName`), описания короткие, ответы — компактный JSON.
 
 **Режимы** (на хост, выбирает пользователь; по умолчанию для новых хостов — из настроек, изначально «Только чтение»):
@@ -173,8 +183,9 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 **Правила** — как в Claude Code: `tool` или `tool(pattern)`, действие allow/ask/deny, область
 (все, локальные файлы, хост, группа, тег), клиент и срок. Порядок проверки — в доке
 `moorline_api::agent::policy`. Allow-паттерн с `*` на `exec` срабатывает только на простой команде
-(без `; & | $ \` > < ( )` и переводов строк). «На 10 мин» и «Всегда для этого» сохраняют точное
-allow-правило на этот вызов.
+(без `SHELL_METACHARACTERS` и переводов строк). Пути сравниваются после удаления `.` и `..`, поэтому
+`/etc/x/../shadow` попадает под правило на `/etc/shadow`. «На 10 мин» и «Всегда для этого» сохраняют
+точное allow-правило, которое `evaluate` выдаёт вместе с вопросом (`Decision::Ask { grants }`).
 
 - Встроенный read-only allowlist (`df -h`, `free -m`, `uptime`, `systemctl status <unit>`, `ss -tlnp`,
   `ps aux`, `journalctl -u <unit> -n <N>`…, с проверкой аргументов) и опасные шаблоны
@@ -185,12 +196,15 @@ allow-правило на этот вызов.
 - **Локальные файлы** (стороны `transfer` на этой машине): `LocalAccessMode` «Спрашивать» (по умолчанию)
   или «Авто». Чувствительные пути спрашивают всегда: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`,
   `~/.docker/config.json`, `~/.claude`, конфиг Claude Desktop, конфиг и данные Moorline, rc-файлы шеллов
-  и профиль PowerShell, папки автозагрузки, `.env`, UNC- и device-пути, ADS. `vault.sqlite` и
-  `agent.token` недоступны агенту никогда.
+  и профиль PowerShell, папки автозагрузки, `.env` (`BUILTIN_SENSITIVE_PATHS` плюс `sensitive_paths`
+  пользователя); UNC- и device-пути и ADS — `LocalPathKind::Special`. `vault.sqlite` и `agent.token`
+  (`MOORLINE_SECRET_PATHS`) недоступны агенту никогда. Списки проверяет `evaluate`, `moorline-agent` только
+  канонизирует путь.
 - Бюджет ответа: 16 КиБ по умолчанию, не больше 48 КиБ (≈12k токенов; лимит MCP-вывода Claude Code
-  по умолчанию 25k). `fs_read` читает по строкам (`offset_line`, `max_lines`, по умолчанию 400),
-  `exec` отдаёт голову и хвост вывода, `job_status` — с курсорами `stdout_from`/`stderr_from`,
-  списки — до 100 элементов (максимум 500) с `next_cursor`.
+  по умолчанию 25k). `fs_read` читает по строкам (`offset_line`, `max_lines`, по умолчанию 400) и продолжает
+  по `next_cursor` без перечитывания файла с начала, `exec` отдаёт голову и хвост вывода, `job_status` — с
+  курсорами `stdout_from`/`stderr_from`, списки — до 100 элементов (максимум 500) с `next_cursor`. Все значения
+  по умолчанию и лимиты — в `agent::tools::limits`; модель видит их в JSON-схеме числами.
 - Редакция: значения, похожие на приватные ключи, токены (`AKIA…`, `ghp_…`, `-----BEGIN … PRIVATE KEY-----`,
   `password=`), заменяются на `«redacted»` в ответах и аудите.
 - В комплекте: `packaging/mcpb/manifest.json` (сервер-бинарь `moorline-mcp` для macOS/Windows) и
@@ -236,8 +250,10 @@ allow-правило на этот вызов.
 - **Модальные окна** только для unlock vault, подтверждения ключа хоста, подтверждений агента и подписи
   через проброшенный агент. Настройки и редактор хоста открываются вкладкой.
 - **Низ:** одна строка статуса: сессии, передачи (с прогрессом) и лента действий агента
-  с кнопками «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если запрос
-  `grantable`). Если окно свёрнуто, запрос дублируется системным уведомлением.
+  с кнопками «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если
+  `Decision::grantable()`). Если окно свёрнуто, запрос дублируется системным уведомлением.
+- **Передачи:** очередь внизу показывает активные файлы и общую скорость; «Настройки → Передачи»:
+  файлов одновременно (4, до 10) и соединений на хост (2, до 8).
 - **Вид:** системный шрифт интерфейса, моноширинный в терминале (по умолчанию JetBrains Mono, лигатуры вкл.),
   один акцентный цвет (меняется), светлая и тёмная темы, настраиваемая плотность. Без градиентов,
   стекла, теней-карточек и эмодзи в интерфейсе. Пустые состояния с одной понятной кнопкой.
