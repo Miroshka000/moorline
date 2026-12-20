@@ -43,4 +43,5 @@ pub mod term;
 pub use error::{Candidate, KError, KResult};
 
 /// Bumped by the integrator whenever anything in this crate changes shape.
-pub const API_VERSION: u32 = 1;
+/// 2: permission modes and rules, Core here, shell guards, typed IPC frames, HMAC audit.
+pub const API_VERSION: u32 = 2;
