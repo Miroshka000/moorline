@@ -1,14 +1,5 @@
-//! Building remote shell commands safely.
-//!
-//! SSH `exec` hands one string to the remote login shell. Every value that comes from an agent
-//! or from a stored field reaches that string only through this module: identifiers pass a
-//! validator (so they can neither start an option nor carry shell syntax) and every word is
-//! quoted with [`quote_posix`]. Prefer SFTP for reading files and logs, and do grep/tail here.
-//!
-//! Quoting assumes a POSIX-style login shell (sh, bash, zsh, dash, ksh, fish). For hosts whose
-//! login shell is csh/tcsh or PowerShell, `moorline-ssh` runs the command as `sh -c '<quoted>'`.
-
-use crate::{KError, KResult};
+use super::invalid;
+use crate::KResult;
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 
 /// Longest identifier the validators accept.
@@ -17,39 +8,6 @@ const MAX_IDENT_LEN: usize = 255;
 const MAX_PATH_LEN: usize = 4096;
 /// Longest relative age [`since`] accepts, e.g. `9999999m`.
 const MAX_RELATIVE_AGE_LEN: usize = 8;
-
-/// Quote `word` as one POSIX shell word: `'...'`, each `'` written as `'\''`.
-/// Fails on NUL, which no shell argument can carry.
-pub fn quote_posix(word: &str) -> KResult<String> {
-    if word.contains('\0') {
-        return Err(invalid("argument", "contains NUL"));
-    }
-    let mut quoted = String::with_capacity(word.len() + 2);
-    quoted.push('\'');
-    for c in word.chars() {
-        if c == '\'' {
-            quoted.push_str(r"'\''");
-        } else {
-            quoted.push(c);
-        }
-    }
-    quoted.push('\'');
-    Ok(quoted)
-}
-
-/// Quote every word and join them with spaces: one command line, e.g.
-/// `command_line(["docker", "logs", "--", container])`.
-pub fn command_line<I, S>(words: I) -> KResult<String>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    let quoted = words
-        .into_iter()
-        .map(|word| quote_posix(word.as_ref()))
-        .collect::<KResult<Vec<_>>>()?;
-    Ok(quoted.join(" "))
-}
 
 /// A systemd unit: letters, digits and `:-_.\@`, not starting with `-`
 /// (so the root units `-.mount` and `-.slice` are not accepted).
@@ -142,81 +100,10 @@ fn identifier<'a>(value: &'a str, what: &str, allowed: impl Fn(char) -> bool) ->
     Ok(value)
 }
 
-fn invalid(what: &str, problem: &str) -> KError {
-    KError::Invalid(format!("{what} {problem}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Strings an agent might use to break out of a command.
-    const INJECTIONS: &[&str] = &[
-        "nginx; rm -rf ~",
-        "x && reboot",
-        "x || true",
-        "x | sh",
-        "$(id)",
-        "`id`",
-        "${IFS}",
-        "x > /etc/passwd",
-        "x < /etc/shadow",
-        "a\nreboot",
-        "a\rreboot",
-        "it's",
-        "'; rm -rf ~; echo '",
-        "\"; rm -rf ~; \"",
-        "--help",
-        "-rf",
-        "a b",
-        "\\",
-        "ок; reboot",
-    ];
-
-    #[test]
-    fn quote_wraps_in_single_quotes_and_escapes_quotes() {
-        assert_eq!(quote_posix("").unwrap(), "''");
-        assert_eq!(quote_posix("nginx").unwrap(), "'nginx'");
-        assert_eq!(quote_posix("it's").unwrap(), r"'it'\''s'");
-        assert_eq!(quote_posix("$(id)").unwrap(), "'$(id)'");
-        assert_eq!(quote_posix("a\nb").unwrap(), "'a\nb'");
-        assert!(quote_posix("a\0b").is_err());
-    }
-
-    #[test]
-    fn quoted_words_only_contain_quotes_as_escapes() {
-        for input in INJECTIONS {
-            let quoted = quote_posix(input).unwrap();
-            assert!(
-                quoted.starts_with('\'') && quoted.ends_with('\''),
-                "{input:?}"
-            );
-            let inner = &quoted[1..quoted.len() - 1];
-            assert!(
-                !inner.replace(r"'\''", "").contains('\''),
-                "unescaped quote in {quoted:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn command_line_quotes_every_word() {
-        let line = command_line(["docker", "logs", "--", "web; reboot"]).unwrap();
-        assert_eq!(line, "'docker' 'logs' '--' 'web; reboot'");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn real_sh_reads_quoted_words_back_unchanged() {
-        for input in INJECTIONS {
-            let script = format!("printf %s {}", quote_posix(input).unwrap());
-            let out = std::process::Command::new("sh")
-                .args(["-c", &script])
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8(out.stdout).unwrap(), *input);
-        }
-    }
+    use crate::shell::corpus::INJECTIONS;
 
     #[test]
     fn validators_accept_ordinary_names() {

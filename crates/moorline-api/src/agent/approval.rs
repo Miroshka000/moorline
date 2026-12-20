@@ -2,7 +2,7 @@
 //! answers [`ApprovalDecision::Deny`] to everything.
 
 use super::policy::{AgentMode, ToolClass};
-use super::service::ToolName;
+use super::tool_name::ToolName;
 use crate::ids::{ApprovalId, HostId};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

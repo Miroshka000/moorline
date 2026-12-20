@@ -1,0 +1,127 @@
+use super::HostRef;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerPsReq {
+    pub host: HostRef,
+    /// Include stopped containers.
+    #[serde(default)]
+    pub all: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Container {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub ports: String,
+    pub compose_project: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerLogsReq {
+    pub host: HostRef,
+    pub container: String,
+    /// Default 200 lines.
+    pub tail: Option<u32>,
+    /// `30m`, `2h`, `1d`, `2026-12-20`, `2026-12-20 14:05` or RFC 3339.
+    pub since: Option<String>,
+    /// Plain substring, applied by moorline after reading.
+    pub grep: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+    Pause,
+    Unpause,
+    Remove,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerContainerReq {
+    pub host: HostRef,
+    pub container: String,
+    pub action: ContainerAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerImage {
+    pub id: String,
+    pub repository: String,
+    pub tag: String,
+    pub size: String,
+    pub created: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ImageAction {
+    Pull {
+        image: String,
+    },
+    Push {
+        image: String,
+    },
+    Remove {
+        image: String,
+        #[serde(default)]
+        force: bool,
+    },
+    Tag {
+        source: String,
+        target: String,
+    },
+    /// `docker build` in `context_dir` on the host.
+    Build {
+        context_dir: String,
+        tag: String,
+        dockerfile: Option<String>,
+    },
+    Prune {
+        #[serde(default)]
+        all: bool,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerImageReq {
+    pub host: HostRef,
+    pub action: ImageAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ComposeAction {
+    Up,
+    Down,
+    Ps,
+    Logs,
+    Pull,
+    Restart,
+    Config,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerComposeReq {
+    pub host: HostRef,
+    pub project_dir: String,
+    pub action: ComposeAction,
+    /// Empty = every service of the project.
+    #[serde(default)]
+    pub services: Vec<String>,
+}
+
+/// `docker save | docker load` streamed host→host through moorline, no registry, no temp files.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DockerImageTransferReq {
+    pub from: HostRef,
+    pub to: HostRef,
+    pub image: String,
+}

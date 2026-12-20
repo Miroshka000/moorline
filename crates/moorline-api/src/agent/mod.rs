@@ -15,6 +15,7 @@ mod catalog;
 mod policy;
 mod rules;
 mod service;
+mod tool_name;
 mod tools;
 
 pub use approval::*;
@@ -22,4 +23,5 @@ pub use catalog::*;
 pub use policy::*;
 pub use rules::*;
 pub use service::*;
+pub use tool_name::*;
 pub use tools::*;
