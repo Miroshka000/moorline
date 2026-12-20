@@ -76,7 +76,7 @@ impl KeyManager {
     }
 
     /// Reads the chosen key file (off the UI thread) and adds it to the vault.
-    pub(super) fn import(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.path_input.read(cx).value().trim().to_owned();
         if self.busy || path.is_empty() {
             if path.is_empty() {
@@ -95,7 +95,8 @@ impl KeyManager {
                 .map_err(|error| KError::Invalid(import_error_text(&error)))
         });
         self.busy = true;
-        self.runtime.run(
+        self.runtime.run_in(
+            window,
             cx,
             async move {
                 let key = prepared.await?;
@@ -103,11 +104,14 @@ impl KeyManager {
                     .add_identity(key.label, key.kind, key.private_key, passphrase)
                     .await
             },
-            |this, result, cx| {
+            |this, result, window, cx| {
                 this.busy = false;
                 match result {
                     Ok(id) => {
                         this.form = KeyForm::None;
+                        // The passphrase is in the vault now; the field does not keep it.
+                        this.passphrase_input
+                            .update(cx, |input, cx| input.set_value("", window, cx));
                         this.notice = Some(Notice::info(t!("keys.imported").into_owned()));
                         cx.emit(KeyManagerEvent::Added(id));
                         this.reload(cx);

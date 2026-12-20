@@ -28,7 +28,7 @@ impl SnippetsPanel {
         let tags = value(|s| s.tags.join(", "));
         let body = value(|s| s.body.clone());
         let editor = SnippetEditor {
-            id,
+            id: id.unwrap_or_default(),
             name: cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder(t!("snippets.name_placeholder").into_owned())
@@ -55,7 +55,7 @@ impl SnippetsPanel {
 
     pub(super) fn close_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor = None;
-        self.confirm_delete = false;
+        self.confirm_delete = None;
         window.focus(&self.list_focus, cx);
         cx.notify();
     }
@@ -84,7 +84,7 @@ impl SnippetsPanel {
             .map(str::to_owned)
             .collect();
         let snippet = Snippet {
-            id: editor.id.unwrap_or_default(),
+            id: editor.id,
             name,
             body,
             description: editor.description.read(cx).value().trim().to_owned(),

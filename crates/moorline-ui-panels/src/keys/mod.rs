@@ -9,5 +9,5 @@ mod tests;
 mod texts;
 mod view;
 
-pub(crate) use import::default_label;
+pub(crate) use import::{default_label, read_small};
 pub use view::{KeyManager, KeyManagerEvent};

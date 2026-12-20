@@ -2,7 +2,9 @@
 
 use super::view::{HostEditor, HostEditorEvent};
 use crate::common::Notice;
+use chrono::Utc;
 use gpui::{Context, Window};
+use moorline_api::KError;
 use moorline_api::ids::IdentityId;
 use moorline_api::model::{Host, IdentityKind, ProxySpec};
 use moorline_api::secret::Secret;
@@ -10,13 +12,14 @@ use rust_i18n::t;
 
 impl HostEditor {
     /// Checks the form; if it is right, saves the proxy password (if a new one was typed) and
-    /// the host.
+    /// the host. The form goes onto the host as the vault has it now, so what other places
+    /// changed meanwhile (pinned snippets, an agent mode set from the tab) is kept.
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(base) = self.base.clone() else {
+        let Some(base) = self.base.clone().filter(|_| !self.saving) else {
             return;
         };
         let form = self.inputs.read(cx);
-        let mut host = match form.apply(base, &self.hosts, chrono::Utc::now()) {
+        let checked = match form.apply(base.clone(), &self.hosts, Utc::now()) {
             Ok(host) => host,
             Err(problems) => {
                 self.problems = problems;
@@ -29,13 +32,22 @@ impl HostEditor {
         let password = self.inputs.proxy_password.read(cx).value().to_string();
         let new_password =
             (!password.is_empty() && form.proxy.kind.is_server()).then(|| Secret::new(password));
-        let label = t!("hosts.proxy_password_label", host = host.label).into_owned();
+        let label = t!("hosts.proxy_password_label", host = checked.label).into_owned();
         let (store, identities) = (self.core.hosts.clone(), self.core.identities.clone());
+        let (others, is_new) = (self.hosts.clone(), self.is_new);
         self.saving = true;
         self.runtime.run_in(
             window,
             cx,
             async move {
+                let current = match store.host(base.id).await {
+                    Ok(current) if !is_new => current,
+                    Ok(_) | Err(KError::NotFound(_)) => base,
+                    Err(error) => return Err(error),
+                };
+                let mut host = form
+                    .apply(current, &others, Utc::now())
+                    .map_err(|_| KError::Conflict(t!("hosts.changed_meanwhile").into_owned()))?;
                 if let Some(password) = new_password {
                     let id = identities
                         .add_identity(label, IdentityKind::Password, None, Some(password))

@@ -101,8 +101,12 @@ fn f5_copies_the_selection_and_names_that_exist_ask_first(cx: &mut TestAppContex
     });
     let conflicts = panel.read_with(cx, |panel, _| panel.pending.clone().unwrap().conflicts);
     assert_eq!(conflicts, ["p10-report.txt"]);
-    panel.update(cx, |panel, cx| {
-        panel.resolve_pending(Some(moorline_api::sftp::ConflictPolicy::Overwrite), cx)
+    panel.update_in(cx, |panel, window, cx| {
+        panel.resolve_pending(
+            Some(moorline_api::sftp::ConflictPolicy::Overwrite),
+            window,
+            cx,
+        )
     });
     wait_until(cx, "the copy replaced the old file", |_| {
         fake.fs_world.read_file(ids::WEB_2, REPORT).as_deref()

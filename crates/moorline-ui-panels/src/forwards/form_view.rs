@@ -24,6 +24,8 @@ pub(super) struct FormInputs {
     pub auto_start: bool,
     pub save: bool,
     pub errors: Vec<ForwardField>,
+    /// A submit is on its way: a second click or Ctrl+S does not save the forward twice.
+    pub submitting: bool,
 }
 
 impl ForwardsPanel {
@@ -54,6 +56,7 @@ impl ForwardsPanel {
             auto_start: false,
             save: true,
             errors: Vec::new(),
+            submitting: false,
         };
         form.bind_port
             .update(cx, |input, cx| input.focus(window, cx));
@@ -71,7 +74,7 @@ impl ForwardsPanel {
 
     /// Checks the form, then saves and/or starts the forward.
     pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.form.as_mut() else {
+        let Some(form) = self.form.as_mut().filter(|form| !form.submitting) else {
             return;
         };
         let text =
@@ -95,6 +98,7 @@ impl ForwardsPanel {
             }
         };
         let save = form.save;
+        form.submitting = true;
         let (store, forwards) = (self.core.hosts.clone(), self.core.forwards.clone());
         self.runtime.run_in(
             window,
@@ -108,7 +112,12 @@ impl ForwardsPanel {
             |this, result, window, cx| {
                 match result {
                     Ok(()) => this.close_form(window, cx),
-                    Err(error) => this.notice = Some(Notice::error(&error)),
+                    Err(error) => {
+                        this.notice = Some(Notice::error(&error));
+                        if let Some(form) = this.form.as_mut() {
+                            form.submitting = false;
+                        }
+                    }
                 }
                 this.reload(cx);
             },

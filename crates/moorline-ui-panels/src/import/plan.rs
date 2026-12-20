@@ -3,7 +3,7 @@
 use moorline_api::ids::HostId;
 use moorline_api::model::{Host, Identity, IdentityKind};
 use moorline_api::store::ImportPreview;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The wizard's choices over one preview.
@@ -14,8 +14,9 @@ pub struct ImportChoice {
     pub hosts: BTreeSet<usize>,
     /// Indices into `preview.key_files`.
     pub key_files: BTreeSet<usize>,
-    /// Hosts already in the vault (same address, port and user), unchecked at first.
-    pub duplicates: BTreeSet<usize>,
+    /// Hosts already in the vault (same address, port and user), unchecked at first: preview
+    /// index → the saved host.
+    pub duplicates: BTreeMap<usize, HostId>,
 }
 
 impl ImportChoice {
@@ -27,15 +28,16 @@ impl ImportChoice {
         identities: &[Identity],
         home: Option<&Path>,
     ) -> Self {
-        let duplicates: BTreeSet<usize> = preview
-            .hosts
-            .iter()
-            .enumerate()
-            .filter(|(_, host)| saved_hosts.iter().any(|saved| same_endpoint(saved, host)))
-            .map(|(index, _)| index)
+        let duplicates: BTreeMap<usize, HostId> = (preview.hosts.iter().enumerate())
+            .filter_map(|(index, host)| {
+                let saved = saved_hosts
+                    .iter()
+                    .find(|saved| same_endpoint(saved, host))?;
+                Some((index, saved.id))
+            })
             .collect();
         let hosts = (0..preview.hosts.len())
-            .filter(|index| !duplicates.contains(index))
+            .filter(|index| !duplicates.contains_key(index))
             .collect();
         let key_files = preview
             .key_files
@@ -70,6 +72,7 @@ impl ImportChoice {
     }
 
     /// The checked hosts plus the jump hosts they need from the preview, in preview order.
+    /// A jump through a host that is already saved (and not checked again) uses the saved one.
     /// The second list names the hosts added only because something jumps through them.
     pub fn hosts_to_save(&self) -> (Vec<Host>, Vec<String>) {
         let mut wanted: BTreeSet<usize> = self.hosts.clone();
@@ -77,6 +80,7 @@ impl ImportChoice {
         while let Some(index) = queue.pop() {
             for jump in &self.preview.hosts[index].jump_hosts {
                 if let Some(dep) = self.index_of(*jump)
+                    && self.saved_instead(dep).is_none()
                     && wanted.insert(dep)
                 {
                     queue.push(dep);
@@ -89,9 +93,26 @@ impl ImportChoice {
             .collect();
         let hosts = wanted
             .iter()
-            .map(|index| self.preview.hosts[*index].clone())
+            .map(|index| self.with_saved_jumps(&self.preview.hosts[*index]))
             .collect();
         (hosts, added)
+    }
+
+    /// The saved host that stands for preview host `index` when it is not imported again.
+    fn saved_instead(&self, index: usize) -> Option<HostId> {
+        (!self.hosts.contains(&index))
+            .then(|| self.duplicates.get(&index).copied())
+            .flatten()
+    }
+
+    fn with_saved_jumps(&self, host: &Host) -> Host {
+        let mut host = host.clone();
+        for jump in &mut host.jump_hosts {
+            if let Some(saved) = self.index_of(*jump).and_then(|dep| self.saved_instead(dep)) {
+                *jump = saved;
+            }
+        }
+        host
     }
 
     pub fn key_files_to_add(&self) -> Vec<String> {
@@ -141,9 +162,16 @@ mod tests {
         let preview = demo_import_preview();
         let mut saved = new_host("gateway", "GW.corp.example");
         saved.username = "ops".into();
+        let saved_id = saved.id;
         let choice = ImportChoice::new(preview, &[saved], &[], None);
-        assert_eq!(choice.duplicates, BTreeSet::from([0]));
+        assert_eq!(choice.duplicates, BTreeMap::from([(0, saved_id)]));
         assert!(!choice.hosts.contains(&0));
+        // `app` jumps through the gateway: it uses the saved one instead of a second copy.
+        let (hosts, added) = choice.hosts_to_save();
+        let labels: Vec<&str> = hosts.iter().map(|h| h.label.as_str()).collect();
+        assert_eq!(labels, ["10.1.0.5", "app"]);
+        assert!(added.is_empty());
+        assert_eq!(hosts[1].jump_hosts[0], saved_id);
     }
 
     #[test]

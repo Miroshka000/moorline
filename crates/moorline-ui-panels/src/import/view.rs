@@ -120,7 +120,7 @@ impl ImportWizard {
 
     /// Saves the checked hosts (and the jump hosts they need) and key files.
     pub(super) fn import(&mut self, cx: &mut Context<Self>) {
-        let Some(choice) = self.choice.as_ref() else {
+        let Some(choice) = self.choice.as_ref().filter(|_| !self.busy) else {
             return;
         };
         let (hosts, added) = choice.hosts_to_save();
@@ -191,9 +191,9 @@ fn key_file_kinds(paths: Vec<String>) -> Vec<(String, IdentityKind)> {
     paths
         .into_iter()
         .map(|path| {
-            let has_passphrase = std::fs::read_to_string(&path)
+            let has_passphrase = crate::keys::read_small(&path)
                 .ok()
-                .and_then(|text| key_file::inspect(&text).ok())
+                .and_then(|bytes| key_file::inspect(&String::from_utf8_lossy(&bytes)).ok())
                 .is_some_and(|info| info.encrypted);
             let label = crate::keys::default_label(&path);
             (

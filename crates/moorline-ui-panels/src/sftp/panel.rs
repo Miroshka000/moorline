@@ -52,21 +52,8 @@ impl SftpPanel {
             cx.subscribe_in(&right, window, Self::on_pane_event),
         ];
         let bus = listen(&core, window, cx, |this: &mut Self, event, window, cx| {
-            let BusEvent::Core(CoreEvent::Transfer(progress)) = event else {
-                return;
-            };
-            if !is_finished(&progress.state) {
-                return;
-            }
-            // A failed or cancelled copy changed nothing worth showing; a done one did.
-            if let Some(target) = this.started.remove(&progress.id)
-                && progress.state == TransferState::Done
-            {
-                for pane in [this.left.clone(), this.right.clone()] {
-                    pane.update(cx, |pane, cx| {
-                        pane.refresh_if_showing(target.to, &target.dir, window, cx)
-                    });
-                }
+            if let BusEvent::Core(CoreEvent::Transfer(progress)) = event {
+                this.transfer_changed(progress.id, &progress.state, window, cx);
             }
         });
         Self {
@@ -92,12 +79,12 @@ impl SftpPanel {
         &mut self,
         pane: &Entity<FilePane>,
         event: &FilePaneEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
             FilePaneEvent::Dropped { files, target } => {
-                self.copy(files.clone(), target.clone(), cx)
+                self.copy(files.clone(), target.clone(), window, cx)
             }
             FilePaneEvent::CopyToOther(files) => {
                 let other = if pane == &self.left {
@@ -106,13 +93,19 @@ impl SftpPanel {
                     &self.left
                 };
                 let target = other.read(cx).target();
-                self.copy(files.clone(), target, cx);
+                self.copy(files.clone(), target, window, cx);
             }
         }
     }
 
     /// Plans a copy: finds out which names exist at the target, then starts it or asks first.
-    pub fn copy(&mut self, files: DraggedFiles, target: CopyTarget, cx: &mut Context<Self>) {
+    pub fn copy(
+        &mut self,
+        files: DraggedFiles,
+        target: CopyTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let known = [&self.left, &self.right]
             .into_iter()
             .find_map(|pane| pane.read(cx).names_in(target.to, &target.dir));
@@ -132,13 +125,14 @@ impl SftpPanel {
             };
             Ok((files, names))
         };
-        self.runtime.run(
+        self.runtime.run_in(
+            window,
             cx,
             work,
-            move |this, result: KResult<(DraggedFiles, HashSet<String>)>, cx| {
+            move |this, result: KResult<(DraggedFiles, HashSet<String>)>, window, cx| {
                 match result.map(|(files, names)| CopyPlan::new(files, target, &names)) {
                     Ok(Ok(plan)) if plan.conflicts.is_empty() => {
-                        this.start(plan, ConflictPolicy::Fail, cx)
+                        this.start(plan, ConflictPolicy::Fail, window, cx)
                     }
                     Ok(Ok(plan)) => this.pending = Some(plan),
                     Ok(Err(CopyProblem::IntoItself(name))) => {
@@ -158,18 +152,49 @@ impl SftpPanel {
     pub(super) fn resolve_pending(
         &mut self,
         policy: Option<ConflictPolicy>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(plan) = self.pending.take() else {
             return;
         };
         if let Some(policy) = policy {
-            self.start(plan, policy, cx);
+            self.start(plan, policy, window, cx);
         }
         cx.notify();
     }
 
-    fn start(&mut self, plan: CopyPlan, policy: ConflictPolicy, cx: &mut Context<Self>) {
+    /// A transfer started here finished: refresh the pane that shows its target (a failed or
+    /// cancelled copy changed nothing worth showing).
+    fn transfer_changed(
+        &mut self,
+        id: TransferId,
+        state: &TransferState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !is_finished(state) {
+            return;
+        }
+        let Some(target) = self.started.remove(&id) else {
+            return;
+        };
+        if *state == TransferState::Done {
+            for pane in [self.left.clone(), self.right.clone()] {
+                pane.update(cx, |pane, cx| {
+                    pane.refresh_if_showing(target.to, &target.dir, window, cx)
+                });
+            }
+        }
+    }
+
+    fn start(
+        &mut self,
+        plan: CopyPlan,
+        policy: ConflictPolicy,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let transfers = self.core.transfers.clone();
         let titles: Vec<String> = plan
             .items
@@ -179,7 +204,8 @@ impl SftpPanel {
         let specs = plan.specs(policy);
         let target = plan.target.clone();
         self.notice = None;
-        self.runtime.run(
+        self.runtime.run_in(
+            window,
             cx,
             async move {
                 let mut started = Vec::with_capacity(specs.len());
@@ -188,7 +214,7 @@ impl SftpPanel {
                 }
                 Ok(started)
             },
-            move |this, result: KResult<Vec<KResult<TransferId>>>, cx| {
+            move |this, result: KResult<Vec<KResult<TransferId>>>, window, cx| {
                 let results = result.unwrap_or_else(|error| vec![Err(error)]);
                 for (started, title) in results.into_iter().zip(titles) {
                     match started {
@@ -196,6 +222,10 @@ impl SftpPanel {
                             this.started.insert(id, target.clone());
                             this.queue
                                 .update(cx, |queue, cx| queue.set_title(id, title, cx));
+                            // It may have finished before its id came back to us.
+                            if let Some(progress) = this.core.transfers.status(id) {
+                                this.transfer_changed(id, &progress.state, window, cx);
+                            }
                         }
                         Err(error) => this.notice = Some(Notice::error(&error)),
                     }

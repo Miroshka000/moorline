@@ -266,3 +266,5 @@ modes.read_only_text: Agents only read (status, logs, files).
 modes.ask_text: Agents read; everything else asks you first.
 modes.auto_edits_text: Agents read and change files; commands and dangerous steps ask.
 modes.bypass_text: Agents do everything without asking; dangerous steps still ask by default.
+hosts.changed_meanwhile: The host changed meanwhile; check it and save again
+import.proxy_command: "runs ProxyCommand %{command}"

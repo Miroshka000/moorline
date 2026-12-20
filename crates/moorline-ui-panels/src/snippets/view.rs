@@ -27,7 +27,8 @@ pub enum SnippetsEvent {
 
 /// The inline editor of one snippet.
 pub(super) struct SnippetEditor {
-    pub id: Option<SnippetId>,
+    /// A new snippet gets its id when the editor opens, so saving twice saves it once.
+    pub id: SnippetId,
     pub name: Entity<InputState>,
     pub description: Entity<InputState>,
     pub tags: Entity<InputState>,
@@ -51,7 +52,8 @@ pub struct SnippetsPanel {
     /// One input per variable of the selected snippet.
     pub(super) variables: Vec<(String, Entity<InputState>)>,
     pub(super) editor: Option<SnippetEditor>,
-    pub(super) confirm_delete: bool,
+    /// The snippet waiting for "delete for good?".
+    pub(super) confirm_delete: Option<SnippetId>,
     pub(super) notice: Option<Notice>,
     _subscriptions: Vec<Subscription>,
     _bus: Task<()>,
@@ -100,7 +102,7 @@ impl SnippetsPanel {
             search,
             variables: Vec::new(),
             editor: None,
-            confirm_delete: false,
+            confirm_delete: None,
             notice: None,
             _subscriptions: subscriptions,
             _bus: bus,
@@ -156,6 +158,7 @@ impl SnippetsPanel {
             (!self.is_pinned(snippet.id), snippet.name.to_lowercase())
         });
         self.visible = visible;
+        self.confirm_delete = None;
         self.cursor = selected
             .and_then(|id| self.visible.iter().position(|i| self.snippets[*i].id == id))
             .or_else(|| (!self.visible.is_empty()).then_some(0));
@@ -171,7 +174,7 @@ impl SnippetsPanel {
 
     pub(super) fn select(&mut self, cursor: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.cursor = Some(cursor);
-        self.confirm_delete = false;
+        self.confirm_delete = None;
         self.rebuild_variables(window, cx);
         cx.notify();
     }
@@ -211,7 +214,7 @@ impl SnippetsPanel {
             .on_action(cx.listener(|this, _: &Open, _, cx| this.paste(false, cx)))
             .on_action(cx.listener(|this, _: &RunSnippet, _, cx| this.paste(true, cx)))
             .on_action(cx.listener(|this, _: &Delete, _, cx| {
-                this.confirm_delete = this.selected().is_some();
+                this.confirm_delete = this.selected().map(|snippet| snippet.id);
                 cx.notify();
             }))
     }

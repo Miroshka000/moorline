@@ -51,25 +51,31 @@ impl SnippetsPanel {
         cx.notify();
     }
 
+    /// Pins `id` to the panel's host, or unpins it. The host is read again first, so the
+    /// change lands on its current version.
     pub(super) fn toggle_pin(
         &mut self,
         id: SnippetId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(mut host) = self.host.clone() else {
+        let Some(host) = self.host.as_ref().map(|host| host.id) else {
             return;
         };
-        if let Some(position) = host.pinned_snippets.iter().position(|pinned| *pinned == id) {
-            host.pinned_snippets.remove(position);
-        } else {
-            host.pinned_snippets.push(id);
-        }
         let store = self.core.hosts.clone();
         self.runtime.run_in(
             window,
             cx,
-            async move { store.upsert_host(host).await },
+            async move {
+                let mut host = store.host(host).await?;
+                match host.pinned_snippets.iter().position(|pinned| *pinned == id) {
+                    Some(position) => {
+                        host.pinned_snippets.remove(position);
+                    }
+                    None => host.pinned_snippets.push(id),
+                }
+                store.upsert_host(host).await
+            },
             |this, result, window, cx| {
                 if let Err(error) = result {
                     this.notice = Some(Notice::error(&error));
@@ -79,11 +85,9 @@ impl SnippetsPanel {
         );
     }
 
-    pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected().map(|s| s.id) else {
-            return;
-        };
-        self.confirm_delete = false;
+    /// Deletes the snippet the user confirmed (by id: the list may have moved since).
+    pub(super) fn delete(&mut self, id: SnippetId, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_delete = None;
         let store = self.core.hosts.clone();
         self.runtime.run_in(
             window,

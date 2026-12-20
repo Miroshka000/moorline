@@ -166,14 +166,14 @@ impl SnippetsPanel {
     }
 
     fn render_detail_actions(&self, id: SnippetId, cx: &mut Context<Self>) -> AnyElement {
-        if self.confirm_delete {
+        if self.confirm_delete == Some(id) {
             return confirm_row(
                 "snippet-delete",
                 t!("snippets.confirm_delete").into_owned(),
                 t!("common.delete").into_owned(),
-                cx.listener(|this, _, window, cx| this.delete_selected(window, cx)),
+                cx.listener(move |this, _, window, cx| this.delete(id, window, cx)),
                 cx.listener(|this, _, _, cx| {
-                    this.confirm_delete = false;
+                    this.confirm_delete = None;
                     cx.notify();
                 }),
             )
@@ -220,8 +220,8 @@ impl SnippetsPanel {
                     "snippet-delete",
                     t!("common.delete").into_owned(),
                 ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_delete = true;
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.confirm_delete = Some(id);
                     cx.notify();
                 })),
             )

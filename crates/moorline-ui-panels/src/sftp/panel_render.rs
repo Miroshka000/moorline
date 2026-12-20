@@ -62,7 +62,9 @@ impl SftpPanel {
             .into_iter()
             .map(|(id, label, policy)| {
                 let button = small_button(element_id("conflict", id), t!(label).into_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| this.resolve_pending(policy, cx)));
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.resolve_pending(policy, window, cx)
+                    }));
                 match policy {
                     Some(ConflictPolicy::Overwrite) => button.primary(),
                     None => button.ghost(),

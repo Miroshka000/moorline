@@ -28,8 +28,9 @@ pub struct CopyTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CopyProblem {
-    /// Copying a folder into itself or a file onto itself.
+    /// Copying a folder into one of its own subfolders.
     IntoItself(String),
+    /// Nothing to copy (or only items dropped back where they are).
     Nothing,
 }
 
@@ -45,26 +46,27 @@ pub struct CopyPlan {
 
 impl CopyPlan {
     /// Checks the copy; `existing` are the names in the target folder as the pane shows them.
+    /// Items dropped back into their own folder are left out (a slip of the mouse, not a copy).
     pub fn new(
         files: DraggedFiles,
         target: CopyTarget,
         existing: &HashSet<String>,
     ) -> Result<Self, CopyProblem> {
-        if files.items.is_empty() {
+        let same_side = files.from == target.to;
+        let mut items = Vec::with_capacity(files.items.len());
+        for item in files.items {
+            if same_side && target.to.join(&target.dir, &item.name) == item.path {
+                continue;
+            }
+            if same_side && item.is_dir && target.to.contains(&item.path, &target.dir) {
+                return Err(CopyProblem::IntoItself(item.name));
+            }
+            items.push(item);
+        }
+        if items.is_empty() {
             return Err(CopyProblem::Nothing);
         }
-        if files.from == target.to {
-            for item in &files.items {
-                let copy = target.to.join(&target.dir, &item.name);
-                let onto_itself = copy == item.path;
-                let into_itself = item.is_dir && target.to.contains(&item.path, &target.dir);
-                if onto_itself || into_itself {
-                    return Err(CopyProblem::IntoItself(item.name.clone()));
-                }
-            }
-        }
-        let conflicts = files
-            .items
+        let conflicts = items
             .iter()
             .filter(|item| existing.contains(&item.name))
             .map(|item| item.name.clone())
@@ -72,7 +74,7 @@ impl CopyPlan {
         Ok(Self {
             from: files.from,
             target,
-            items: files.items,
+            items,
             conflicts,
         })
     }
@@ -151,7 +153,7 @@ mod tests {
             from: host,
             items: vec![item("/srv/www", true)],
         };
-        for dir in ["/srv/www", "/srv/www/assets", "/srv"] {
+        for dir in ["/srv/www", "/srv/www/assets"] {
             let target = CopyTarget {
                 to: host,
                 dir: dir.into(),
@@ -162,6 +164,30 @@ mod tests {
                 "{dir}"
             );
         }
+    }
+
+    #[test]
+    fn dropping_back_into_the_same_folder_copies_nothing() {
+        let host = Location::Remote(HostId::new());
+        let files = DraggedFiles {
+            from: host,
+            items: vec![item("/srv/www", true), item("/srv/notes.txt", false)],
+        };
+        let target = CopyTarget {
+            to: host,
+            dir: "/srv".into(),
+        };
+        let existing = HashSet::from(["www".to_owned(), "notes.txt".to_owned()]);
+        assert_eq!(
+            CopyPlan::new(files.clone(), target, &existing),
+            Err(CopyProblem::Nothing)
+        );
+        let elsewhere = CopyTarget {
+            to: host,
+            dir: "/tmp".into(),
+        };
+        let plan = CopyPlan::new(files, elsewhere, &HashSet::new()).unwrap();
+        assert_eq!(plan.items.len(), 2);
     }
 
     #[test]

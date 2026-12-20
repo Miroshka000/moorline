@@ -52,6 +52,39 @@ impl PaneFs {
         }
     }
 
+    /// A typed path made absolute: `~` is the home folder, a relative path starts there
+    /// (servers) or in the working folder (this machine).
+    pub async fn resolve(&self, path: String) -> KResult<String> {
+        let home_relative = match path.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => Some(rest.to_owned()),
+            _ => None,
+        };
+        if let Some(rest) = home_relative {
+            let home = self.home().await?;
+            let rest = rest.trim_start_matches(['/', '\\']);
+            return Ok(match self {
+                PaneFs::Local => std::path::Path::new(&home)
+                    .join(rest)
+                    .to_string_lossy()
+                    .into_owned(),
+                PaneFs::Remote { .. } if rest.is_empty() => home,
+                PaneFs::Remote { .. } => format!("{}/{rest}", home.trim_end_matches('/')),
+            });
+        }
+        match self {
+            PaneFs::Remote { fs, .. } if !path.starts_with('/') => fs.canonicalize(&path).await,
+            PaneFs::Remote { .. } => Ok(path),
+            PaneFs::Local => {
+                blocking(move || {
+                    std::path::absolute(&path)
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .map_err(|e| io(&path, &e))
+                })
+                .await
+            }
+        }
+    }
+
     /// The folder's entries, folders first.
     pub async fn list(&self, path: String) -> KResult<Vec<FileEntry>> {
         match self {
@@ -114,11 +147,16 @@ impl PaneFs {
 }
 
 fn remove_local(path: &str, recursive: bool) -> KResult<()> {
-    // `remove_dir_all` does not follow links inside the tree; a link itself is a file here.
+    // `remove_dir_all` does not follow links inside the tree.
     let removed = if recursive {
         std::fs::remove_dir_all(path)
     } else {
-        std::fs::remove_file(path)
+        // Windows removes a link to a folder (symlink or junction) like a folder: the link
+        // goes, its target stays.
+        std::fs::remove_file(path).or_else(|error| match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() => std::fs::remove_dir(path),
+            _ => Err(error),
+        })
     };
     removed.map_err(|e| io(path, &e))
 }
@@ -155,6 +193,15 @@ mod tests {
         assert_eq!(
             fs.folder_of(link).await.unwrap().as_deref(),
             Some("/srv/releases/2")
+        );
+        assert_eq!(fs.resolve("~".into()).await.unwrap(), "/home/deploy");
+        assert_eq!(
+            fs.resolve("~/app".into()).await.unwrap(),
+            "/home/deploy/app"
+        );
+        assert_eq!(
+            fs.resolve("/srv/../etc".into()).await.unwrap(),
+            "/srv/../etc"
         );
         fs.mkdir("/tmp/p10".into()).await.unwrap();
         fs.rename("/tmp/p10".into(), "/tmp/p10-renamed".into())

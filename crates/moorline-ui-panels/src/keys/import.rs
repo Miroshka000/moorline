@@ -4,7 +4,12 @@ use super::key_file::{self, KeyFileError, KeyFormat};
 use moorline_api::KError;
 use moorline_api::model::IdentityKind;
 use moorline_api::secret::SecretBytes;
+use std::io::Read;
 use std::path::Path;
+
+/// Key and `.pub` files are a few KiB (RSA 16384 stays under 16 KiB); anything larger is not a
+/// key, and is never read whole into memory.
+const MAX_KEY_FILE_BYTES: u64 = 64 * 1024;
 
 /// What to add to the vault for one key file.
 pub struct KeyImport {
@@ -26,7 +31,7 @@ pub enum KeyImportError {
 /// its certificate if `<path>-cert.pub` exists) or a reference to the file. Blocking.
 pub fn prepare(path: &str, label: &str, store_copy: bool) -> Result<KeyImport, KeyImportError> {
     let bytes = SecretBytes::new(
-        std::fs::read(path).map_err(|e| KeyImportError::Read(format!("{path}: {e}")))?,
+        read_small(path).map_err(|e| KeyImportError::Read(format!("{path}: {e}")))?,
     );
     let text = std::str::from_utf8(bytes.expose())
         .map_err(|_| KeyImportError::Key(KeyFileError::NotAKey))?;
@@ -81,7 +86,8 @@ pub fn public_key_of_file(path: &str) -> Result<String, KError> {
     if let Some(line) = read_line(&format!("{path}.pub")) {
         return Ok(line);
     }
-    let text = std::fs::read_to_string(path).map_err(|e| KError::Io(format!("{path}: {e}")))?;
+    let bytes = read_small(path).map_err(|e| KError::Io(format!("{path}: {e}")))?;
+    let text = String::from_utf8_lossy(&bytes);
     key_file::inspect(&text)
         .ok()
         .and_then(|info| info.public_key)
@@ -97,8 +103,23 @@ pub fn default_label(path: &str) -> String {
 }
 
 fn read_line(path: &str) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    key_file::public_key_line(&text)
+    let bytes = read_small(path).ok()?;
+    key_file::public_key_line(&String::from_utf8_lossy(&bytes))
+}
+
+/// The whole file if it is no larger than a key file can be; `InvalidData` otherwise.
+pub(crate) fn read_small(path: &str) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_KEY_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_KEY_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "too large for a key file",
+        ));
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -184,6 +205,19 @@ mod tests {
         assert!(
             matches!(import.kind, IdentityKind::StoredKey { ref public_key, .. } if public_key.starts_with("ssh-rsa "))
         );
+    }
+
+    #[test]
+    fn large_files_are_not_read_as_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("disk.img");
+        std::fs::write(&path, vec![b'A'; (MAX_KEY_FILE_BYTES + 1) as usize]).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        assert!(matches!(
+            prepare(&path, "", true),
+            Err(KeyImportError::Read(_))
+        ));
+        assert!(public_key_of_file(&path).is_err());
     }
 
     #[test]

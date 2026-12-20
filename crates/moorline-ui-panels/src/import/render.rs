@@ -11,7 +11,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme, Sizable as _, h_flex, v_flex};
-use moorline_api::model::Host;
+use moorline_api::model::{Host, ProxySpec};
 use rust_i18n::t;
 
 impl Render for ImportWizard {
@@ -146,7 +146,11 @@ impl ImportWizard {
         if !jumps.is_empty() {
             details.push(t!("import.via", hosts = jumps.join(" → ")).into_owned());
         }
-        if choice.duplicates.contains(&index) {
+        if let Some(ProxySpec::Command { command }) = &host.proxy {
+            // Runs on this machine at every connect: shown before it is saved.
+            details.push(t!("import.proxy_command", command = command).into_owned());
+        }
+        if choice.duplicates.contains_key(&index) {
             details.push(t!("import.already_saved").into_owned());
         }
         v_flex()

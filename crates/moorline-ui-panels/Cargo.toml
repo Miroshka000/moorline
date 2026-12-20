@@ -19,7 +19,6 @@ chrono.workspace = true
 dirs.workspace = true
 base64.workspace = true
 sha2.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
 moorline-api = { path = "../moorline-api", features = ["test-support"] }

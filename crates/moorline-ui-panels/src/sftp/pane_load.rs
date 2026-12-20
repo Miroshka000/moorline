@@ -56,6 +56,7 @@ impl FilePane {
             window,
             cx,
             async move {
+                let path = fs.resolve(path).await?;
                 match fs.list(path.clone()).await {
                     Err(KError::Disconnected) => {
                         let fs = PaneFs::open(&core, location).await?;
