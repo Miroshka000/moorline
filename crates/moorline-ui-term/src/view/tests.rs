@@ -1,13 +1,14 @@
-//! The view in a gpui test window on fakes: shell I/O, keys, paste, clipboard, links, TUI
-//! buttons, notifications, mouse, search, shell exit and reconnect, scrolling 100k lines.
+//! The view in a gpui test window on fakes: shell I/O, keys, IME, paste, clipboard, links, TUI
+//! buttons, notifications, mouse, file drops, search, shell exit and reconnect, scrolling 100k
+//! lines.
 
 use super::{Prompt, ShellState, TerminalEvent, TerminalSource, TerminalView};
 use crate::actions::{ConfirmPrompt, Copy, Find, Paste};
 use async_trait::async_trait;
 use bytes::Bytes;
 use gpui::{
-    ClipboardItem, Entity, Focusable, Modifiers, MouseButton, Pixels, Point, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    ClipboardItem, Entity, EntityInputHandler, ExternalPaths, Focusable, Modifiers, MouseButton,
+    Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use moorline_api::core::Core;
 use moorline_api::ids::ShellId;
@@ -17,6 +18,7 @@ use moorline_api::{KError, KResult};
 use moorline_testkit::fixtures::ids::WEB_1;
 use moorline_testkit::{FakeCore, FakeTerminalFactory, fake_core};
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -717,6 +719,77 @@ fn an_ended_shell_reopens_with_enter(cx: &mut TestAppContext) {
     wait_for(cx, "a second shell", |cx| {
         shells.count() == 2 && view.read_with(cx, |view, _| view.state().is_running())
     });
+}
+
+#[gpui::test]
+fn ime_composition_shows_at_the_cursor_and_commits_as_typing(cx: &mut TestAppContext) {
+    let runtime = runtime();
+    let _rt = runtime.enter();
+    let shells = ProbeShells::default();
+    let (view, cx) = open(cx, probe_core(&shells), TerminalSource::local());
+    wait_running(&view, cx);
+
+    view.update_in(cx, |view, window, cx| {
+        view.replace_and_mark_text_in_range(None, "ni", None, window, cx);
+    });
+    settle(cx);
+    assert_eq!(shells.typed(0), "", "a composition is not typed yet");
+    let shown = view.read_with(cx, |view, _| {
+        let frame = view.draw.frame.as_ref().expect("a frame");
+        (frame.marked.is_some(), frame.cursor.is_none())
+    });
+    assert_eq!(shown, (true, true), "the composition replaces the cursor");
+
+    view.update_in(cx, |view, window, cx| {
+        view.replace_text_in_range(None, "你好", window, cx);
+    });
+    settle(cx);
+    assert_eq!(shells.typed(0), "你好");
+    assert!(view.read_with(cx, |view, _| view.marked_text.is_none()));
+}
+
+#[gpui::test]
+fn files_dropped_on_a_local_terminal_are_typed_quoted(cx: &mut TestAppContext) {
+    let runtime = runtime();
+    let _rt = runtime.enter();
+    let shells = ProbeShells::default();
+    let (view, cx) = open(cx, probe_core(&shells), TerminalSource::local());
+    wait_running(&view, cx);
+    let dropped = ExternalPaths(vec![PathBuf::from("/tmp/it's $(x).txt")].into());
+    view.update_in(cx, |view, window, cx| {
+        view.on_drop_files(&dropped, window, cx)
+    });
+    settle(cx);
+    let expected = if cfg!(windows) {
+        "'/tmp/it''s $(x).txt' "
+    } else {
+        "'/tmp/it'\\''s $(x).txt' "
+    };
+    assert_eq!(shells.typed(0), expected);
+}
+
+#[gpui::test]
+fn files_dropped_on_a_remote_terminal_go_to_the_app(cx: &mut TestAppContext) {
+    let runtime = runtime();
+    let _rt = runtime.enter();
+    let fake = FakeCore::builder()
+        .terminals(FakeTerminalFactory::blank())
+        .build();
+    let (view, cx) = open(cx, fake.core.clone(), TerminalSource::Host(WEB_1));
+    let seen = events(&view, cx);
+    wait_running(&view, cx);
+    let session = view.read_with(cx, |view, _| view.session()).unwrap();
+    let dropped = ExternalPaths(vec![PathBuf::from("/tmp/a b.txt")].into());
+    view.update_in(cx, |view, window, cx| {
+        view.on_drop_files(&dropped, window, cx)
+    });
+    settle(cx);
+    let upload = TerminalEvent::FilesDropped {
+        paths: vec![PathBuf::from("/tmp/a b.txt")],
+        session,
+        cwd: None,
+    };
+    assert!(seen.borrow().contains(&upload));
 }
 
 #[gpui::test]

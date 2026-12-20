@@ -1,8 +1,6 @@
 //! Window setup shared by the examples: a tokio runtime for the backends, gpui-component, the
 //! terminal key bindings, theme and language from the command line.
 
-pub mod demo_shell;
-
 use gpui::{
     App, AppContext, Bounds, Focusable, TaskExt as _, WindowBounds, WindowOptions, px, size,
 };
@@ -25,14 +23,6 @@ impl Options {
             russian: has("--ru"),
         }
     }
-}
-
-/// The value after `flag`, if given.
-pub fn arg_value(flag: &str) -> Option<String> {
-    let args: Vec<String> = std::env::args().collect();
-    args.iter()
-        .position(|arg| arg == flag)
-        .and_then(|i| args.get(i + 1).cloned())
 }
 
 /// Opens one window with a terminal for `source` and runs until it is closed.

@@ -36,9 +36,14 @@ async-trait.workspace = true
 tempfile.workspace = true
 
 [features]
-# Builds `examples/local_shell.rs`, which needs the real `moorline-term` backends (P5).
+# Builds `examples/local_shell.rs` and `tests/local_backends.rs`, which need the real
+# `moorline-term` backends (P5).
 local-shell = []
 
 [[example]]
 name = "local_shell"
+required-features = ["local-shell"]
+
+[[test]]
+name = "local_backends"
 required-features = ["local-shell"]

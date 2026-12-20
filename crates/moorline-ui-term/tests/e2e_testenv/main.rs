@@ -1,5 +1,5 @@
 //! e2e against the docker testenv: a real bash on `target-a` in a real remote pty, reached with
-//! the system `ssh -tt` (see `support/ssh_shells.rs`), drawn by the view on the fake model.
+//! the system `ssh -tt` (see `ssh_shells.rs`), drawn by the view on the fake model.
 //! Typing and output, the TUI bar over a real full-screen app (busybox `vi`), the multi-line paste
 //! question in a shell without bracketed paste, an OSC 52 write from the server and 100k lines
 //! of scrollback. Nothing is written on the server.
@@ -9,6 +9,8 @@
 //! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-ui-term -- --ignored
 //! ```
 
+mod ssh_shells;
+#[path = "../support/mod.rs"]
 mod support;
 
 use gpui::{ClipboardItem, TestAppContext};
@@ -16,9 +18,9 @@ use moorline_api::core::Core;
 use moorline_testkit::env::{Server, TestEnv};
 use moorline_testkit::{FakeTerminalFactory, fake_core};
 use moorline_ui_term::{ConfirmPrompt, Paste, ScrollToTop, TerminalSource};
+use ssh_shells::SshShells;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::ssh_shells::SshShells;
 use support::{open, run, screen, settle, wait_for};
 
 const LOGIN: Duration = Duration::from_secs(60);

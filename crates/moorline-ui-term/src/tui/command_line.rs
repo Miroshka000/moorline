@@ -10,31 +10,63 @@ const PRIVILEGE_TOOLS: [&str; 2] = ["sudo", "doas"];
 /// `sudo`/`doas` options that take a value as the next word.
 const OPTIONS_WITH_VALUE: [&str; 8] = ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t"];
 
-/// Commands the line may have run, most likely first: the text after the first prompt marker,
-/// the whole line, then every shorter tail that starts at a word.
+/// Commands the line may have run, most likely first: the text after the first prompt marker
+/// and its pipeline stages from the last, the whole line, then every shorter tail that starts
+/// at a word.
 pub(crate) fn command_candidates(line: &str) -> Vec<String> {
     let line = line.trim();
-    let mut candidates: Vec<String> = Vec::new();
-    let mut add = |text: &str| {
-        let command = strip_wrappers(text).trim();
-        if !command.is_empty() && !candidates.iter().any(|c| c == command) {
-            candidates.push(command.to_owned());
-        }
-    };
+    let mut candidates = Candidates::default();
     if let Some(start) = PROMPT_MARKERS
         .iter()
         .filter_map(|marker| line.find(marker).map(|i| i + marker.len()))
         .min()
     {
-        add(&line[start..]);
+        candidates.add_command(&line[start..]);
     }
-    add(line);
-    for (i, c) in line.char_indices() {
-        if c.is_whitespace() {
-            add(&line[i..]);
+    candidates.add_tails(line);
+    candidates.0
+}
+
+/// Commands a command line the shell reported may run: the line, its pipeline stages from the
+/// last (`git log | less` pages through `less`), then every shorter tail that starts at a word.
+pub(crate) fn reported_command_candidates(command: &str) -> Vec<String> {
+    let command = command.trim();
+    let mut candidates = Candidates::default();
+    candidates.add_command(command);
+    candidates.add_tails(command);
+    candidates.0
+}
+
+/// Distinct candidates in the order found.
+#[derive(Default)]
+struct Candidates(Vec<String>);
+
+impl Candidates {
+    fn add(&mut self, text: &str) {
+        let command = strip_wrappers(text).trim();
+        if !command.is_empty() && !self.0.iter().any(|c| c == command) {
+            self.0.push(command.to_owned());
         }
     }
-    candidates
+
+    /// `command`, then its pipeline stages from the last: the app on the screen is usually the
+    /// last stage.
+    fn add_command(&mut self, command: &str) {
+        self.add(command);
+        for stage in command.rsplit('|') {
+            self.add(stage);
+        }
+    }
+
+    /// `line`, then every tail of it that starts at a word.
+    fn add_tails(&mut self, line: &str) {
+        self.add(line);
+        for (i, c) in line.char_indices() {
+            if c.is_whitespace() {
+                self.add(&line[i..]);
+            }
+        }
+    }
 }
 
 /// `command` without leading variable assignments, wrappers and `sudo`/`doas` with options.
@@ -120,5 +152,26 @@ mod tests {
             "{candidates:?}"
         );
         assert!(command_candidates("   ").is_empty());
+    }
+
+    #[test]
+    fn the_last_pipeline_stage_comes_before_word_tails() {
+        assert_eq!(
+            reported_command_candidates("ls -la / | less"),
+            [
+                "ls -la / | less",
+                "less",
+                "ls -la /",
+                "-la / | less",
+                "/ | less",
+                "| less"
+            ]
+        );
+        let candidates = reported_command_candidates("echo '$ vim' | sudo less");
+        assert_eq!(candidates[..2], ["echo '$ vim' | sudo less", "less"]);
+        assert_eq!(
+            command_candidates("$ git log | less")[..2],
+            ["git log | less", "less"]
+        );
     }
 }

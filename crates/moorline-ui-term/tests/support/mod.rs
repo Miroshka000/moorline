@@ -1,7 +1,5 @@
 //! A terminal view in a gpui test window, and waiting for what it shows.
 
-pub mod ssh_shells;
-
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use moorline_api::core::Core;
 use moorline_ui_term::{TerminalSource, TerminalView};

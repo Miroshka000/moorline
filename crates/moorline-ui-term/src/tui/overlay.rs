@@ -2,7 +2,7 @@
 //! when it reports one, otherwise from the prompt line the user pressed Enter on (read again
 //! once the shell's echo arrives) and from what was typed since the previous Enter.
 
-use super::command_candidates;
+use super::{command_candidates, reported_command_candidates};
 use moorline_api::term::{Key, Modifiers, TuiProfile, TuiProfiles};
 
 /// State behind the floating button bar.
@@ -98,7 +98,7 @@ impl TuiOverlay {
 
     fn find(&self, profiles: &dyn TuiProfiles) -> Option<TuiProfile> {
         let candidates = match &self.reported {
-            Some(command) => vec![command.clone()],
+            Some(command) => reported_command_candidates(command),
             None => self
                 .prompt_line
                 .iter()
@@ -165,6 +165,10 @@ mod tests {
         overlay.set_alt_screen(true);
         overlay.refresh(&profiles);
         assert_eq!(name(&overlay), Some("htop"));
+        // A reported pipeline ends in the pager that took the screen.
+        overlay.command_started(Some("git log | less".to_owned()));
+        overlay.refresh(&profiles);
+        assert_eq!(name(&overlay), Some("less"));
     }
 
     #[test]
