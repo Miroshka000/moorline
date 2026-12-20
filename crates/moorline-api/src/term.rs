@@ -2,9 +2,19 @@
 //! `wezterm-term`; `moorline-ui-term` renders it with gpui. Neither crate may import
 //! the other: they meet only here. Coordinates: `row` 0 = top of the *viewport*,
 //! negative rows reach into scrollback via [`TerminalModel::scroll_offset`].
+//!
+//! Threading: a model is `Send` but not `Sync`. The view keeps it behind a `Mutex`; the output
+//! task feeds [`TerminalModel::advance`] at most [`ADVANCE_CHUNK_BYTES`] at a time and releases
+//! the lock between chunks, so rendering never waits behind a large burst of output.
 
+use crate::KResult;
+use crate::ssh::{PtyRequest, ShellHandle};
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// Largest slice of output fed to [`TerminalModel::advance`] under one lock.
+pub const ADVANCE_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TermSize {
@@ -225,11 +235,25 @@ pub enum TermEvent {
 /// Bytes the model wants sent back to the remote (terminal responses, encoded input).
 pub type Outbound = Vec<u8>;
 
-pub trait TerminalModel: Send + 'static {
-    fn new(size: TermSize, scrollback_lines: usize) -> Self
-    where
-        Self: Sized;
+/// Creates terminal models. Implemented by `moorline-term` (wezterm-term), faked by testkit.
+pub trait TerminalFactory: Send + Sync + 'static {
+    fn create(&self, size: TermSize, scrollback_lines: usize) -> Box<dyn TerminalModel>;
+}
 
+/// Local terminals on this machine (portable-pty). Implemented by `moorline-term`.
+#[async_trait]
+pub trait LocalShellSpawner: Send + Sync + 'static {
+    /// Start `program` (default: the user's login shell) in `cwd` (default: home) inside a pty.
+    /// The handle is the same as for an SSH shell, with `session = None`.
+    async fn spawn(
+        &self,
+        pty: PtyRequest,
+        program: Option<String>,
+        cwd: Option<String>,
+    ) -> KResult<ShellHandle>;
+}
+
+pub trait TerminalModel: Send + 'static {
     /// Feed remote output. Returns bytes to write back (DA/DSR replies etc.).
     fn advance(&mut self, bytes: &[u8]) -> Outbound;
     fn resize(&mut self, size: TermSize);

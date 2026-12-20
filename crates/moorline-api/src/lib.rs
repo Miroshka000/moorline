@@ -6,6 +6,7 @@
 //! it goes through the integrator, never through a package agent.
 //!
 //! Layout:
+//! - [`core`]     — the `Core`: every service as a trait object, plus `CoreConfig`
 //! - [`ids`]      — typed UUID ids
 //! - [`model`]    — persisted domain objects (hosts, identities, snippets, …)
 //! - [`secret`]   — zeroizing secret wrappers
@@ -16,12 +17,14 @@
 //! - [`sftp`]     — remote file system + transfer engine
 //! - [`forward`]  — port forwarding
 //! - [`store`]    — vault / persistence traits
+//! - [`settings`] — app preferences (`settings.toml`)
 //! - [`interact`] — callbacks that need a human (host keys, prompts)
 //! - [`term`]     — terminal emulator model used by the UI terminal view
 //! - [`agent`]    — the AI-agent tool surface (what MCP exposes)
 //! - [`ipc`]      — wire protocol between `moorline-mcp` bridge and the app
 
 pub mod agent;
+pub mod core;
 pub mod error;
 pub mod event;
 pub mod forward;
@@ -30,6 +33,7 @@ pub mod interact;
 pub mod ipc;
 pub mod model;
 pub mod secret;
+pub mod settings;
 pub mod sftp;
 pub mod shell;
 pub mod ssh;

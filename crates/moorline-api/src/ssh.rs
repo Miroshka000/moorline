@@ -57,7 +57,8 @@ pub enum ShellInput {
 /// Live interactive shell. Dropping `input` closes the channel.
 pub struct ShellHandle {
     pub id: ShellId,
-    pub session: SessionId,
+    /// `None` for a local shell from `LocalShellSpawner`.
+    pub session: Option<SessionId>,
     pub input: mpsc::Sender<ShellInput>,
     /// Raw bytes from the remote pty (stdout+stderr merged as on a real tty).
     pub output: mpsc::Receiver<Bytes>,
@@ -147,8 +148,6 @@ pub trait SessionManager: Send + Sync + 'static {
         bind_addr: String,
         bind_port: u16,
     ) -> KResult<()>;
-
-    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<crate::event::CoreEvent>;
 }
 
 /// Incoming connections for a `tcpip-forward` request.

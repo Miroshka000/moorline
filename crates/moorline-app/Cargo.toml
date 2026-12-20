@@ -17,9 +17,14 @@ moorline-ui-term = { path = "../moorline-ui-term" }
 moorline-ui-panels = { path = "../moorline-ui-panels" }
 moorline-mcp = { path = "../moorline-mcp" }
 moorline-core = { path = "../moorline-core" }
+moorline-testkit = { path = "../moorline-testkit", optional = true }
 gpui.workspace = true
 gpui-component.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+
+[features]
+# Run the app on in-memory fakes: round 1, screenshots, UI work without servers.
+fake = ["dep:moorline-testkit"]

@@ -9,6 +9,5 @@ publish = false
 
 [dependencies]
 moorline-api = { path = "../moorline-api" }
-moorline-core = { path = "../moorline-core" }
 gpui.workspace = true
 gpui-component.workspace = true
