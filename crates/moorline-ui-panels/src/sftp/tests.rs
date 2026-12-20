@@ -3,7 +3,7 @@
 
 use super::SftpPanel;
 use crate::actions::{CopyToOtherPane, NewFolder};
-use crate::test_support::{draw, enter_tokio, init, open, wait_until};
+use crate::test_support::{draw, draw_both_themes, enter_tokio, init, open, wait_until};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use moorline_testkit::FakeCore;
 use moorline_testkit::fixtures::ids;
@@ -101,6 +101,7 @@ fn f5_copies_the_selection_and_names_that_exist_ask_first(cx: &mut TestAppContex
     });
     let conflicts = panel.read_with(cx, |panel, _| panel.pending.clone().unwrap().conflicts);
     assert_eq!(conflicts, ["p10-report.txt"]);
+    draw_both_themes(cx);
     panel.update_in(cx, |panel, window, cx| {
         panel.resolve_pending(
             Some(moorline_api::sftp::ConflictPolicy::Overwrite),
@@ -122,6 +123,7 @@ fn a_new_folder_is_created_renamed_and_deleted_from_the_keyboard(cx: &mut TestAp
     let focus = left.read_with(cx, |pane, _| pane.focus.clone());
     cx.update(|window, cx| window.focus(&focus, cx));
     cx.dispatch_action(NewFolder);
+    draw_both_themes(cx);
     cx.simulate_input("p10-folder");
     cx.simulate_keystrokes("enter");
     let shown = |cx: &mut VisualTestContext, name: &str| {

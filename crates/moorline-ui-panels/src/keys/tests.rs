@@ -3,7 +3,7 @@
 use super::KeyManager;
 use super::view::KeyForm;
 use crate::actions::NewItem;
-use crate::test_support::{enter_tokio, init, open, set_text, wait_until};
+use crate::test_support::{draw_both_themes, enter_tokio, init, open, set_text, wait_until};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_api::model::IdentityKind;
 use moorline_testkit::FakeCore;
@@ -40,6 +40,7 @@ fn ctrl_n_generates_a_key_and_shows_its_public_half(cx: &mut TestAppContext) {
         .read_with(cx, |view, _| view.generated.clone())
         .unwrap();
     assert!(generated.1.starts_with("ssh-ed25519 "), "{}", generated.1);
+    draw_both_themes(cx);
     assert!(view.read_with(cx, |view, _| {
         view.identities.iter().any(|i| i.label == "laptop")
     }));
@@ -58,6 +59,7 @@ fn a_key_file_is_imported_and_its_public_key_copied(cx: &mut TestAppContext) {
     });
     set_text(cx, &path, &key.to_string_lossy());
     set_text(cx, &label, "testenv");
+    draw_both_themes(cx);
     view.update_in(cx, |view, window, cx| view.import(window, cx));
     wait_until(cx, "the imported key", |cx| identity_count(cx, &view) == 4);
     let imported = view.read_with(cx, |view, _| {

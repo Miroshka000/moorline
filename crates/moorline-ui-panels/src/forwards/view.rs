@@ -42,6 +42,7 @@ pub struct ForwardsPanel {
 }
 
 impl ForwardsPanel {
+    /// The forwards of `host`, or of every host for `None`.
     pub fn new(
         core: Core,
         host: Option<HostId>,

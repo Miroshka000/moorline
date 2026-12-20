@@ -26,6 +26,7 @@ pub struct TransferQueue {
 }
 
 impl TransferQueue {
+    /// Every transfer of the engine, kept current by progress events.
     pub fn new(core: Core, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let bus = listen(
             &core,

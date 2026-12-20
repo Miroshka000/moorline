@@ -28,7 +28,9 @@ pub(super) type LocationSelect = SelectState<Vec<Choice<Location>>>;
 pub enum FilePaneEvent {
     /// Files were dropped on this pane or on one of its folders.
     Dropped {
+        /// What was dropped, and from where.
         files: DraggedFiles,
+        /// This pane's location and the folder dropped on.
         target: CopyTarget,
     },
     /// F5: copy the selection to the other pane.
@@ -81,6 +83,7 @@ impl Focusable for FilePane {
 }
 
 impl FilePane {
+    /// A pane on `location`, opened in its home folder; `side` keeps element ids apart.
     pub fn new(
         core: Core,
         side: &'static str,

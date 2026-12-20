@@ -20,6 +20,7 @@ mod selection;
 #[cfg(test)]
 mod tests;
 
+pub use copy_plan::{CopyItem, CopyTarget, DraggedFiles};
 pub use location::Location;
 pub use pane::{FilePane, FilePaneEvent};
 pub use panel::SftpPanel;

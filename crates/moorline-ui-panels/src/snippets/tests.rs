@@ -2,7 +2,9 @@
 
 use super::{SnippetsEvent, SnippetsPanel};
 use crate::actions::RunSnippet;
-use crate::test_support::{enter_tokio, init, on_tokio, open, set_area, set_text, wait_until};
+use crate::test_support::{
+    draw_both_themes, enter_tokio, init, on_tokio, open, set_area, set_text, wait_until,
+};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_testkit::FakeCore;
 use moorline_testkit::fixtures::ids;
@@ -73,6 +75,7 @@ fn variables_are_filled_before_pasting(cx: &mut TestAppContext) {
         view.variables[0].1.clone()
     });
     set_text(cx, &input, "50");
+    draw_both_themes(cx);
     let list_focus = view.read_with(cx, |view, _| view.list_focus.clone());
     cx.update(|window, cx| window.focus(&list_focus, cx));
     cx.dispatch_action(RunSnippet);
@@ -96,6 +99,7 @@ fn a_new_snippet_is_saved_and_can_be_pinned(cx: &mut TestAppContext) {
     });
     set_text(cx, &name, "p10 disk");
     set_area(cx, &body, "du -sh {{dir}}");
+    draw_both_themes(cx);
     view.update_in(cx, |view, window, cx| view.save_editor(window, cx));
     wait_until(cx, "the saved snippet", |cx| {
         view.read_with(cx, |view, _| view.visible.len() == 4)

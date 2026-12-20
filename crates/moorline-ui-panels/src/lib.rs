@@ -38,5 +38,7 @@ pub use forwards::ForwardsPanel;
 pub use host_editor::{HostEditor, HostEditorEvent};
 pub use import::{ImportEvent, ImportWizard};
 pub use keys::{KeyManager, KeyManagerEvent};
-pub use sftp::{FilePane, FilePaneEvent, Location, SftpPanel, TransferQueue};
+pub use sftp::{
+    CopyItem, CopyTarget, DraggedFiles, FilePane, FilePaneEvent, Location, SftpPanel, TransferQueue,
+};
 pub use snippets::{SnippetsEvent, SnippetsPanel};

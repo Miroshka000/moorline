@@ -66,6 +66,7 @@ impl Focusable for KeyManager {
 }
 
 impl KeyManager {
+    /// Every identity in the vault, with the forms to add more.
     pub fn new(core: Core, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = |key: &str| t!(key).into_owned();
         let label_input = cx.new(|cx| {

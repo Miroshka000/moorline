@@ -10,10 +10,12 @@ use std::path::Path;
 pub enum Location {
     /// This computer.
     Local,
+    /// A saved host, over SFTP.
     Remote(HostId),
 }
 
 impl Location {
+    /// The host, for a remote location.
     pub fn host(self) -> Option<HostId> {
         match self {
             Location::Local => None,

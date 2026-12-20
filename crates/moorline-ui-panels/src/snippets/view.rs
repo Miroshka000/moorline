@@ -22,7 +22,12 @@ use rust_i18n::t;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SnippetsEvent {
     /// Type `text` into the active terminal; `run` = press Enter after it.
-    Paste { text: String, run: bool },
+    Paste {
+        /// The snippet with its variables filled in; never a control character in a value.
+        text: String,
+        /// Run it (Enter) right away.
+        run: bool,
+    },
 }
 
 /// The inline editor of one snippet.
@@ -62,6 +67,7 @@ pub struct SnippetsPanel {
 impl EventEmitter<SnippetsEvent> for SnippetsPanel {}
 
 impl SnippetsPanel {
+    /// Every snippet; for a host, its pinned ones first and pinning on.
     pub fn new(
         core: Core,
         host: Option<HostId>,

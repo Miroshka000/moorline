@@ -7,22 +7,29 @@ use std::collections::HashSet;
 /// A file or folder being dragged or copied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyItem {
+    /// File name, kept at the target.
     pub name: String,
+    /// Full path on its side.
     pub path: String,
+    /// Copied with everything inside.
     pub is_dir: bool,
 }
 
 /// Files leaving one pane (the drag payload of a file row).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraggedFiles {
+    /// The side the files are on.
     pub from: Location,
+    /// The files and folders, in the pane's order.
     pub items: Vec<CopyItem>,
 }
 
 /// Where the files go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyTarget {
+    /// The side the files go to.
     pub to: Location,
+    /// The folder they land in.
     pub dir: String,
 }
 

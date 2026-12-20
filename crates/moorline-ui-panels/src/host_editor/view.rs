@@ -20,7 +20,9 @@ use rust_i18n::t;
 /// What the editor tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostEditorEvent {
+    /// The host was saved (new or changed).
     Saved(HostId),
+    /// The host was deleted: the app closes the editor.
     Deleted(HostId),
     /// Cancel or Escape: the app closes the editor's tab.
     Closed,

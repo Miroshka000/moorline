@@ -1,7 +1,7 @@
 //! The import wizard on the fake core (its importer always shows the demo preview).
 
 use super::{ImportEvent, ImportWizard};
-use crate::test_support::{enter_tokio, init, on_tokio, open, wait_until};
+use crate::test_support::{draw_both_themes, enter_tokio, init, on_tokio, open, wait_until};
 use gpui::TestAppContext;
 use moorline_api::model::IdentityKind;
 use moorline_testkit::FakeCore;
@@ -29,6 +29,7 @@ fn previewed_hosts_are_imported_with_the_jump_hosts_they_need(cx: &mut TestAppCo
     wait_until(cx, "the preview", |cx| {
         view.read_with(cx, |view, _| view.choice.is_some())
     });
+    draw_both_themes(cx);
     view.update(cx, |view, cx| {
         let choice = view.choice.as_mut().unwrap();
         assert_eq!(choice.preview.hosts.len(), 3);

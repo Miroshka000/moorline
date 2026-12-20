@@ -2,7 +2,9 @@
 
 use super::ForwardsPanel;
 use super::form::{ForwardField, ForwardType};
-use crate::test_support::{enter_tokio, init, on_tokio, open, set_text, wait_until};
+use crate::test_support::{
+    draw_both_themes, enter_tokio, init, on_tokio, open, set_text, wait_until,
+};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_api::forward::ForwardKind;
 use moorline_testkit::FakeCore;
@@ -63,6 +65,7 @@ fn a_new_forward_is_checked_saved_and_started(cx: &mut TestAppContext) {
     view.update_in(cx, |view, window, cx| view.submit(window, cx));
     let errors = view.read_with(cx, |view, _| view.form.as_ref().unwrap().errors.clone());
     assert!(errors.contains(&ForwardField::Host) && errors.contains(&ForwardField::BindPort));
+    draw_both_themes(cx);
     let form = view.read_with(cx, |view, _| {
         let form = view.form.as_ref().unwrap();
         (

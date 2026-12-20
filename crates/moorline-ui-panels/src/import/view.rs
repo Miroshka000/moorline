@@ -19,8 +19,11 @@ use std::path::PathBuf;
 /// What the wizard tells the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportEvent {
+    /// The import saved this many hosts and key file identities.
     Imported {
+        /// Hosts saved, jump hosts that came along included.
         hosts: usize,
+        /// Key files added as `KeyFile` identities.
         keys: usize,
     },
     /// The user is done with the wizard (after importing or without).
@@ -47,6 +50,7 @@ pub struct ImportWizard {
 impl EventEmitter<ImportEvent> for ImportWizard {}
 
 impl ImportWizard {
+    /// The wizard, with `~/.ssh/config` filled in as the file to read.
     pub fn new(core: Core, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let home = dirs::home_dir();
         let default_path = home

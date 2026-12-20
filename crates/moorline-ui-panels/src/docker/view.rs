@@ -67,6 +67,7 @@ pub struct DockerPanel {
 }
 
 impl DockerPanel {
+    /// Docker of `host`: connects (sharing the host's session) and lists containers and images.
     pub fn new(core: Core, host: HostId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let pull_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("docker.pull_placeholder").into_owned())

@@ -5,7 +5,9 @@ use super::form::HostProblem;
 use super::proxy::ProxyType;
 use super::{HostEditor, HostEditorEvent};
 use crate::actions::Save;
-use crate::test_support::{enter_tokio, init, on_tokio, open, set_text, wait_until};
+use crate::test_support::{
+    draw_both_themes, enter_tokio, init, on_tokio, open, set_text, wait_until,
+};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::HostId;
@@ -103,6 +105,7 @@ fn bypass_needs_a_confirmation(cx: &mut TestAppContext) {
         view.choose_mode(AgentMode::Bypass, false, cx)
     });
     assert!(view.read_with(cx, |view, _| view.confirm_bypass));
+    draw_both_themes(cx);
     assert_eq!(
         view.read_with(cx, |view, _| view.inputs.agent_mode),
         AgentMode::Ask
@@ -131,6 +134,7 @@ fn a_new_proxy_password_becomes_a_password_identity(cx: &mut TestAppContext) {
     set_text(cx, &inputs.1, "1080");
     set_text(cx, &inputs.2, "me");
     set_text(cx, &inputs.3, "p10-proxy-secret");
+    draw_both_themes(cx);
     view.update_in(cx, |view, window, cx| view.save(window, cx));
     saved(cx, &events);
     let host = stored(&fake, ids::STAGING);

@@ -63,6 +63,18 @@ pub fn wait_until(
     panic!("timed out waiting for {what}");
 }
 
+/// Draws the window in the light and the dark theme: every element of the current state is
+/// laid out and painted once in each.
+pub fn draw_both_themes(cx: &mut VisualTestContext) {
+    for mode in [
+        gpui_component::ThemeMode::Light,
+        gpui_component::ThemeMode::Dark,
+    ] {
+        cx.update(|window, cx| gpui_component::Theme::change(mode, Some(window), cx));
+        draw(cx);
+    }
+}
+
 /// Draws a frame so element bounds (`debug_bounds`) are current.
 pub fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {

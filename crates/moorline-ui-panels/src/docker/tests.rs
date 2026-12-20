@@ -3,7 +3,7 @@
 use super::DockerPanel;
 use super::command::{self, LOG_LINES};
 use super::view::{Danger, DockerTab};
-use crate::test_support::{enter_tokio, init, open, wait_until};
+use crate::test_support::{draw_both_themes, enter_tokio, init, open, wait_until};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_api::agent::ContainerAction;
 use moorline_api::ids::HostId;
@@ -67,7 +67,9 @@ fn containers_and_images_are_listed_and_logs_shown(cx: &mut TestAppContext) {
                 .is_some_and(|logs| logs.text == "GET / 200\n")
         })
     });
+    draw_both_themes(cx);
     view.update(cx, |view, cx| view.set_tab(DockerTab::Images, cx));
+    draw_both_themes(cx);
     assert_eq!(view.read_with(cx, |view, _| view.row_count()), 1);
 }
 
@@ -88,6 +90,7 @@ fn stopping_a_container_asks_first(cx: &mut TestAppContext) {
             ..
         })
     ));
+    draw_both_themes(cx);
     view.update(cx, |view, cx| {
         view.container_action("shop-web-1".into(), ContainerAction::Stop, true, cx)
     });
