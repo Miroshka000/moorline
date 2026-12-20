@@ -3,6 +3,7 @@
 
 mod command;
 mod command_line;
+mod pumps;
 mod session;
 mod spawner;
 

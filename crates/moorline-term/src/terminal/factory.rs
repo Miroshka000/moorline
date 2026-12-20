@@ -6,6 +6,7 @@ use moorline_api::term::{TermSize, TerminalFactory, TerminalModel};
 pub struct WeztermTerminals;
 
 impl WeztermTerminals {
+    /// The factory; it holds no state, every terminal is independent.
     pub fn new() -> Self {
         Self
     }

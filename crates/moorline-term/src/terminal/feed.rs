@@ -19,24 +19,19 @@ enum Hook {
     Zone(FinalTermSemanticPrompt),
 }
 
+/// Output bytes per action, to size the action list up front: text runs and colour changes.
+const BYTES_PER_ACTION_GUESS: usize = 16;
+
 impl WeztermTerminal {
     pub(super) fn feed(&mut self, bytes: &[u8]) -> Outbound {
-        let mut actions = Vec::new();
-        self.parser
-            .parse(bytes, |action| action.append_to(&mut actions));
-        let mut batch = Vec::new();
-        let mut replies_possible = false;
-        for action in actions {
-            replies_possible |= may_reply(&action);
-            match hook(&action) {
-                None => batch.push(action),
-                Some(hook) => {
-                    self.perform(std::mem::take(&mut batch));
-                    self.perform_hooked(action, hook);
-                }
-            }
+        let mut actions = Vec::with_capacity(bytes.len() / BYTES_PER_ACTION_GUESS);
+        self.output.parse(bytes, &mut actions);
+        let replies_possible = actions.iter().any(may_reply);
+        if actions.iter().any(|action| hook(action).is_some()) {
+            self.perform_around_hooks(actions);
+        } else {
+            self.perform(actions);
         }
-        self.perform(batch);
         let term = self.term.get_mut();
         if !term.is_alt_screen_active() {
             self.zones.prune(oldest(term.screen()));
@@ -46,6 +41,21 @@ impl WeztermTerminal {
         } else {
             self.replies.take_ready()
         }
+    }
+
+    /// Applies `actions` in batches split at the hooked ones, which are applied alone.
+    fn perform_around_hooks(&mut self, actions: Vec<Action>) {
+        let mut batch = Vec::with_capacity(actions.len());
+        for action in actions {
+            match hook(&action) {
+                None => batch.push(action),
+                Some(hook) => {
+                    self.perform(std::mem::take(&mut batch));
+                    self.perform_hooked(action, hook);
+                }
+            }
+        }
+        self.perform(batch);
     }
 
     fn perform(&mut self, batch: Vec<Action>) {

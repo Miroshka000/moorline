@@ -103,6 +103,11 @@ fn decode(data: &ImageData) -> Option<(Vec<u8>, u32, u32)> {
         ImageDataType::EncodedFile(bytes) => bytes.clone(),
         ImageDataType::EncodedLease(lease) => lease.get_data().ok()?,
     };
+    decode_file(encoded)
+}
+
+/// Decodes an image file (PNG, GIF, …) once its header shows that the pixels fit.
+fn decode_file(encoded: Vec<u8>) -> Option<(Vec<u8>, u32, u32)> {
     let image = ImageDataType::EncodedFile(encoded);
     let (width, height) = image.dimensions().ok()?;
     if !fits(width, height) {
@@ -126,7 +131,11 @@ fn decode(data: &ImageData) -> Option<(Vec<u8>, u32, u32)> {
 }
 
 fn fits(width: u32, height: u32) -> bool {
-    let fits = u64::from(width) * u64::from(height) * 4 <= MAX_IMAGE_BYTES;
+    // Saturating: a header can claim 2^32 - 1 pixels a side, and u64 overflows at the × 4.
+    let bytes = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(4);
+    let fits = bytes <= MAX_IMAGE_BYTES;
     if !fits {
         tracing::debug!(width, height, "image too large to show");
     }
@@ -170,3 +179,6 @@ fn cropped(full: &Decoded, crop: [u32; 4], id: u64) -> Decoded {
         height: crop[3] - crop[1],
     }
 }
+
+#[cfg(test)]
+mod tests;

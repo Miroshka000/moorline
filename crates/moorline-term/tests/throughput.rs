@@ -1,7 +1,8 @@
 //! `advance` speed: 50 MB of typical output in `ADVANCE_CHUNK_BYTES` chunks within 2 s.
-//! Timing means something only in release, so the test is opt-in and returns at once in a
-//! debug build (the e2e job runs every ignored test in debug):
+//! Timing means something only in release, so the test exists only there: a debug build has
+//! nothing to run, rather than a test that passes without measuring.
 //! `cargo test -p moorline-term --release --test throughput -- --ignored --nocapture`.
+#![cfg(not(debug_assertions))]
 
 use moorline_api::term::{ADVANCE_CHUNK_BYTES, TermSize, TerminalFactory};
 use moorline_term::WeztermTerminals;
@@ -59,10 +60,6 @@ fn feed_all(output: &[u8]) -> Duration {
 #[test]
 #[ignore = "timing: run with --release -- --ignored"]
 fn advance_50_mb_in_chunks_within_two_seconds() {
-    if cfg!(debug_assertions) {
-        eprintln!("skipped: timing is meaningful in --release only");
-        return;
-    }
     let output = sample_output(TOTAL_BYTES);
     let runs: Vec<Duration> = (0..RUNS).map(|_| feed_all(&output)).collect();
     let best = runs.iter().min().copied().unwrap_or(Duration::MAX);

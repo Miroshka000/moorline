@@ -1,18 +1,48 @@
 //! When a profile applies: regexes on the command and on the window title. A command is also
-//! tried without what usually wraps a program (`sudo -u root`, `env X=1`, `/usr/bin/`), so
-//! `^nano\b` matches `sudo nano /etc/hosts`.
+//! tried without what usually wraps a program (`sudo -u root`, `env X=1`, `nice -n 10`,
+//! `/usr/bin/`), so `^nano\b` matches `sudo nano /etc/hosts`.
 
+use super::error::ProfileError;
 use moorline_api::term::TuiMatcher;
 use regex::{Regex, RegexBuilder};
 
 /// Compiled-size limit for a profile's pattern.
 const REGEX_SIZE_LIMIT: usize = 1 << 20;
-/// Words in front of the real program.
-const WRAPPERS: [&str; 9] = [
-    "sudo", "doas", "env", "exec", "command", "nohup", "time", "nice", "busybox",
+/// Programs that run the program after them, with their options that take the next word as a
+/// value (`sudo -u root`). Other options are single words (`-E`, `-c3`, `--user=root`, `-10`).
+const WRAPPERS: [(&str, &[&str]); 11] = [
+    (
+        "sudo",
+        &[
+            "-u", "-g", "-C", "-D", "-h", "-p", "-r", "-R", "-t", "-T", "-U", "--user", "--group",
+            "--chdir", "--host", "--prompt",
+        ],
+    ),
+    ("doas", &["-u", "-C"]),
+    (
+        "env",
+        &[
+            "-u",
+            "-C",
+            "-S",
+            "-P",
+            "--unset",
+            "--chdir",
+            "--split-string",
+        ],
+    ),
+    ("exec", &["-a"]),
+    ("command", &[]),
+    ("nohup", &[]),
+    ("time", &["-f", "-o", "--format", "--output"]),
+    ("nice", &["-n", "--adjustment"]),
+    ("ionice", &["-c", "-n", "--class", "--classdata"]),
+    (
+        "stdbuf",
+        &["-i", "-o", "-e", "--input", "--output", "--error"],
+    ),
+    ("busybox", &[]),
 ];
-/// Options of those wrappers that take a value (`sudo -u root`).
-const VALUE_OPTIONS: [&str; 10] = ["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"];
 
 #[derive(Debug)]
 pub(super) struct Matcher {
@@ -22,9 +52,9 @@ pub(super) struct Matcher {
 }
 
 impl Matcher {
-    pub(super) fn new(source: TuiMatcher) -> Result<Self, String> {
+    pub(super) fn new(source: TuiMatcher) -> Result<Self, ProfileError> {
         if source.command.is_none() && source.title.is_none() {
-            return Err("matcher needs `command` or `title`".to_owned());
+            return Err(ProfileError::EmptyMatcher);
         }
         Ok(Self {
             command: compile(source.command.as_deref(), "command")?,
@@ -52,7 +82,7 @@ impl Matcher {
     }
 }
 
-fn compile(pattern: Option<&str>, field: &str) -> Result<Option<Regex>, String> {
+fn compile(pattern: Option<&str>, field: &'static str) -> Result<Option<Regex>, ProfileError> {
     let Some(pattern) = pattern else {
         return Ok(None);
     };
@@ -60,7 +90,7 @@ fn compile(pattern: Option<&str>, field: &str) -> Result<Option<Regex>, String> 
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
         .map(Some)
-        .map_err(|error| format!("`{field}` is not a valid regex: {error}"))
+        .map_err(|source| ProfileError::Regex { field, source })
 }
 
 /// `command` from its real program on, with the program's directory dropped.
@@ -69,15 +99,19 @@ pub(super) fn program_line(command: &str) -> String {
     while let Some(word) = words.peek().copied() {
         if is_assignment(word) {
             words.next();
-        } else if WRAPPERS.contains(&basename(word)) {
-            words.next();
-            while let Some(option) = words.next_if(|word| word.starts_with('-')) {
-                if VALUE_OPTIONS.contains(&option) {
-                    words.next();
-                }
-            }
-        } else {
+            continue;
+        }
+        let Some((_, value_options)) = WRAPPERS
+            .iter()
+            .find(|(wrapper, _)| *wrapper == basename(word))
+        else {
             break;
+        };
+        words.next();
+        while let Some(option) = words.next_if(|word| word.starts_with('-')) {
+            if value_options.contains(&option) {
+                words.next();
+            }
         }
     }
     let mut line: Vec<&str> = words.collect();
@@ -103,48 +137,4 @@ fn is_assignment(word: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wrappers_and_directories_fall_away() {
-        assert_eq!(program_line("sudo nano /etc/hosts"), "nano /etc/hosts");
-        assert_eq!(program_line("sudo -u root -E vim x"), "vim x");
-        assert_eq!(
-            program_line("LANG=C env TERM=xterm /usr/bin/htop -d 5"),
-            "htop -d 5"
-        );
-        assert_eq!(program_line("C:\\Tools\\nvim.exe ."), "nvim.exe .");
-        assert_eq!(
-            program_line("busybox vi /etc/os-release"),
-            "vi /etc/os-release"
-        );
-        assert_eq!(program_line("sudo"), "");
-        let matcher = Matcher::new(TuiMatcher {
-            command: Some(r"^nano\b".into()),
-            title: None,
-            alt_screen_only: true,
-        })
-        .unwrap();
-        assert!(matcher.matches_command("sudo nano /etc/hosts"));
-        assert!(!matcher.matches_command("nanoc"));
-        assert!(
-            !matcher.matches_title("nano"),
-            "no title regex, no title match"
-        );
-        assert!(!matcher.applies(false));
-    }
-
-    #[test]
-    fn a_matcher_needs_a_valid_pattern() {
-        let matcher = |command: Option<&str>| {
-            Matcher::new(TuiMatcher {
-                command: command.map(str::to_owned),
-                title: None,
-                alt_screen_only: true,
-            })
-        };
-        assert!(matcher(None).is_err());
-        assert!(matcher(Some("(")).is_err());
-    }
-}
+mod tests;

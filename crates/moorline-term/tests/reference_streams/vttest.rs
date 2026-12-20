@@ -1,6 +1,7 @@
-//! Screens in the spirit of vttest's menus 1 (cursor movement), 2 (screen features),
-//! 3 (character sets) and 8 (insert/delete): each fragment draws with one family of control
-//! sequences and the screen must come out exactly so.
+//! Hand-written screens in the style of vttest's menus 1 (cursor movement), 2 (screen
+//! features), 3 (character sets) and 8 (insert/delete): each fragment draws with one family of
+//! control sequences and the screen must come out exactly so. Real vttest output for menu 1 is
+//! in `vttest_recorded.rs`.
 
 use crate::common::{run_at, screen, terminal};
 use moorline_api::term::Underline;

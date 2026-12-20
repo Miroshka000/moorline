@@ -15,6 +15,7 @@
 //! secondary = false                            # true: in the "more" menu
 //! ```
 
+use super::error::ProfileError;
 use super::label::Label;
 use super::matcher::Matcher;
 use super::notation::parse_keys;
@@ -72,10 +73,10 @@ struct Button {
 impl Profile {
     /// Parses one file. A broken button is left out and reported; anything else wrong with the
     /// file rejects it.
-    pub(super) fn parse(text: &str) -> Result<(Self, Vec<String>), String> {
-        let file: ProfileFile = toml::from_str(text).map_err(|error| error.to_string())?;
+    pub(super) fn parse(text: &str) -> Result<(Self, Vec<ProfileError>), ProfileError> {
+        let file: ProfileFile = toml::from_str(text)?;
         if file.name.trim().is_empty() {
-            return Err("profile has no name".to_owned());
+            return Err(ProfileError::NoName);
         }
         let matcher = Matcher::new(TuiMatcher {
             command: file.matcher.command,
@@ -85,13 +86,15 @@ impl Profile {
         let mut problems = Vec::new();
         let mut buttons = Vec::new();
         for button in file.buttons {
-            let problem = button.label.problem().or_else(|| {
-                parse_keys(&button.keys)
-                    .err()
-                    .map(|error| error.to_string())
-            });
+            let problem = button
+                .label
+                .problem()
+                .or_else(|| parse_keys(&button.keys).err().map(Into::into));
             match problem {
-                Some(problem) => problems.push(format!("button `{}`: {problem}", button.keys)),
+                Some(problem) => problems.push(ProfileError::Button {
+                    keys: button.keys,
+                    problem,
+                }),
                 None => buttons.push(Button {
                     label: button.label,
                     keys: button.keys,
@@ -134,14 +137,16 @@ mod tests {
     #[test]
     fn a_file_with_a_typo_or_a_bad_button_is_reported() {
         let typo = "name = \"x\"\n[matcher]\ncomand = '^x'\n";
-        assert!(Profile::parse(typo).unwrap_err().contains("comand"));
+        let error = Profile::parse(typo).unwrap_err();
+        assert!(matches!(error, ProfileError::Toml(_)));
+        assert!(error.to_string().contains("comand"));
         let text = "name = \"x\"\n[matcher]\ncommand = '^x'\n\
                     [[buttons]]\nlabel = \"Ok\"\nkeys = \"C-o\"\n\
                     [[buttons]]\nlabel = \"Bad\"\nkeys = \"F99\"\n";
         let (profile, problems) = Profile::parse(text).unwrap();
         assert_eq!(profile.to_api("en").buttons.len(), 1);
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("F99"));
+        assert!(matches!(&problems[0], ProfileError::Button { keys, .. } if keys == "F99"));
         assert!(profile.matcher.source().alt_screen_only);
     }
 }

@@ -3,6 +3,7 @@
 //! [`parse_keys`].
 
 mod builtin;
+mod error;
 mod label;
 mod matcher;
 mod notation;

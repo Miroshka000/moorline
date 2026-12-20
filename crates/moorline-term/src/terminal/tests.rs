@@ -461,3 +461,45 @@ fn a_double_click_on_a_huge_word_stops_growing() {
     let clicked = t.scrollback_len() * 80;
     assert_eq!(word.len(), 4096 + 1 + (20_000 - clicked - 1));
 }
+
+#[test]
+fn osc7_paths_longer_than_the_limit_are_dropped() {
+    let mut t = terminal();
+    let path = |chars: usize| format!("/{}", "a".repeat(chars - 1));
+    t.advance(format!("\x1b]7;file://host{}\x07", path(4097)).as_bytes());
+    assert!(t.take_events().is_empty());
+    t.advance(format!("\x1b]7;file://host{}\x07", path(4096)).as_bytes());
+    assert_eq!(
+        t.take_events(),
+        vec![TermEvent::WorkingDirectory(path(4096))]
+    );
+}
+
+#[test]
+fn clipboard_writes_larger_than_the_limit_are_dropped() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    let mut t = terminal();
+    let osc52 = |bytes: usize| format!("\x1b]52;c;{}\x07", STANDARD.encode(vec![b'x'; bytes]));
+    t.advance(osc52((1 << 20) + 1).as_bytes());
+    assert!(t.take_events().is_empty());
+    t.advance(osc52(1 << 20).as_bytes());
+    assert_eq!(
+        t.take_events(),
+        vec![TermEvent::ClipboardWrite("x".repeat(1 << 20))]
+    );
+}
+
+#[test]
+fn the_command_is_looked_for_only_a_few_rows_above_the_cursor() {
+    let guessed = |blank_rows: usize| {
+        let mut t = terminal();
+        let newlines = "\r\n".repeat(blank_rows + 1);
+        t.advance(format!("me@host:~$ htop{newlines}\x1b[?1049h").as_bytes());
+        t.take_events()
+            .into_iter()
+            .any(|event| matches!(event, TermEvent::CommandStarted { .. }))
+    };
+    assert!(guessed(6));
+    assert!(!guessed(9), "eight rows at most");
+}

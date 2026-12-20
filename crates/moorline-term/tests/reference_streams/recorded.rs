@@ -43,6 +43,34 @@ fn ls_color_paints_directories_and_links() {
 }
 
 #[test]
+fn ls_color_scrolls_off_and_search_still_finds_every_match() {
+    let mut t = terminal();
+    t.advance(LS);
+    assert!(t.scrollback_len() > 80, "113 lines on a 24-row screen");
+    let matches = t.search(r"\.conf$", true, true);
+    assert_eq!(matches.len(), 15);
+    let above = matches.iter().filter(|m| m.start.row < 0).count();
+    assert!(above > 0 && above < 15, "{matches:?}");
+    let first = &matches[0];
+    t.scroll_to(usize::try_from(-first.start.row).unwrap());
+    let row = &screen(&*t)[0];
+    assert!(row.ends_with(".conf"), "{row:?}");
+}
+
+/// `tests/streams/.gitattributes` marks the recordings binary: a checkout with `autocrlf` must
+/// not touch their line ends.
+#[test]
+fn recorded_streams_keep_their_bytes() {
+    let lone_lf = |stream: &[u8]| {
+        stream
+            .windows(2)
+            .any(|pair| pair[1] == b'\n' && pair[0] != b'\r')
+    };
+    assert!(LS.windows(2).any(|pair| pair == b"\r\n"));
+    assert!(!lone_lf(LS), "every line of ls ends in CR LF");
+}
+
+#[test]
 fn procps_top_frame() {
     let mut t = terminal();
     let tail = find(TOP, b"\x1b[J\x1b[?1l");

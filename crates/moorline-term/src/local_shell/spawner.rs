@@ -16,6 +16,7 @@ use moorline_api::{KError, KResult};
 pub struct PtyShells;
 
 impl PtyShells {
+    /// The spawner; it holds no state, every shell gets its own pty and threads.
     pub fn new() -> Self {
         Self
     }

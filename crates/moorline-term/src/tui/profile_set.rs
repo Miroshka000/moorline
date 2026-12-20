@@ -1,4 +1,5 @@
 use super::builtin::BUILTIN_PROFILES;
+use super::error::ProfileError;
 use super::notation::parse_keys;
 use super::problem::ProfileProblem;
 use super::profile_file::Profile;
@@ -11,14 +12,13 @@ const PROFILE_EXTENSION: &str = "toml";
 /// Largest profile file read; a profile is a few hundred bytes.
 const MAX_PROFILE_BYTES: u64 = 256 * 1024;
 
-fn read_profile(path: &Path) -> Result<String, String> {
-    let size = std::fs::metadata(path)
-        .map_err(|error| error.to_string())?
-        .len();
-    if size > MAX_PROFILE_BYTES {
-        return Err(format!("file is larger than {MAX_PROFILE_BYTES} bytes"));
+fn read_profile(path: &Path) -> Result<String, ProfileError> {
+    if std::fs::metadata(path)?.len() > MAX_PROFILE_BYTES {
+        return Err(ProfileError::TooLarge {
+            limit: MAX_PROFILE_BYTES,
+        });
     }
-    std::fs::read_to_string(path).map_err(|error| error.to_string())
+    Ok(std::fs::read_to_string(path)?)
 }
 
 /// [`TuiProfiles`]: the built-in profiles (`profiles/*.toml` of this crate) and the user's own
@@ -69,8 +69,7 @@ impl TuiProfileSet {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
             Err(error) => {
-                self.problems
-                    .push(ProfileProblem::new(dir, error.to_string()));
+                self.problems.push(ProfileProblem::new(dir, error));
                 return Vec::new();
             }
         };
@@ -78,9 +77,7 @@ impl TuiProfileSet {
         for entry in entries {
             match entry {
                 Ok(entry) => paths.push(entry.path()),
-                Err(error) => self
-                    .problems
-                    .push(ProfileProblem::new(dir, error.to_string())),
+                Err(error) => self.problems.push(ProfileProblem::new(dir, error)),
             }
         }
         paths.retain(|path| path.extension().is_some_and(|ext| ext == PROFILE_EXTENSION));
@@ -89,7 +86,7 @@ impl TuiProfileSet {
         for path in paths {
             match read_profile(&path) {
                 Ok(text) => files.push((path, text)),
-                Err(message) => self.problems.push(ProfileProblem::new(&path, message)),
+                Err(error) => self.problems.push(ProfileProblem::new(&path, error)),
             }
         }
         files
@@ -99,18 +96,18 @@ impl TuiProfileSet {
     fn add(&mut self, file: PathBuf, text: &str) {
         let (profile, problems) = match Profile::parse(text) {
             Ok(parsed) => parsed,
-            Err(message) => {
-                self.problems.push(ProfileProblem::new(&file, message));
+            Err(error) => {
+                self.problems.push(ProfileProblem::new(&file, error));
                 return;
             }
         };
-        for message in problems {
-            self.problems.push(ProfileProblem::new(&file, message));
+        for problem in problems {
+            self.problems.push(ProfileProblem::new(&file, problem));
         }
         let taken = self.profiles.iter().any(|known| known.name == profile.name);
         if taken && !file.starts_with("<built-in>") {
-            let message = format!("profile `{}` is defined twice", profile.name);
-            self.problems.push(ProfileProblem::new(&file, message));
+            let duplicate = ProfileError::Duplicate(profile.name.clone());
+            self.problems.push(ProfileProblem::new(&file, duplicate));
         }
         if !taken {
             self.profiles.push(profile);

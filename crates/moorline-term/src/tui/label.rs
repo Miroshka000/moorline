@@ -1,5 +1,6 @@
 //! Button labels: one text, or one text per locale (`{ en = "Save", ru = "Сохранить" }`).
 
+use super::error::ButtonProblem;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -15,14 +16,14 @@ pub(super) enum Label {
 
 impl Label {
     /// Why the label cannot be shown, if it cannot.
-    pub(super) fn problem(&self) -> Option<String> {
+    pub(super) fn problem(&self) -> Option<ButtonProblem> {
         match self {
-            Label::Text(text) if text.trim().is_empty() => Some("empty label".to_owned()),
+            Label::Text(text) if text.trim().is_empty() => Some(ButtonProblem::EmptyLabel),
             Label::Localized(texts) if !texts.contains_key(FALLBACK_LOCALE) => {
-                Some(format!("label has no `{FALLBACK_LOCALE}` text"))
+                Some(ButtonProblem::NoFallbackLabel(FALLBACK_LOCALE))
             }
             Label::Localized(texts) if texts.values().any(|text| text.trim().is_empty()) => {
-                Some("empty label".to_owned())
+                Some(ButtonProblem::EmptyLabel)
             }
             _ => None,
         }

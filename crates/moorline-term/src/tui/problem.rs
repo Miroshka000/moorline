@@ -4,15 +4,17 @@ use std::path::{Path, PathBuf};
 /// Something wrong with a profile file; the file or the button was skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileProblem {
+    /// The profile file, or the folder when it could not be listed.
     pub file: PathBuf,
+    /// What is wrong, for the settings screen.
     pub message: String,
 }
 
 impl ProfileProblem {
-    pub(super) fn new(file: &Path, message: String) -> Self {
+    pub(super) fn new(file: &Path, problem: impl fmt::Display) -> Self {
         Self {
             file: file.to_path_buf(),
-            message,
+            message: problem.to_string(),
         }
     }
 }

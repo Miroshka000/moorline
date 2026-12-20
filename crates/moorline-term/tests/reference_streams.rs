@@ -1,6 +1,7 @@
-//! The model against reference streams: vttest-style screen tests, output recorded on the
-//! testenv servers (`ls --color`, procps `top`, busybox `vi`), an htop frame, and a frame with
-//! a Sixel and a Kitty image.
+//! The model against reference streams: real output recorded through a pty (`ls --color`,
+//! procps `top`, busybox `vi` on testenv; htop and vttest's cursor-movement menu in a Debian
+//! container), hand-written screens in the style of vttest's other menus, and a frame with a
+//! Sixel and a Kitty image.
 
 mod common;
 
@@ -12,3 +13,5 @@ mod images;
 mod recorded;
 #[path = "reference_streams/vttest.rs"]
 mod vttest;
+#[path = "reference_streams/vttest_recorded.rs"]
+mod vttest_recorded;
