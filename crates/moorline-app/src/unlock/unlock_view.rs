@@ -1,7 +1,8 @@
 use super::check_new_master;
 use crate::services::Services;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement,
     ParentElement, Render, Styled, Subscription, Task, Window, div, prelude::FluentBuilder as _,
     px,
 };
@@ -212,6 +213,7 @@ impl Render for UnlockView {
             )
             .child(
                 Button::new("unlock-submit")
+                    .debug_selector(|| "unlock-submit".to_owned())
                     .label(button.into_owned())
                     .primary()
                     .loading(self.busy)

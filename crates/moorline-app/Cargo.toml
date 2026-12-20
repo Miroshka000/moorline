@@ -16,11 +16,10 @@ name = "moorline"
 path = "src/main.rs"
 
 [dependencies]
+# moorline-core, moorline-mcp, moorline-ui-term and moorline-ui-panels come back when round 2
+# wires them in (launch::open_core, bridge::agent_bridge, terminal and side_panel stand-ins);
+# round 1 builds them in parallel and the app does not use them yet.
 moorline-api = { path = "../moorline-api" }
-moorline-ui-term = { path = "../moorline-ui-term" }
-moorline-ui-panels = { path = "../moorline-ui-panels" }
-moorline-mcp = { path = "../moorline-mcp" }
-moorline-core = { path = "../moorline-core" }
 moorline-testkit = { path = "../moorline-testkit", optional = true }
 gpui.workspace = true
 gpui-component.workspace = true

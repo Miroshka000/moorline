@@ -168,17 +168,27 @@ fn buttons(
     feed: WeakEntity<ApprovalFeed>,
 ) -> impl IntoElement {
     let id = request.id;
-    let answer = move |decision: ApprovalDecision| {
+    let button = |name: &'static str, label: String, decision: ApprovalDecision| {
         let feed = feed.clone();
-        move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut App| {
-            let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, cx));
+        let element_id = ElementId::NamedInteger(SharedString::new_static(name), index as u64);
+        let button = Button::new(element_id)
+            .label(label)
+            .small()
+            .on_click(move |_, _, cx: &mut App| {
+                let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, cx));
+            });
+        // Tests find the oldest request's buttons by these names.
+        if index == 0 {
+            button.debug_selector(|| name.to_owned())
+        } else {
+            button
         }
     };
-    let button_id = |name: &str| ElementId::NamedInteger(SharedString::from(name.to_owned()), index as u64);
-    let allow = Button::new(button_id("approval-allow"))
-        .label(t!("approvals.allow").into_owned())
-        .small()
-        .on_click(answer(ApprovalDecision::AllowOnce));
+    let allow = button(
+        "approval-allow",
+        t!("approvals.allow").into_owned(),
+        ApprovalDecision::AllowOnce,
+    );
     let allow = if request.class == ToolClass::Dangerous {
         allow.danger()
     } else {
@@ -188,31 +198,29 @@ fn buttons(
         Some(focus) => allow.track_focus(&focus),
         None => allow,
     };
+    let allow_for = ApprovalDecision::AllowFor {
+        minutes: GRANT_MINUTES,
+    };
     h_flex()
         .gap_2()
         .child(allow)
         .when(request.grantable, |row| {
-            row.child(
-                Button::new(button_id("approval-allow-for"))
-                    .label(t!("approvals.allow_for", minutes = GRANT_MINUTES).into_owned())
-                    .small()
-                    .on_click(answer(ApprovalDecision::AllowFor {
-                        minutes: GRANT_MINUTES,
-                    })),
-            )
-            .child(
-                Button::new(button_id("approval-always"))
-                    .label(t!("approvals.always").into_owned())
-                    .small()
-                    .on_click(answer(ApprovalDecision::AllowAlways)),
-            )
+            row.child(button(
+                "approval-allow-for",
+                t!("approvals.allow_for", minutes = GRANT_MINUTES).into_owned(),
+                allow_for,
+            ))
+            .child(button(
+                "approval-always",
+                t!("approvals.always").into_owned(),
+                ApprovalDecision::AllowAlways,
+            ))
         })
-        .child(
-            Button::new(button_id("approval-deny"))
-                .label(t!("approvals.deny").into_owned())
-                .small()
-                .on_click(answer(ApprovalDecision::Deny)),
-        )
+        .child(button(
+            "approval-deny",
+            t!("approvals.deny").into_owned(),
+            ApprovalDecision::Deny,
+        ))
 }
 
 #[cfg(test)]

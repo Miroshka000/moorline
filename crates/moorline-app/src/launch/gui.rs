@@ -19,6 +19,8 @@ use std::sync::Arc;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
+/// The OS identity of the app (AppUserModelID on Windows, bundle id on macOS).
+pub const APP_IDENTITY: &str = "org.moorline.app";
 /// Size of a new window and the smallest it may get.
 const WINDOW_SIZE: (f32, f32) = (1280., 800.);
 const MIN_WINDOW_SIZE: (f32, f32) = (720., 480.);
@@ -63,6 +65,8 @@ pub fn run_gui(dirs: AppDirs, runtime: Runtime) -> anyhow::Result<()> {
 
 /// Components, key bindings and the answer to a click on an approval notification.
 pub fn init_ui(cx: &mut App) {
+    // Before any window or notification: Windows needs the AppUserModelID for its toasts.
+    cx.set_app_identity(APP_IDENTITY, &rust_i18n::t!("app.name"));
     gpui_component::init(cx);
     bind_workspace_keys(cx);
     bind_terminal_keys(cx);
@@ -87,7 +91,7 @@ fn open_main_window(
             ..TitlebarOptions::default()
         }),
         window_min_size: Some(size(px(MIN_WINDOW_SIZE.0), px(MIN_WINDOW_SIZE.1))),
-        app_id: Some("moorline".to_owned()),
+        app_id: Some(APP_IDENTITY.to_owned()),
         ..WindowOptions::default()
     };
     cx.open_window(options, |window, cx| {

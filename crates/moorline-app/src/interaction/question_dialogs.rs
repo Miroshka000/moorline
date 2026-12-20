@@ -1,7 +1,8 @@
 use super::{Question, QuestionDesk};
 use crate::approvals::escape_hidden;
 use gpui::{
-    App, AppContext as _, ClickEvent, Entity, IntoElement, ParentElement, Styled, WeakEntity, Window,
+    App, AppContext as _, ClickEvent, Entity, InteractiveElement as _, IntoElement, ParentElement,
+    Styled, WeakEntity, Window,
     div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -95,6 +96,7 @@ fn button<T: Copy + 'static>(
 ) -> Button {
     let slot = Rc::clone(slot);
     Button::new(id)
+        .debug_selector(|| id.to_owned())
         .label(label)
         .on_click(move |_: &ClickEvent, window, cx| slot.answer(value, window, cx))
 }
@@ -244,6 +246,7 @@ fn prompt_dialog(
             let slot = Rc::clone(&slot);
             let inputs = submit_inputs.clone();
             Button::new("prompt-submit")
+                .debug_selector(|| "prompt-submit".to_owned())
                 .label(t!("prompt.submit").into_owned())
                 .primary()
                 .on_click(move |_, window, cx| {
@@ -255,6 +258,7 @@ fn prompt_dialog(
             let slot = Rc::clone(&slot);
             let inputs = submit_inputs.clone();
             Button::new("prompt-cancel")
+                .debug_selector(|| "prompt-cancel".to_owned())
                 .label(t!("prompt.cancel").into_owned())
                 .on_click(move |_, window, cx| {
                     drop(take_answers(&inputs, window, cx));

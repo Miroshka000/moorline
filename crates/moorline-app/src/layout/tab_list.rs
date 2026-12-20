@@ -116,8 +116,8 @@ impl<T> TabList<T> {
         true
     }
 
-    pub fn position(&self, mut matches: impl FnMut(&T) -> bool) -> Option<usize> {
-        self.items.iter().position(|item| matches(item))
+    pub fn position(&self, matches: impl FnMut(&T) -> bool) -> Option<usize> {
+        self.items.iter().position(matches)
     }
 }
 
