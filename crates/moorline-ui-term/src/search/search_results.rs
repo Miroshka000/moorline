@@ -2,7 +2,6 @@
 //! "Previous" goes up into older output, the way terminal search reads.
 
 use super::Viewport;
-use moorline_api::term::SearchMatch;
 
 /// Most lines one match spans (a regex across soft-wrapped lines).
 const MAX_MATCH_LINES: i64 = 16;
@@ -22,16 +21,9 @@ pub(crate) struct SearchResults {
 }
 
 impl SearchResults {
-    /// Matches as the model returned them (rows of `viewport`). The current one is the newest
-    /// match at or above the bottom of the viewport.
-    pub(crate) fn new(found: &[SearchMatch], viewport: Viewport) -> Self {
-        let mut matches: Vec<AbsMatch> = found
-            .iter()
-            .map(|m| AbsMatch {
-                start: (viewport.abs_line(m.start.row), m.start.col),
-                end: (viewport.abs_line(m.end.row), m.end.col),
-            })
-            .collect();
+    /// The matches of a search; the current one is the newest match at or above the bottom of
+    /// `viewport`.
+    pub(crate) fn new(mut matches: Vec<AbsMatch>, viewport: Viewport) -> Self {
         matches.sort_by_key(|m| m.start);
         let bottom = viewport.abs_line(i64::from(viewport.rows) - 1);
         let current = matches
@@ -103,12 +95,13 @@ impl SearchResults {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moorline_api::term::GridPoint;
 
-    fn found(row: i64, col: u16) -> SearchMatch {
-        SearchMatch {
-            start: GridPoint { row, col },
-            end: GridPoint { row, col: col + 2 },
+    /// A match at viewport row `row` of a view scrolled `offset` lines up (see `viewport`).
+    fn found(offset: usize, row: i64, col: u16) -> AbsMatch {
+        let line = viewport(offset).abs_line(row);
+        AbsMatch {
+            start: (line, col),
+            end: (line, col + 2),
         }
     }
 
@@ -125,7 +118,12 @@ mod tests {
         // Rows relative to a viewport scrolled 20 lines up: top line is 80.
         let view = viewport(20);
         let mut results = SearchResults::new(
-            &[found(5, 0), found(-50, 1), found(15, 0), found(2, 3)],
+            vec![
+                found(20, 5, 0),
+                found(20, -50, 1),
+                found(20, 15, 0),
+                found(20, 2, 3),
+            ],
             view,
         );
         assert_eq!(results.len(), 4);
@@ -140,12 +138,17 @@ mod tests {
     #[test]
     fn visible_lists_only_matches_in_the_viewport() {
         let view = viewport(0);
-        let results = SearchResults::new(&[found(-30, 0), found(1, 0), found(9, 4)], view);
+        let results =
+            SearchResults::new(vec![found(0, -30, 0), found(0, 1, 0), found(0, 9, 4)], view);
         let visible = results.visible(view);
         assert_eq!(visible.len(), 2);
         assert_eq!(visible[0].0.start, (101, 0));
         assert_eq!(visible[1], (results.current().unwrap(), true));
-        assert!(SearchResults::new(&[], view).visible(view).is_empty());
-        assert_eq!(SearchResults::new(&[], view).current(), None);
+        assert!(
+            SearchResults::new(Vec::new(), view)
+                .visible(view)
+                .is_empty()
+        );
+        assert_eq!(SearchResults::new(Vec::new(), view).current(), None);
     }
 }

@@ -1,17 +1,13 @@
-//! Search in scrollback and screen: plain text or regex, with or without case. Enter goes to
-//! the older match and Shift+Enter to the newer one; output arriving while the bar is open
-//! searches again.
+//! The search bar's state: open and close it, typing, stepping between matches, the case and
+//! regex switches. Enter goes to the older match and Shift+Enter to the newer one. Searches
+//! themselves run in the background (`search_run.rs`).
 
 use super::TerminalView;
-use super::keyboard::viewport_of;
-use crate::search::SearchResults;
+use super::search_run::SEARCH_DEBOUNCE;
+use crate::search::{SearchQuery, SearchResults, Viewport};
 use gpui::{AppContext, Context, Entity, Subscription, Task, Window};
 use gpui_component::input::{InputEvent, InputState};
 use rust_i18n::t;
-use std::time::Duration;
-
-/// Wait after typing (or output) before searching again.
-const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
 pub(super) struct SearchBar {
     pub input: Entity<InputState>,
@@ -19,9 +15,29 @@ pub(super) struct SearchBar {
     pub regex: bool,
     pub results: SearchResults,
     /// The query the results are for.
-    pub query: String,
-    pending: Option<Task<()>>,
+    pub results_for: Option<SearchQuery>,
+    /// The search waiting for its debounce or running; dropping it stops it.
+    pub pending: Option<Task<()>>,
+    /// Output changed the text while a search ran: search again when it is done.
+    pub stale: bool,
     _subscription: Subscription,
+}
+
+impl SearchBar {
+    /// The text the shown results are for (empty before the first search).
+    pub fn results_text(&self) -> &str {
+        self.results_for
+            .as_ref()
+            .map_or("", |query| query.text.as_str())
+    }
+
+    pub fn query(&self, cx: &gpui::App) -> SearchQuery {
+        SearchQuery {
+            text: self.input.read(cx).value().to_string(),
+            regex: self.regex,
+            case_sensitive: self.case_sensitive,
+        }
+    }
 }
 
 impl TerminalView {
@@ -50,8 +66,9 @@ impl TerminalView {
             case_sensitive: false,
             regex: false,
             results: SearchResults::default(),
-            query: String::new(),
+            results_for: None,
             pending: None,
+            stale: false,
             _subscription: subscription,
         });
         if selected.is_some() {
@@ -70,56 +87,14 @@ impl TerminalView {
         &mut self,
         _: &Entity<InputState>,
         event: &InputEvent,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => self.schedule_search(window, cx),
+            InputEvent::Change => self.start_search(SEARCH_DEBOUNCE, cx),
             InputEvent::PressEnter { shift, .. } => self.step_search(!*shift, cx),
             _ => {}
         }
-    }
-
-    /// Searches again shortly (after typing, or when output changed the text).
-    pub(super) fn schedule_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(search) = self.search.as_mut() else {
-            return;
-        };
-        search.pending = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
-            if this.update(cx, |this, cx| this.run_search(cx)).is_err() {
-                tracing::debug!("terminal closed before its search ran");
-            }
-        }));
-    }
-
-    /// Runs the query over scrollback and screen; a new query jumps to its newest match.
-    pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
-        let Some(search) = self.search.as_mut() else {
-            return;
-        };
-        search.pending = None;
-        let query = search.input.read(cx).value().to_string();
-        let (found, viewport) = {
-            let model = self.model.lock();
-            let found = if query.is_empty() {
-                Vec::new()
-            } else {
-                model.search(&query, search.regex, search.case_sensitive)
-            };
-            (found, viewport_of(model.as_ref()))
-        };
-        let previous = search.results.current();
-        search.results = SearchResults::new(&found, viewport);
-        let same_query = search.query == query;
-        if same_query && let Some(previous) = previous {
-            search.results.reselect(previous);
-        }
-        search.query = query;
-        if !same_query {
-            self.reveal_current_match();
-        }
-        cx.notify();
     }
 
     /// Steps to the older (`older`) or newer match and scrolls it into view.
@@ -136,12 +111,12 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn reveal_current_match(&mut self) {
+    pub(super) fn reveal_current_match(&mut self) {
         let Some(current) = self.search.as_ref().and_then(|s| s.results.current()) else {
             return;
         };
         let mut model = self.model.lock();
-        let viewport = viewport_of(model.as_ref());
+        let viewport = Viewport::of(model.as_ref());
         if !viewport.contains(current.start.0) {
             model.scroll_to(viewport.offset_showing(current.start.0));
         }
@@ -154,7 +129,6 @@ impl TerminalView {
             } else {
                 search.case_sensitive = !search.case_sensitive;
             }
-            search.query.clear();
             self.run_search(cx);
         }
     }

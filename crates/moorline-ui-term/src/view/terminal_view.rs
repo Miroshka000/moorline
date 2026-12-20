@@ -1,15 +1,13 @@
 use super::state::{DrawState, PointerState, ShellRun};
 use super::{Prompt, SearchBar, ShellState, TerminalEvent, TerminalSource};
 use crate::notify::NotificationLimiter;
-use crate::paste::PasteText;
 use crate::shell::SharedModel;
 use crate::tui::TuiOverlay;
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Task, Window,
 };
 use moorline_api::core::Core;
-use moorline_api::ids::SessionId;
-use moorline_api::term::{TermSize, TuiProfile};
+use moorline_api::term::TermSize;
 use rust_i18n::t;
 use std::sync::Arc;
 use tokio::runtime::Handle;
@@ -79,9 +77,28 @@ impl TerminalView {
                 this.focus_changed(false, window, cx);
             }),
         ];
-        let label = label_of(&source);
-        let mut view = Self {
+        let mut view = Self::idle(core, source, model, focus_handle, cx);
+        view._subscriptions = subscriptions;
+        if view.runtime.is_none() {
+            tracing::warn!("terminal view created outside a tokio runtime: backends cannot run");
+        }
+        view.spawn_loops(window, cx);
+        view.load_label(cx);
+        view.start_shell(window, cx);
+        view
+    }
+
+    /// The view before its shell, loops and subscriptions start.
+    fn idle(
+        core: Core,
+        source: TerminalSource,
+        model: SharedModel,
+        focus_handle: FocusHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
             core,
+            label: label_of(&source),
             source,
             runtime: Handle::try_current().ok(),
             focus_handle,
@@ -93,7 +110,6 @@ impl TerminalView {
             pointer: PointerState::default(),
             title: String::new(),
             cwd: None,
-            label,
             wake: Arc::new(Notify::new()),
             prompt: None,
             clipboard_allowed: false,
@@ -104,86 +120,18 @@ impl TerminalView {
             focused: false,
             blink_on: true,
             _tasks: Vec::new(),
-            _subscriptions: subscriptions,
-        };
-        if view.runtime.is_none() {
-            tracing::warn!("terminal view created outside a tokio runtime: backends cannot run");
+            _subscriptions: Vec::new(),
         }
-        view.spawn_loops(window, cx);
-        view.load_label(cx);
-        view.start_shell(window, cx);
-        view
     }
 
+    /// What the view runs: a local shell or a host.
     pub fn source(&self) -> &TerminalSource {
         &self.source
     }
 
+    /// Where the shell is: starting, running, reconnecting, ended or failed.
     pub fn state(&self) -> &ShellState {
         &self.state
-    }
-
-    /// The title the remote set (remote text).
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// The shell's directory from OSC 7.
-    pub fn working_directory(&self) -> Option<&str> {
-        self.cwd.as_deref()
-    }
-
-    /// The SSH session of a remote terminal.
-    pub fn session(&self) -> Option<SessionId> {
-        self.shell.lease.as_ref().map(|lease| lease.id)
-    }
-
-    /// The text of the visible rows, one line each.
-    pub fn screen_text(&self) -> String {
-        let model = self.model.lock();
-        let rows = i64::from(model.size().rows);
-        model.text_in_rows(0, rows - 1)
-    }
-
-    /// Lines in the scrollback above the screen.
-    pub fn scrollback_len(&self) -> usize {
-        self.model.lock().scrollback_len()
-    }
-
-    /// Lines the view is scrolled up from the live screen.
-    pub fn scroll_offset(&self) -> usize {
-        self.model.lock().scroll_offset()
-    }
-
-    /// Scrolls to `offset` lines above the live screen (0 = live).
-    pub fn scroll_to(&mut self, offset: usize, cx: &mut Context<Self>) {
-        let mut model = self.model.lock();
-        let offset = offset.min(model.scrollback_len());
-        if offset != model.scroll_offset() {
-            model.scroll_to(offset);
-            cx.notify();
-        }
-    }
-
-    /// The TUI button profile shown over a full-screen app, if any.
-    pub fn tui_profile(&self) -> Option<&TuiProfile> {
-        self.tui.profile()
-    }
-
-    /// Types `text` into the shell as a paste (bracketed when the shell asked for it), e.g. a
-    /// snippet. It does not ask about line breaks: the caller chose the text.
-    pub fn send_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.write_paste(&PasteText::new(text), cx);
-    }
-
-    /// Starts the shell again after it ended or failed to start.
-    pub fn reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(
-            self.state,
-            ShellState::Exited { .. } | ShellState::Failed { .. }
-        ) {
-            self.start_shell(window, cx);
-        }
     }
 
     pub(super) fn set_state(&mut self, state: ShellState, cx: &mut Context<Self>) {

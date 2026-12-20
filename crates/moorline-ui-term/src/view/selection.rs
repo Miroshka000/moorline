@@ -2,8 +2,8 @@
 //! line, Shift+click to extend; past the top or bottom edge the view scrolls along.
 
 use super::TerminalView;
-use super::keyboard::viewport_of;
 use crate::render::GridGeometry;
+use crate::search::Viewport;
 use gpui::{Context, MouseDownEvent, Pixels, Point, Window};
 use moorline_api::term::{GridPoint, SelectionMode};
 use std::time::Duration;
@@ -54,7 +54,7 @@ impl TerminalView {
                 SelectionMode::Word | SelectionMode::Line => model.select(point, point, mode),
                 SelectionMode::Simple | SelectionMode::Block => model.clear_selection(),
             }
-            viewport_of(model.as_ref())
+            Viewport::of(model.as_ref())
         };
         self.pointer.selection = Some(SelectionDrag {
             anchor: (viewport.abs_line(point.row), point.col),
@@ -73,7 +73,7 @@ impl TerminalView {
         let hit = geometry.hit(position);
         let row = hit.row.clamp(0, i64::from(geometry.rows) - 1);
         let mut model = self.model.lock();
-        let viewport = viewport_of(model.as_ref());
+        let viewport = Viewport::of(model.as_ref());
         let anchor = GridPoint {
             row: viewport.row_of(drag.anchor.0),
             col: drag.anchor.1,

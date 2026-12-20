@@ -79,19 +79,7 @@ pub(crate) fn build_frame(
     text_system: &WindowTextSystem,
 ) -> PreparedFrame {
     let geometry = layout.geometry;
-    caches.rows.begin_frame(style);
-    let rows = snapshot
-        .lines
-        .iter()
-        .filter(|line| (0..i64::from(geometry.rows)).contains(&line.row))
-        .map(|line| {
-            let row = caches
-                .rows
-                .get_or_build(&line.runs, || prepare_row(line, style, text_system));
-            (line.row, row)
-        })
-        .collect();
-    caches.rows.end_frame();
+    let rows = prepared_rows(snapshot, style, &geometry, caches.rows, text_system);
     PreparedFrame {
         geometry,
         baseline: layout.baseline,
@@ -112,6 +100,28 @@ pub(crate) fn build_frame(
             .scrollbar_thumb
             .map(|thumb| (thumb, style.palette.scrollbar)),
     }
+}
+
+/// The visible rows, shaped again only where their runs changed.
+fn prepared_rows(
+    snapshot: &Snapshot,
+    style: &RowStyle,
+    geometry: &GridGeometry,
+    cache: &mut RowCache,
+    text_system: &WindowTextSystem,
+) -> Vec<(i64, Rc<PreparedRow>)> {
+    cache.begin_frame(style);
+    let rows = snapshot
+        .lines
+        .iter()
+        .filter(|line| (0..i64::from(geometry.rows)).contains(&line.row))
+        .map(|line| {
+            let row = cache.get_or_build(&line.runs, || prepare_row(line, style, text_system));
+            (line.row, row)
+        })
+        .collect();
+    cache.end_frame();
+    rows
 }
 
 fn images(

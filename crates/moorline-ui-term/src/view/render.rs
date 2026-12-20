@@ -17,6 +17,7 @@ impl Render for TerminalView {
         div()
             .key_context(TERMINAL_VIEW_CONTEXT)
             .on_action(cx.listener(Self::confirm_prompt))
+            .on_action(cx.listener(Self::dismiss_prompt))
             .relative()
             .size_full()
             .child(self.render_grid(cx))

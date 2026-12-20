@@ -49,7 +49,7 @@ impl TerminalView {
         let count = div()
             .text_xs()
             .text_color(theme.muted_foreground)
-            .child(match_count(&search.results, &search.query));
+            .child(match_count(&search.results, search.results_text()));
         let older = cx.listener(|this, _, _, cx| this.step_search(true, cx));
         let newer = cx.listener(|this, _, _, cx| this.step_search(false, cx));
         let close = cx.listener(|this, _, window, cx| this.close_search(window, cx));
@@ -100,23 +100,22 @@ impl TerminalView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search::Viewport;
-    use moorline_api::term::{GridPoint, SearchMatch};
+    use crate::search::{AbsMatch, Viewport};
 
     #[test]
     fn the_count_reads_position_of_total() {
         assert_eq!(match_count(&SearchResults::default(), ""), "");
         assert_eq!(match_count(&SearchResults::default(), "x"), "No matches");
-        let found = SearchMatch {
-            start: GridPoint { row: 0, col: 0 },
-            end: GridPoint { row: 0, col: 1 },
+        let found = AbsMatch {
+            start: (0, 0),
+            end: (0, 1),
         };
         let viewport = Viewport {
             scrollback_len: 0,
             scroll_offset: 0,
             rows: 5,
         };
-        let results = SearchResults::new(&[found.clone(), found], viewport);
+        let results = SearchResults::new(vec![found, found], viewport);
         assert_eq!(match_count(&results, "x"), "2 of 2");
     }
 }

@@ -24,49 +24,64 @@ impl TerminalView {
         let metrics = self.cell_metrics(&font, window);
         let geometry = self.fit_grid(bounds, &font, metrics, window);
         let snapshot = Snapshot::read(self.model.lock().as_mut(), self.draw.snapshot.as_ref());
-        let scrollbar = ScrollbarLayout::new(bounds, snapshot.viewport);
-        let show_scrollbar = self.scrollbar_visible(&snapshot.viewport, scrollbar.as_ref());
-        self.draw.scrollbar = scrollbar;
+        let layout = FrameLayout {
+            geometry,
+            baseline: metrics.baseline,
+            scrollbar_thumb: self.place_scrollbar(bounds, &snapshot.viewport),
+        };
         let style = RowStyle {
             palette: TermPalette::from_theme(cx.theme()),
             font: font.font(),
             font_size: font.size,
             cell_width: metrics.size.width,
         };
-        let layout = FrameLayout {
-            geometry,
-            baseline: metrics.baseline,
-            scrollbar_thumb: scrollbar.filter(|_| show_scrollbar).map(|s| s.thumb),
-        };
+        let frame = Rc::new(self.build(&snapshot, &style, layout, window));
+        self.drop_unused_images(&snapshot, window);
+        self.draw.snapshot = Some(snapshot);
+        self.draw.frame = Some(frame.clone());
+        frame
+    }
+
+    /// Lays out the scrollbar; the thumb, when it shows.
+    fn place_scrollbar(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        viewport: &Viewport,
+    ) -> Option<Bounds<Pixels>> {
+        let scrollbar = ScrollbarLayout::new(bounds, *viewport);
+        let shown = self.scrollbar_visible(viewport, scrollbar.as_ref());
+        self.draw.scrollbar = scrollbar;
+        scrollbar.filter(|_| shown).map(|s| s.thumb)
+    }
+
+    /// The frame of `snapshot` with what the view draws over the model's content.
+    fn build(
+        &mut self,
+        snapshot: &Snapshot,
+        style: &RowStyle,
+        layout: FrameLayout,
+        window: &Window,
+    ) -> PreparedFrame {
         let overlays = Overlays {
             block_selection: self.pointer.block_selection,
             search: self.search.as_ref().map(|search| &search.results),
             cursor_on: self.blink_on,
             focused: self.focused,
-            hovered_link: self
-                .pointer
-                .hovered_link
-                .as_ref()
-                .map(|l| (l.row, l.start_col, l.end_col)),
+            hovered_link: self.pointer.hovered_link.as_ref().map(|l| l.cells()),
             marked_text: self.marked_text.as_deref(),
         };
         let caches = FrameCaches {
             rows: &mut self.draw.row_cache,
             images: &mut self.draw.image_cache,
         };
-        let text_system = window.text_system();
-        let frame = Rc::new(build_frame(
-            &snapshot,
+        build_frame(
+            snapshot,
             &overlays,
-            &style,
+            style,
             layout,
             caches,
-            text_system,
-        ));
-        self.drop_unused_images(&snapshot, window);
-        self.draw.snapshot = Some(snapshot);
-        self.draw.frame = Some(frame.clone());
-        frame
+            window.text_system(),
+        )
     }
 
     /// Places the grid in `bounds` and resizes the model and the shell to it.

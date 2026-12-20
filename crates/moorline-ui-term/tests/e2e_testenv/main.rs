@@ -1,5 +1,6 @@
 //! e2e against the docker testenv: a real bash on `target-a` in a real remote pty, reached with
-//! the system `ssh -tt` (see `ssh_shells.rs`), drawn by the view on the fake model.
+//! the system `ssh -tt` (see `ssh_shells.rs`), drawn by the view on the fake model and profiles,
+//! or on those of `moorline-term` (P5) with the `local-shell` feature.
 //! Typing and output, the TUI bar over a real full-screen app (busybox `vi`), the multi-line paste
 //! question in a shell without bracketed paste, an OSC 52 write from the server and 100k lines
 //! of scrollback. Nothing is written on the server.
@@ -7,6 +8,8 @@
 //! ```text
 //! docker compose -f testenv/docker-compose.yml up -d --build --wait
 //! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-ui-term -- --ignored
+//! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-ui-term --features local-shell \
+//!     --test e2e_testenv -- --ignored
 //! ```
 
 mod ssh_shells;
@@ -16,7 +19,7 @@ mod support;
 use gpui::{ClipboardItem, TestAppContext};
 use moorline_api::core::Core;
 use moorline_testkit::env::{Server, TestEnv};
-use moorline_testkit::{FakeTerminalFactory, fake_core};
+use moorline_testkit::fake_core;
 use moorline_ui_term::{ConfirmPrompt, Paste, ScrollToTop, TerminalSource};
 use ssh_shells::SshShells;
 use std::sync::Arc;
@@ -30,10 +33,29 @@ const STTY: &str = "stty rows 30 cols 100";
 
 fn core_on(server: Server) -> Core {
     let env = TestEnv::from_env();
-    Core {
+    let core = Core {
         local_shells: Arc::new(SshShells::new(&env, server)),
-        terminals: Arc::new(FakeTerminalFactory::blank()),
         ..fake_core()
+    };
+    with_terminal_backends(core)
+}
+
+/// The model and TUI profiles of `moorline-term` (P5).
+#[cfg(feature = "local-shell")]
+fn with_terminal_backends(core: Core) -> Core {
+    Core {
+        terminals: Arc::new(moorline_term::WeztermTerminals::new()),
+        tui_profiles: Arc::new(moorline_term::TuiProfileSet::builtin()),
+        ..core
+    }
+}
+
+/// The fake model (blank screen) and the fake TUI profiles.
+#[cfg(not(feature = "local-shell"))]
+fn with_terminal_backends(core: Core) -> Core {
+    Core {
+        terminals: Arc::new(moorline_testkit::FakeTerminalFactory::blank()),
+        ..core
     }
 }
 
@@ -144,6 +166,8 @@ fn a_clipboard_write_from_the_server_needs_an_answer(cx: &mut TestAppContext) {
             .as_deref(),
         Some("p8-before")
     );
+    // The question takes a "yes" once it has been on screen a moment.
+    cx.executor().advance_clock(Duration::from_secs(1));
     cx.dispatch_action(ConfirmPrompt);
     assert_eq!(
         cx.read_from_clipboard()

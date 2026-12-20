@@ -2,6 +2,8 @@
 //! viewport (negative into the scrollback), which move whenever the view scrolls; absolute
 //! numbers count from the oldest scrollback line and stay put.
 
+use moorline_api::term::TerminalModel;
+
 /// The part of scrollback + screen the view shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Viewport {
@@ -12,6 +14,20 @@ pub(crate) struct Viewport {
 }
 
 impl Viewport {
+    /// Where `model` is scrolled now.
+    pub(crate) fn of(model: &dyn TerminalModel) -> Self {
+        Self {
+            scrollback_len: model.scrollback_len(),
+            scroll_offset: model.scroll_offset(),
+            rows: model.size().rows,
+        }
+    }
+
+    /// Lines of scrollback and screen together: absolute lines run from 0 to this.
+    pub(crate) fn lines(&self) -> i64 {
+        to_i64(self.scrollback_len) + i64::from(self.rows)
+    }
+
     /// Absolute line number of viewport row 0.
     fn top(&self) -> i64 {
         to_i64(self.scrollback_len) - to_i64(self.scroll_offset)

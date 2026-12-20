@@ -19,6 +19,15 @@ impl SharedModel {
         self.0.lock()
     }
 
+    /// Runs `f` on the model and hands the lock on fairly: for a background reader (the search)
+    /// that comes back for more right away.
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&dyn TerminalModel) -> R) -> R {
+        let model = self.0.lock();
+        let result = f(model.as_ref());
+        MutexGuard::unlock_fair(model);
+        result
+    }
+
     /// Feeds `bytes` chunk by chunk and returns what the model wants written back.
     pub(crate) fn advance(&self, bytes: &[u8]) -> Outbound {
         let mut reply = Vec::new();

@@ -9,6 +9,7 @@
 //! cargo run -p moorline-ui-term --example demo -- --dark --ru       # dark theme, Russian
 //! ```
 
+mod demo_commands;
 mod demo_shell;
 #[path = "../support/mod.rs"]
 mod support;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 
 fn main() -> std::io::Result<()> {
     let options = support::Options::from_args();
-    let preload_lines = arg_value("--lines")
+    let preload_lines = support::arg_value("--lines")
         .and_then(|lines| lines.parse().ok())
         .unwrap_or(0);
     let core = Core {
@@ -35,12 +36,4 @@ fn main() -> std::io::Result<()> {
         TerminalSource::local()
     };
     support::run(core, source, options)
-}
-
-/// The value after `flag`, if given.
-fn arg_value(flag: &str) -> Option<String> {
-    let args: Vec<String> = std::env::args().collect();
-    args.iter()
-        .position(|arg| arg == flag)
-        .and_then(|i| args.get(i + 1).cloned())
 }

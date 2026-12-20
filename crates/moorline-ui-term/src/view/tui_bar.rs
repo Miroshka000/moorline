@@ -3,7 +3,7 @@
 
 use super::TerminalView;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -16,6 +16,8 @@ use std::time::Duration;
 /// Pause after a lone Escape: apps that read Esc as the start of a key sequence (busybox vi)
 /// drop what follows it in the same burst. vim waits as long (`ttimeoutlen`).
 const ESC_PAUSE: Duration = Duration::from_millis(100);
+/// Debug selector of the "more" button (secondary buttons).
+pub(super) const TUI_MORE_SELECTOR: &str = "terminal-tui-more";
 
 impl TerminalView {
     /// Sends the keys of button `index` of the shown profile.
@@ -83,20 +85,8 @@ impl TerminalView {
         if self.prompt.is_some() {
             return None;
         }
-        let theme = cx.theme();
-        let main = profile
-            .buttons
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| !b.secondary);
-        let buttons = main.map(|(index, button)| {
-            Button::new(("tui-button", index))
-                .label(button.label.clone())
-                .xsmall()
-                .outline()
-                .on_click(cx.listener(move |this, _, _, cx| this.press_tui_button(index, cx)))
-                .into_any_element()
-        });
+        let buttons = Self::tui_main_buttons(profile, cx);
+        let more = self.tui_more_menu(profile, cx);
         let hide = Button::new("tui-hide")
             .label("×")
             .xsmall()
@@ -106,6 +96,7 @@ impl TerminalView {
                 this.tui.hide();
                 cx.notify();
             }));
+        let theme = cx.theme();
         Some(
             h_flex()
                 .id("terminal-tui-bar")
@@ -119,10 +110,28 @@ impl TerminalView {
                 .border_color(theme.border)
                 .rounded(theme.radius)
                 .children(buttons)
-                .children(self.tui_more_menu(profile, cx))
+                .children(more)
                 .child(hide)
                 .into_any_element(),
         )
+    }
+
+    /// The profile's main buttons, in its order.
+    fn tui_main_buttons(profile: &TuiProfile, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let main = profile
+            .buttons
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| !b.secondary);
+        main.map(|(index, button)| {
+            Button::new(("tui-button", index))
+                .label(button.label.clone())
+                .xsmall()
+                .outline()
+                .on_click(cx.listener(move |this, _, _, cx| this.press_tui_button(index, cx)))
+                .into_any_element()
+        })
+        .collect()
     }
 
     /// The profile's secondary buttons, behind one "more" button.
@@ -156,6 +165,12 @@ impl TerminalView {
                 }
                 menu
             });
-        Some(more.into_any_element())
+        // The selector lets view tests find the button; it is a no-op in normal builds.
+        Some(
+            div()
+                .debug_selector(|| TUI_MORE_SELECTOR.to_owned())
+                .child(more)
+                .into_any_element(),
+        )
     }
 }

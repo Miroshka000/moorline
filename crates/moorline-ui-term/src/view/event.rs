@@ -45,10 +45,23 @@ pub enum TerminalEvent {
     CommandFinished {
         exit_code: Option<i32>,
     },
-    /// Files dropped on a remote terminal: upload them into `cwd` on `session`.
+    /// Files dropped on the terminal; [`DropTarget`] says what the app has to do with them.
     FilesDropped {
         paths: Vec<PathBuf>,
+        target: DropTarget,
+    },
+}
+
+/// Where files were dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DropTarget {
+    /// A remote shell: upload the files into `cwd` (OSC 7; `None` when the shell never said)
+    /// on `session`.
+    Remote {
         session: SessionId,
         cwd: Option<String>,
     },
+    /// A local shell: the view has already typed their quoted paths into it, there is nothing
+    /// to upload. `cwd` is the shell's directory from OSC 7.
+    Local { cwd: Option<String> },
 }

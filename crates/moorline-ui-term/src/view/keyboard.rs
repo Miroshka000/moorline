@@ -6,7 +6,7 @@ use crate::keys::{KeyInput, classify};
 use crate::links::LineText;
 use crate::search::Viewport;
 use gpui::{Context, KeyDownEvent, Keystroke, Window};
-use moorline_api::term::{Key, Modifiers, TerminalModel};
+use moorline_api::term::{Key, Modifiers};
 
 /// Alt sends ESC-prefixed keys except on macOS, where Option types characters.
 const ALT_IS_META: bool = !cfg!(target_os = "macos");
@@ -102,7 +102,7 @@ impl TerminalView {
         let seen = {
             let model = self.model.lock();
             let cursor = model.cursor();
-            let viewport = viewport_of(model.as_ref());
+            let viewport = Viewport::of(model.as_ref());
             model
                 .visible_lines()
                 .into_iter()
@@ -143,12 +143,4 @@ fn is_ctrl_c(keystroke: &Keystroke) -> bool {
         && !m.shift
         && !m.alt
         && !m.platform
-}
-
-pub(super) fn viewport_of(model: &dyn TerminalModel) -> Viewport {
-    Viewport {
-        scrollback_len: model.scrollback_len(),
-        scroll_offset: model.scroll_offset(),
-        rows: model.size().rows,
-    }
 }

@@ -2,10 +2,10 @@
 //! selection on Linux). Paste cleans the text and asks first when the shell would run several
 //! lines as they arrive.
 
-use super::keyboard::viewport_of;
 use super::{Prompt, TerminalView};
 use crate::actions::{Copy, Paste, SelectAll};
 use crate::paste::PasteText;
+use crate::search::Viewport;
 use gpui::{ClipboardItem, Context, Window};
 use moorline_api::term::{GridPoint, SelectionMode};
 
@@ -69,7 +69,7 @@ impl TerminalView {
         {
             let mut model = self.model.lock();
             let size = model.size();
-            let viewport = viewport_of(model.as_ref());
+            let viewport = Viewport::of(model.as_ref());
             let from = GridPoint {
                 row: viewport.row_of(0),
                 col: 0,

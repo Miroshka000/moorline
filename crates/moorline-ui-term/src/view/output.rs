@@ -1,10 +1,11 @@
 //! What the remote's output asks of the view: title, directory, bell, clipboard writes,
 //! notifications, full-screen apps.
 
-use super::keyboard::viewport_of;
+use super::prompt::REMOTE_PROMPT_ARM_DELAY;
 use super::{Prompt, TerminalEvent, TerminalView};
 use crate::cwd::parse_working_directory;
 use crate::display_text::clean_title;
+use crate::search::Viewport;
 use gpui::{ClipboardItem, Context, SharedString, SystemNotification, Window};
 use moorline_api::term::TermEvent;
 use std::time::Instant;
@@ -24,7 +25,7 @@ impl TerminalView {
                 .command_line()
                 .filter(|_| !alt_screen)
                 .map(|abs_line| {
-                    let row = viewport_of(model.as_ref()).row_of(abs_line);
+                    let row = Viewport::of(model.as_ref()).row_of(abs_line);
                     model.text_in_rows(row, row)
                 });
             (model.take_events(), alt_screen, command_line)
@@ -48,9 +49,7 @@ impl TerminalView {
         if tui_changed {
             self.tui.refresh(self.core.tui_profiles.as_ref());
         }
-        if self.search.is_some() {
-            self.schedule_search(window, cx);
-        }
+        self.search_output_changed(cx);
         cx.notify();
     }
 
@@ -110,21 +109,20 @@ impl TerminalView {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             return;
         }
-        // The remote never pushes aside a question the user is answering.
-        if matches!(self.prompt, Some(Prompt::Paste(_) | Prompt::Link(_))) {
+        // The remote never pushes aside or rewrites an open question, its own included: the
+        // text the user allows is the text they read.
+        if self.prompt.is_some() {
             tracing::debug!("clipboard write from the remote ignored while a question is open");
             return;
         }
-        let expires = self.expire_remote_prompt(window, cx);
-        self.show_prompt(
-            Prompt::Clipboard {
-                text,
-                _expires: expires,
-            },
-            false,
-            window,
-            cx,
-        );
+        let armed_at = cx.background_executor().now() + REMOTE_PROMPT_ARM_DELAY;
+        let timers = self.remote_prompt_timers(window, cx);
+        let prompt = Prompt::Clipboard {
+            text,
+            armed_at,
+            _timers: timers,
+        };
+        self.show_prompt(prompt, false, window, cx);
     }
 
     /// OSC 9 / 777, at most one per interval; a system notification while the window is not

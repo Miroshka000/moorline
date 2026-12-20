@@ -25,6 +25,14 @@ impl Options {
     }
 }
 
+/// The command-line value after `flag`, if given.
+pub fn arg_value(flag: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter()
+        .position(|arg| arg == flag)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
 /// Opens one window with a terminal for `source` and runs until it is closed.
 pub fn run(core: Core, source: TerminalSource, options: Options) -> std::io::Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;

@@ -1,6 +1,7 @@
 //! Terminal actions and their default key bindings. They are scoped to [`TERMINAL_CONTEXT`]
 //! (a focused grid) or, for answering a question, [`TERMINAL_VIEW_CONTEXT`]; app-wide shortcuts
-//! (tabs, splits, palette) stay with the app.
+//! (tabs, splits, palette) stay with the app. The answer chords reach the shell as usual while
+//! no question is open.
 
 use gpui::{App, KeyBinding, NoAction, actions};
 
@@ -34,6 +35,8 @@ actions!(
         ScrollToBottom,
         /// Accept the question shown over the terminal (paste, link, clipboard write).
         ConfirmPrompt,
+        /// Decline the question shown over the terminal (paste, link, clipboard write).
+        DismissPrompt,
     ]
 );
 
@@ -62,6 +65,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-up", ScrollLineUp, context),
             KeyBinding::new("cmd-down", ScrollLineDown, context),
             KeyBinding::new("cmd-enter", ConfirmPrompt, view),
+            KeyBinding::new("cmd-backspace", DismissPrompt, view),
         ]);
     } else {
         bindings.extend([
@@ -72,6 +76,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
             KeyBinding::new("ctrl-shift-up", ScrollLineUp, context),
             KeyBinding::new("ctrl-shift-down", ScrollLineDown, context),
             KeyBinding::new("ctrl-shift-enter", ConfirmPrompt, view),
+            KeyBinding::new("ctrl-shift-backspace", DismissPrompt, view),
         ]);
     }
     cx.bind_keys(bindings);

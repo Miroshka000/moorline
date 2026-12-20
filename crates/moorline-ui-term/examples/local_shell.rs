@@ -1,9 +1,20 @@
 //! The terminal view on the real terminal backends of `moorline-term` (P5): a wezterm model
-//! and the user's login shell in a pty. Run vim, htop or nano: the TUI bar shows their buttons.
+//! and a shell in a local pty. Run vim, htop, nano or less: the TUI bar shows their buttons.
 //! Hosts, vault and the rest stay fakes.
 //!
 //! ```text
-//! cargo run -p moorline-ui-term --example local_shell --features local-shell [-- --dark --ru]
+//! cargo run -p moorline-ui-term --example local_shell --features local-shell
+//! cargo run -p moorline-ui-term --example local_shell --features local-shell -- --dark --ru
+//! cargo run -p moorline-ui-term --example local_shell --features local-shell -- --shell PROGRAM
+//! ```
+//!
+//! Without `--shell` it runs the login shell: PowerShell on Windows, where vim, nano, less and
+//! htop are usually not on the `PATH`. `PROGRAM` is a command line (a path with spaces goes in
+//! double quotes); pick a shell that has the apps, for example (PowerShell or bash quoting):
+//!
+//! ```text
+//! --shell '"C:\Program Files\Git\usr\bin\bash.exe" -i'   # Git for Windows: vim, nano, less
+//! --shell wsl                                             # the default WSL distribution
 //! ```
 //!
 //! Needs `moorline-term` from package P5 (merged with the other packages of round 1).
@@ -30,5 +41,9 @@ fn main() -> std::io::Result<()> {
         tui_profiles: Arc::new(tui_profiles),
         ..fake_core()
     };
-    support::run(core, TerminalSource::local(), options)
+    let source = TerminalSource::Local {
+        program: support::arg_value("--shell"),
+        cwd: None,
+    };
+    support::run(core, source, options)
 }

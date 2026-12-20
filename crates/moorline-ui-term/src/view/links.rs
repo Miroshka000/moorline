@@ -15,6 +15,13 @@ pub(super) struct HoveredLink {
     pub target: LinkTarget,
 }
 
+impl HoveredLink {
+    /// Its row and first and last cell.
+    pub(super) fn cells(&self) -> (i64, u16, u16) {
+        (self.row, self.start_col, self.end_col)
+    }
+}
+
 /// The modifier that turns a click into "open link": Cmd on macOS, Ctrl elsewhere.
 pub(super) fn opens_links(modifiers: &GpuiModifiers) -> bool {
     if cfg!(target_os = "macos") {

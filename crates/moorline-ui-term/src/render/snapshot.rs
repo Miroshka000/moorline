@@ -21,11 +21,7 @@ impl Snapshot {
     /// view scrolled; otherwise `previous` is reused.
     pub(crate) fn read(model: &mut dyn TerminalModel, previous: Option<&Snapshot>) -> Self {
         let damage = model.take_damage();
-        let viewport = Viewport {
-            scrollback_len: model.scrollback_len(),
-            scroll_offset: model.scroll_offset(),
-            rows: model.size().rows,
-        };
+        let viewport = Viewport::of(model);
         let size = model.size();
         let lines = match previous {
             Some(previous)

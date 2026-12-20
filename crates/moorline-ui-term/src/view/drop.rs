@@ -1,8 +1,8 @@
 //! Files dropped on the terminal: a remote terminal asks the app to upload them into the
 //! shell's directory; a local one types their paths, quoted for the shell it runs, so a file
-//! name cannot run anything when Enter is pressed.
+//! name cannot run anything when Enter is pressed, and tells the app it did.
 
-use super::{TerminalEvent, TerminalSource, TerminalView};
+use super::{DropTarget, TerminalEvent, TerminalSource, TerminalView};
 use crate::paste::PasteText;
 use gpui::{Context, ExternalPaths, Window};
 use moorline_api::shell::quote_posix;
@@ -81,21 +81,25 @@ impl TerminalView {
             return;
         }
         window.focus(&self.focus_handle, cx);
-        match (&self.source, self.session()) {
-            (TerminalSource::Host(_), Some(session)) => cx.emit(TerminalEvent::FilesDropped {
-                paths,
-                session,
-                cwd: self.cwd.clone(),
-            }),
+        let cwd = self.cwd.clone();
+        let target = match (&self.source, self.session()) {
+            (TerminalSource::Host(_), Some(session)) => DropTarget::Remote { session, cwd },
             (TerminalSource::Host(_), None) => {
                 tracing::debug!("files dropped on a terminal that is not connected");
+                return;
+            }
+            (TerminalSource::Local { .. }, _) if !self.state.is_running() => {
+                tracing::debug!("files dropped on a local terminal whose shell has ended");
+                return;
             }
             (TerminalSource::Local { program, .. }, _) => {
                 let shell = LocalShell::of(program.as_deref());
                 let text = PasteText::new(&quote_paths(shell, &paths));
                 self.write_paste(&text, cx);
+                DropTarget::Local { cwd }
             }
-        }
+        };
+        cx.emit(TerminalEvent::FilesDropped { paths, target });
     }
 }
 

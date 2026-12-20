@@ -1,40 +1,12 @@
 //! One grid row turned into what gets painted: background spans, shaped text placed on cells
 //! and decorations. Depends only on the row's runs and the [`RowStyle`], so it is cached.
 
-use super::{Segment, TermPalette, split_text};
-use gpui::{
-    Font, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, SharedString, TextRun, WindowTextSystem,
-};
-use moorline_api::term::{CellAttrs, Line, StyledRun, TermColor, Underline};
+use super::{RowStyle, RunColors, Segment, TermPalette, split_text};
+use gpui::{Font, Hsla, Pixels, ShapedLine, SharedString, TextRun, WindowTextSystem};
+use moorline_api::term::{Line, StyledRun, Underline};
 
-/// Alpha of dim (SGR 2) text.
-const DIM_ALPHA: f32 = 0.6;
 /// Shaped text off its cells by more than this share of a cell is placed grapheme by grapheme.
 const WIDTH_TOLERANCE: f32 = 0.25;
-
-/// What every row of a frame is drawn with; a change invalidates the row cache.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RowStyle {
-    pub palette: TermPalette,
-    /// Regular face with the ligature setting applied.
-    pub font: Font,
-    pub font_size: Pixels,
-    pub cell_width: Pixels,
-}
-
-impl RowStyle {
-    /// The face for bold and italic cells.
-    pub(crate) fn font_for(&self, attrs: CellAttrs) -> Font {
-        let mut font = self.font.clone();
-        if attrs.bold {
-            font.weight = FontWeight::BOLD;
-        }
-        if attrs.italic {
-            font.style = FontStyle::Italic;
-        }
-        font
-    }
-}
 
 /// Cells filled with a colour other than the terminal background.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,34 +44,6 @@ pub(crate) struct PreparedRow {
     pub fills: Vec<CellFill>,
     pub texts: Vec<PlacedText>,
     pub decorations: Vec<Decoration>,
-}
-
-/// The colours a run paints with once inverse, dim and invisible are applied.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct RunColors {
-    pub foreground: Hsla,
-    /// `None`: the terminal background shows through.
-    pub background: Option<Hsla>,
-}
-
-impl RunColors {
-    pub(crate) fn resolve(run: &StyledRun, palette: &TermPalette) -> Self {
-        let mut fg = palette.color(run.fg, palette.foreground);
-        let mut bg =
-            (run.bg != TermColor::Default).then(|| palette.color(run.bg, palette.background));
-        if run.attrs.inverse {
-            let swapped = bg.unwrap_or(palette.background);
-            bg = Some(fg);
-            fg = swapped;
-        }
-        if run.attrs.dim {
-            fg = fg.opacity(DIM_ALPHA);
-        }
-        Self {
-            foreground: fg,
-            background: bg,
-        }
-    }
 }
 
 /// Builds the paint data of `line`.
@@ -218,43 +162,6 @@ fn push_decorations(out: &mut Vec<Decoration>, run: &StyledRun, fg: Hsla, palett
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::run;
-    use gpui_component::Theme;
-
-    #[test]
-    fn inverse_swaps_and_default_background_stays_unpainted() {
-        let palette = TermPalette::from_theme(&Theme::default());
-        let plain = run(0, "a");
-        assert_eq!(
-            RunColors::resolve(&plain, &palette),
-            RunColors {
-                foreground: palette.foreground,
-                background: None
-            }
-        );
-        let mut inverse = run(0, "a");
-        inverse.attrs.inverse = true;
-        assert_eq!(
-            RunColors::resolve(&inverse, &palette),
-            RunColors {
-                foreground: palette.background,
-                background: Some(palette.foreground)
-            }
-        );
-        let mut red_on_blue = run(0, "a");
-        red_on_blue.fg = TermColor::Indexed(1);
-        red_on_blue.bg = TermColor::Indexed(4);
-        red_on_blue.attrs.inverse = true;
-        let colors = RunColors::resolve(&red_on_blue, &palette);
-        assert_eq!(
-            colors.foreground,
-            palette.color(TermColor::Indexed(4), palette.foreground)
-        );
-        assert_eq!(
-            colors.background,
-            Some(palette.color(TermColor::Indexed(1), palette.foreground))
-        );
-    }
 
     #[test]
     fn adjacent_fills_of_one_colour_merge() {
