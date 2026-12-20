@@ -35,8 +35,11 @@ regex = "1"
 bytes = "1"
 futures = "0.3"
 async-trait = "0.1"
+static_assertions = "1"
 gpui = "=0.3.0"
 gpui-component = "1.0"
+# Same localization crate gpui-component uses; each UI crate keeps its own locales/.
+rust-i18n = "4"
 wezterm-term = { git = "https://github.com/wezterm/wezterm", rev = "e832d45d26b047f17f607a567294bc98e1cbcf2e" }
 termwiz = { git = "https://github.com/wezterm/wezterm", rev = "e832d45d26b047f17f607a567294bc98e1cbcf2e" }
 portable-pty = "0.9"

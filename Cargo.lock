@@ -1219,7 +1219,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2466,7 +2466,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.57.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -3342,6 +3342,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "static_assertions",
  "thiserror",
  "tokio",
  "uuid",
@@ -3358,6 +3359,7 @@ dependencies = [
  "moorline-api",
  "moorline-core",
  "moorline-mcp",
+ "moorline-testkit",
  "moorline-ui-panels",
  "moorline-ui-term",
  "tokio",
@@ -3469,7 +3471,6 @@ dependencies = [
  "gpui",
  "gpui-component",
  "moorline-api",
- "moorline-core",
 ]
 
 [[package]]
@@ -5772,6 +5773,12 @@ dependencies = [
  "psm",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "static_assertions"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "str_indices"

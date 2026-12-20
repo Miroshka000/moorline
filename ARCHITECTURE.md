@@ -1,4 +1,4 @@
-# Moorline — архитектура (v0.1.0-beta)
+# Moorline — архитектура (v0.1.0-beta, контракты v2)
 
 Moorline — нативный SSH/SFTP-клиент на Rust (аналог Termius) со встроенным MCP,
 через который ИИ-агенты (Claude Desktop, Claude Code) управляют серверами
@@ -7,28 +7,35 @@ Moorline — нативный SSH/SFTP-клиент на Rust (аналог Term
 ## 1. Принципы
 
 1. **Контракты заморожены.** Все крейты общаются только через `moorline-api`
-   (трейты, типы, события, IPC). Пакет реализует трейт, но не меняет его.
+   (трейты, типы, события, IPC, `Core`). Пакет реализует трейт, но не меняет его.
    Изменение `moorline-api` идёт через интегратора (см. CLAUDE.md, «Запрос на изменение интерфейса»).
 2. **Ядро не знает про UI.** Ни один крейт ниже `moorline-ui-*`/`moorline-app` не зависит от gpui.
-   UI можно заменить, не трогая ядро.
+   UI-крейты зависят только от `moorline-api`: бэкенды им не видны даже через Cargo.
 3. **Только апстримные библиотеки, без своих форков.** Единственная git-зависимость:
    `wezterm-term`/`termwiz` (на crates.io их нет), пиннится по ревизии и не правится.
 4. **Секреты не выходят из vault и ssh.** `Secret` нельзя сериализовать, логировать,
-   класть в события, IPC или ответы агентам.
-5. **Агент никогда не обходит человека.** Политика хоста + классы инструментов +
-   подтверждение в окне приложения + хэш-цепочка аудита.
+   класть в события, IPC или ответы агентам. Геттеры секретов (`SecretSource`) получает только
+   конструктор `moorline-ssh`; в `Core` их нет.
+5. **Права агента выбирает человек.** Режим на хост (как в Claude Code), правила allow/ask/deny,
+   подтверждение в окне приложения, MAC-цепочка аудита. Агент не может сменить режим или правила.
+6. **Ввод агента не попадает в шелл как есть.** Unit, контейнер, образ, путь, `since` и имена переменных
+   приходят проверенными типами (`SystemdUnit`, `DockerName`, `ImageRef`, `RemotePath`, `Since`, `EnvName`):
+   запрос с синтаксисом шелла не проходит даже десериализацию. Каждое слово команды — через `quote_posix`
+   из `moorline_api::shell` (одинаково читается sh, bash, zsh, fish и csh); скрипты login-шелл не читает вовсе:
+   они уходят в `/bin/sh` в base64. Файлы и логи читаются через SFTP.
 
-## 2. Стек (проверено: `cargo check --workspace` проходит на Linux, Rust 1.100.1)
+## 2. Стек (проверено: `cargo check --workspace` проходит на Linux и Windows, Rust 1.100.1; на Windows `aws-lc-sys` нужен NASM или `AWS_LC_SYS_PREBUILT_NASM=1`)
 
 | Слой | Библиотека | Версия |
 |---|---|---|
 | UI | gpui + gpui-component | `=0.3.0` / `1.0` |
+| Локализация | rust-i18n (тот же, что у gpui-component) | `4` |
 | SSH | russh (aws-lc-rs) | `0.66.2` |
 | SFTP | russh-sftp | `4.0` |
 | Терминал | wezterm-term + termwiz (git, pinned rev) | `e832d45` |
 | Локальный шелл | portable-pty | `0.9` |
 | Хранилище | rusqlite (bundled SQLite) | `0.44` |
-| Крипта | argon2 (Argon2id), chacha20poly1305 (XChaCha20-Poly1305), zeroize | `0.6` / `0.11` |
+| Крипта | argon2 (Argon2id), chacha20poly1305 (XChaCha20-Poly1305), hmac + hkdf (аудит), zeroize | `0.6` / `0.11` / `0.13` |
 | Ключ устройства | keyring | `4` |
 | Импорт | ssh2-config | `0.10` |
 | MCP | rmcp (официальный Rust SDK), stdio | `3.16` |
@@ -40,80 +47,97 @@ Moorline — нативный SSH/SFTP-клиент на Rust (аналог Term
 ## 3. Крейты и зависимости
 
 ```
-                      moorline-api  (контракты, без логики)
-        ┌──────────┬──────┼───────┬─────────┬─────────┬─────────┐
-   moorline-ssh  moorline-sftp  moorline-forward  moorline-vault  moorline-config  moorline-term
-        └──────────┴──────┬───────┴─────────┘                       │
-                     moorline-agent                                   │
-                          │                                         │
-   moorline-testkit ── moorline-core (composition root: Core из реальных или fake-бэкендов)
-                          │
-        ┌─────────────────┼──────────────────┐
-  moorline-ui-term   moorline-ui-panels      moorline-mcp (lib: IPC server/client; bin: stdio MCP-мост)
-        └─────────────────┴──────────┬───────┘
-                                 moorline-app (bin `moorline`, а также `moorline --headless-agent`)
+                     moorline-api  (контракты: трейты, типы, Core, политика агента, shell)
+   ┌──────────┬──────────┬──────────┬──────────┬──────────┬──────────┬──────────┐
+  ssh       sftp      forward     vault     config      term      agent     testkit
+   └──────────┴──────────┴────┬─────┴──────────┴──────────┴──────────┘    (fakes, fake_core,
+                       moorline-core  (open(): Core из реальных бэкендов)  conformance)
+                              │
+  moorline-ui-term, moorline-ui-panels ── только moorline-api (+ testkit в dev)
+  moorline-mcp (lib: IPC server/client; bin: stdio MCP-мост) ── moorline-api
+                              │
+  moorline-app (bin `moorline`, `--headless-agent`) ── core + ui-* + mcp (+ testkit под feature `fake`)
 ```
 
 Правила зависимостей:
-- Бэкенды (`ssh`, `sftp`, `forward`, `vault`, `config`, `term`) зависят **только** от `moorline-api`
-  и внешних библиотек. `sftp`/`forward` получают каналы через трейт `SessionManager`, а не через тип из `moorline-ssh`.
-- `moorline-agent` зависит от `moorline-api` (работает через трейты из `Core`).
-- `moorline-ui-term` зависит от `moorline-api::term`, **не** от `moorline-term` (тестируется на fake-модели).
-- `moorline-core` — единственное место, где называются конкретные типы бэкендов.
+- Бэкенды (`ssh`, `sftp`, `forward`, `vault`, `config`, `term`, `agent`) зависят **только** от
+  `moorline-api` и внешних библиотек. Конструктор каждого бэкенда принимает свою структуру `XDeps`
+  из trait-объектов (сигнатуры в PLAN.md). `sftp`/`forward` получают каналы через `SessionManager`.
+- Шина событий одна: `broadcast::Sender<CoreEvent>` ёмкостью `EVENT_BUS_CAPACITY` создаёт
+  `moorline-core` и передаёт в конструкторы. Подписчик, получивший `Lagged`, пересинхронизируется
+  через `list()`/`sessions()`.
+- UI-крейты зависят только от `moorline-api` (там лежит `Core`); testkit — dev-зависимость для примеров.
+- `moorline-core` — единственное место, где называются конкретные типы бэкендов; от него зависит
+  только `moorline-app`.
+- Внутри крейта: папка на фичу, один основной тип или трейт на файл, `mod.rs` реэкспортирует
+  (пути вида `moorline_api::agent::evaluate` плоские). Образец — `moorline-api`.
 
 | Крейт | Что внутри | Реализует |
 |---|---|---|
-| `moorline-api` | ids, model, error, event, secret, ssh, sftp, forward, store, interact, term, agent, ipc | — |
-| `moorline-ssh` | подключение, auth (agent → ключи → пароль → keyboard-interactive), jump-цепочки, SOCKS/HTTP/ProxyCommand, keepalive, reconnect, known_hosts-проверка, shell/exec/direct-tcpip/subsystem/tcpip-forward | `SessionManager` |
+| `moorline-api` | ids, model, error, event, secret, shell, ssh, sftp, forward, store, settings, interact, term, agent (policy, rules, approval, tools, catalog), ipc, core | — |
+| `moorline-ssh` | подключение, auth (agent → ключи → пароль → keyboard-interactive), jump-цепочки, SOCKS/HTTP/ProxyCommand, keepalive, reconnect, known_hosts по `HostId`, shell/exec/direct-tcpip/subsystem/tcpip-forward, свой обработчик agent forwarding | `SessionManager` |
 | `moorline-sftp` | SFTP поверх `open_subsystem("sftp")`, атомарная запись, движок передач | `RemoteFsFactory`, `RemoteFs`, `TransferEngine` |
-| `moorline-forward` | слушатели L/R, SOCKS5 (CONNECT), счётчики | `ForwardManager` |
-| `moorline-vault` | SQLite-схема + миграции, шифрование, keyring, аудит | `Vault`, `HostStore`, `CredentialStore`, `KnownHosts`, `AuditLog` |
-| `moorline-config` | импорт `~/.ssh/config`, `settings.toml` | `SshConfigImporter` |
-| `moorline-term` | обёртка wezterm-term → `TerminalModel`, кодирование ввода, поиск, профили TUI | `TerminalModel`, `TuiProfiles` |
-| `moorline-agent` | инструменты, политика, подтверждения, фоновые jobs, парсеры docker/systemd, редакция секретов | `AgentService` |
+| `moorline-forward` | слушатели L/R, SOCKS5 (CONNECT), счётчики, автостарт, TTL агентских пробросов | `ForwardManager` |
+| `moorline-vault` | SQLite-схема + миграции, шифрование записей, keyring, аудит с MAC, настройки агента | `Vault`, `HostStore`, `IdentityStore`, `SecretSource`, `KnownHosts`, `AuditLog` |
+| `moorline-config` | импорт `~/.ssh/config`, `settings.toml` | `SshConfigImporter`, `SettingsStore` |
+| `moorline-term` | wezterm-term → `TerminalModel`, кодирование ввода, поиск, профили TUI, локальный шелл | `TerminalFactory`, `TuiProfiles`, `LocalShellSpawner` |
+| `moorline-agent` | инструменты, классификация вызовов, `evaluate`, подтверждения и гранты, фоновые jobs, парсеры docker/systemd, редакция секретов, канонизация локальных путей | `AgentService` |
 | `moorline-mcp` | lib: IPC-сервер (в приложении) и клиент; bin `moorline-mcp`: rmcp stdio-сервер | — |
-| `moorline-core` | `Core`, `CoreConfig`, `Core::fake()`, `Core::open()` | — |
-| `moorline-testkit` | fake-реализации всех трейтов, docker-compose sshd, хелперы | все трейты (fake) |
+| `moorline-core` | `open(CoreConfig) -> Core` из реальных бэкендов | — |
+| `moorline-testkit` | fake-реализации всех трейтов, `fake_core()`, conformance-тесты, docker-compose sshd, хелперы | все трейты (fake) |
 | `moorline-ui-term` | gpui-вью терминала | — |
 | `moorline-ui-panels` | gpui-панели | — |
-| `moorline-app` | окно, раскладка, тема, палитра, unlock, настройки, лента подтверждений, headless-режим | `Interaction`, `Approver` |
+| `moorline-app` | окно, раскладка, тема, палитра, unlock, настройки, режимы агента, лента подтверждений, headless-режим | `Interaction`, `Approver` |
 
 ## 4. Потоки данных
 
 **Подключение и терминал**
 ```
-UI: клик по хосту → Core.sessions.connect(host) ──► moorline-ssh
-   moorline-ssh: HostStore.host() → CredentialStore.secret()/private_key()
-               → KnownHosts.lookup() → при новом/изменённом ключе Interaction.confirm_host_key()
-   → SessionId; CoreEvent::SessionState в broadcast
-UI: open_shell(SessionId, PtyRequest) → ShellHandle{input, output, exit}
-   поток output (Bytes) → TerminalModel.advance() в отдельной tokio-задаче
+UI: клик по хосту → core.sessions.connect(host, opts) ──► moorline-ssh
+   moorline-ssh: HostStore.host() → SecretSource.secret()/private_key()
+               → KnownHosts.lookup(host_id) → при новом/изменённом ключе Interaction.confirm_host_key()
+   → SessionLease (refcount; после последнего drop — отключение по простою); CoreEvent::SessionState
+   реконнект: SessionId тот же, каналы умирают, потребители переоткрывают их по SessionState::Connected
+UI: open_shell(lease.id, PtyRequest) → ShellHandle{input, output, exit}
+   core.terminals.create(size, scrollback) → Box<dyn TerminalModel> за Mutex
+   поток output (Bytes) → advance() кусками ≤ 64 КиБ в отдельной tokio-задаче
    → take_damage()/take_events() → cx.notify() не чаще кадра
    ввод: gpui Keystroke → moorline_api::term::Key → encode_key() → ShellInput::Data
 ```
 
 **Передача файлов** (`Endpoint::Local|Remote` × `Endpoint::Local|Remote`)
 ```
-TransferEngine.start(spec) → для Remote: sessions.connect(host, reuse) → fs(session)
-  чтение: окно параллельных read_range по 256 КиБ (до 64 запросов / 16 МиБ в полёте)
-  запись: упорядоченный writer, на диск или в RemoteFs
+TransferEngine.start(spec) → для Remote: свои SSH-соединения на хост (connect с reuse: false,
+  Settings::connections_per_host(), по умолчанию 2) → fs(session) (переоткрывает умерший канал)
+  параллельность как в FileZilla, только глубже:
+    файлы — до Settings::parallel_files() одновременно (по умолчанию 4, до 10);
+    соединения — у каждого свой TCP-поток и свой sftp-server, терминал на общей сессии не тормозит;
+    файл больше SEGMENTED_FILE_BYTES (64 МиБ) режется на сегменты по этим соединениям;
+    внутри файла — конвейер TRANSFER_REQUESTS_IN_FLIGHT × TRANSFER_CHUNK_BYTES (64 × 256 КиБ = 16 МиБ в полёте)
+  запись: упорядоченный writer, на диск или на сервер; недокачанное лежит как <имя>.moorline-part
   remote→remote: поток через память этой машины, без временных файлов
   докачка: ConflictPolicy::Resume по размеру и mtime; verify = SHA-256 после копии
-  прогресс: CoreEvent::Transfer, не чаще 4 раз в секунду на передачу
+  прогресс: CoreEvent::Transfer (active_files — файлы в работе), не чаще 4 раз в секунду на передачу
 ```
 
 **Агент** (Claude Desktop → сервер)
 ```
-Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp, tools = ToolName по порядку)
+Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инструментов берёт у приложения: ListTools)
    └─ local socket / named pipe, NDJSON, Hello{token} ─► moorline-app (IpcServer)
         └─ AgentService (moorline-agent)
-             1. resolve HostRef (id или точный label); Hidden → NotFound
-             2. classify(tool,args) → ToolClass; needs_approval(policy, class)
-             3. если нужно: Approver.request() → лента подтверждений в UI
-             4. выполнить через Core (sessions/fs/transfers/forwards)
-             5. обрезать/редактировать вывод, записать AuditEntry (хэш-цепочка)
-   Если приложение не запущено: мост запускает `moorline --headless-agent`,
-   там Approver = всегда Deny, vault разблокируется только из keyring.
+             0. agent::dispatch(service, tool, params): разбор запроса (проверенные типы) и вызов метода
+             1. resolve HostRef: id → уникальный label → иначе KError::Ambiguous; Hidden → NotFound
+             2. classify(tool, args) → PolicyCall { parts: Remote{host, class, subject, entries} | Local{path, kind, entries} };
+                классы структурных действий — их методы class() из moorline-api, P6 классифицирует только текст exec;
+                удалённые пути — после realpath на сервере, у копируемой папки — всё содержимое (entries)
+             3. evaluate(agent_settings, call) → Allow | Ask{grants, reasons} | Deny
+             4. Ask: Approver.request() ≤ approval_timeout_secs, потом withdraw(); Cancel от моста снимает сразу;
+                AllowFor/AllowAlways → Grant::into_rule (точное правило с областью того хоста, что спросил)
+             5. выполнить через Core; ввод в команды только через moorline_api::shell
+             6. обрезать до бюджета, редактировать вывод, NewAuditEntry → AuditLog (HMAC-цепочка)
+   Если приложение не запущено: мост читает <config>/moorline/app_path и запускает `moorline --headless-agent`;
+   там Approver и Interaction всегда отказывают, vault разблокируется только из keyring.
+   GUI при старте шлёт headless-процессу Handover: тот доделывает вызовы, отпускает сокет и выходит.
 ```
 
 ## 5. MCP-интерфейс для агентов
@@ -122,37 +146,105 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp, tools = ToolName по по
   ставится двойным кликом). Этот же бинарь подключается к Claude Code: `claude mcp add moorline -- moorline-mcp`.
 - Спецификация MCP 2026-07-28: сервер без состояния, долгие операции через наши `JobId`/`TransferId`
   (опрос `job_status`/`transfer_status`), а не через server-push. Не использовать устаревшие Roots/Sampling/Logging.
-- 25 инструментов, порядок фиксирован (`ToolName`), описания короткие, ответы — компактный JSON:
+- Имена, описания, JSON-схемы, трейт `AgentService` и маршрутизация `agent::dispatch` порождаются одной таблицей
+  (`moorline-api/src/agent/surface/table.rs`). Каталог `agent::tool_catalog()` мост получает у приложения кадром
+  `ListTools`, поэтому версии моста и приложения не расходятся в схемах.
+- 25 инструментов, порядок фиксирован (`ToolName`), описания короткие, ответы — компактный JSON.
+
+**Режимы** (на хост, выбирает пользователь; по умолчанию для новых хостов — из настроек, изначально «Только чтение»):
+
+| Режим | В UI | Что можно агенту |
+|---|---|---|
+| `Hidden` | Скрыт | ничего, хост для агента не существует (`NotFound`) |
+| `ReadOnly` | Только чтение | только Read |
+| `Ask` | Спрашивать | Read; всё остальное — с подтверждением |
+| `AutoEdits` | Авто-изменения | Read и Write без вопроса; Exec и Dangerous — с подтверждением. Запись туда, откуда запускается код или где решается вход (`REMOTE_CODE_PATHS`: sudoers, cron, systemd, `~/.ssh`, профили шеллов, каталоги PATH, git-хуки), считается Exec |
+| `Bypass` | Без вопросов | всё без вопроса, кроме ask/deny-правил; Dangerous спрашивает, пока включена галка «Опасное спрашивать и в Без вопросов» |
+
+**Классы вызовов** (назначает `moorline-agent`):
 
 | Группа | Инструменты | Класс |
 |---|---|---|
 | Хосты | `hosts_list`, `host_status` | Read |
-| Команды | `exec`, `job_status`, `job_cancel` | exec: Write (Dangerous, если sudo или совпало с опасными шаблонами) |
-| Файлы | `fs_list`, `fs_read`, `fs_write`, `fs_op`, `transfer`, `transfer_status` | read/list: Read; write/op/transfer: Write; `remove recursive`: Dangerous |
-| Docker | `docker_ps`, `docker_logs`, `docker_container`, `docker_images`, `docker_image`, `docker_compose`, `docker_image_transfer` | ps/logs/images: Read; остальное Write; rm/prune/`compose down`: Dangerous |
-| Система | `service_status`, `service_action`, `logs` | action: Write (stop/disable: Dangerous) |
-| Порты | `forward_open`, `forward_list`, `forward_close` | open/close: Write |
-| Аудит | `audit_tail` | Read |
+| Команды | `exec` | Read — команда из встроенного read-only allowlist; Dangerous — `sudo` или опасный шаблон; иначе Exec |
+| | `job_status`, `job_cancel` | Read (только свои job'ы) |
+| Файлы | `fs_list`, `fs_read`, `transfer_status` | Read |
+| | `fs_write`, `fs_op` (mkdir, rename, chmod, нерекурсивный remove) | Write; рекурсивный remove и setuid/setgid — Dangerous; переименование папки — Exec |
+| | `transfer` | источник — Read, приёмник — Write; локальная сторона — по `LocalAccessMode`; у папки проверяется всё содержимое |
+| Docker | `docker_ps`, `docker_logs`, `docker_images` | Read |
+| | `docker_container_action` | start/restart/pause/unpause — Write; stop/remove — Dangerous |
+| | `docker_image_action` | pull/tag — Write; build — Exec; push/remove/prune — Dangerous |
+| | `docker_compose` | ps/logs/config — Read; up/pull/restart — Write; down — Dangerous |
+| | `docker_image_transfer` | источник — Read, приёмник — Write |
+| Система | `service_status`, `logs` | Read |
+| | `service_action` | start/restart/reload/enable — Write; stop/disable — Dangerous |
+| Порты | `forward_open` | Local/Dynamic на loopback — Write; bind не на loopback и любой `-R` — Dangerous |
+| | `forward_list` | Read; `forward_close` — Write, только пробросы этого агента |
+| Аудит | `audit_tail` | Read (без записей о скрытых хостах) |
 
-- Опасные шаблоны exec (минимум): `rm -rf`, `mkfs`, `dd of=`, `shutdown|reboot|poweroff`, `:(){`,
-  `chmod -R 777 /`, `> /dev/sd`, `iptables -F`, `userdel`, `DROP DATABASE`. Список в `moorline-agent/src/policy/danger.rs`, расширяемый в настройках.
-- Ограничения ответа: stdout/stderr по 64 КиБ, `fs_read` до 1 МиБ, списки до 500 элементов с `next_cursor`.
-- Редакция: значения, похожие на приватные ключи, токены (`AKIA…`, `ghp_…`, `-----BEGIN … PRIVATE KEY-----`, `password=`), заменяются на `«redacted»` в ответах и аудите.
+**Правила** — как в Claude Code: `tool` или `tool(pattern)`, действие allow/ask/deny, область
+(все, локальные файлы, хост, группа, тег), клиент и срок. Порядок проверки — в доке
+`moorline_api::agent::policy`, сравнение — в доке `agent::rules`:
+- deny и ask смотрят широко: в путях `\` — разделитель, `.` и `..` убраны (`..` в корне остаётся в корне,
+  как у ОС: `/../etc/shadow` — это `/etc/shadow`), регистр не важен; deny и ask на `fs_read`/`fs_write`
+  действуют на все файловые инструменты (`fs_list`, `fs_op`, обе стороны `transfer`, `logs` файла);
+- allow смотрят узко: только свой инструмент; паттерн с `*` срабатывает только на простой команде
+  (без `SHELL_METACHARACTERS` и переводов строк) и на пути без `\`;
+- «На 10 мин» и «Всегда для этого» сохраняют точное allow-правило из вопроса (`Decision::Ask { grants }`):
+  команда с синтаксисом шелла сравнивается побайтно (в heredoc `<<-` таб и пробел меняют смысл).
+- Клиент в правиле — имя, которое MCP-клиент назвал сам: оно сужает грант, но не аутентифицирует.
+
+- Встроенный read-only allowlist (`df -h`, `free -m`, `uptime`, `systemctl status <unit>`, `ss -tlnp`,
+  `ps aux`, `journalctl -u <unit> -n <N>`…, с проверкой аргументов) и опасные шаблоны
+  (`rm -rf`, `mkfs`, `dd of=`, `shutdown|reboot|poweroff`, `:(){`, `chmod -R 777 /`, `> /dev/sd`,
+  `iptables -F`, `userdel`, `DROP DATABASE`) лежат в `moorline-agent/src/policy/`. Это классификация,
+  а не граница: границу задают режимы.
+- `sudo: true` — только `sudo -n` (без пароля), класс Dangerous.
+- **Локальные файлы** (стороны `transfer` на этой машине): `LocalAccessMode` «Спрашивать» (по умолчанию)
+  или «Авто». Чувствительные пути спрашивают всегда: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`,
+  `~/.docker/config.json`, `~/.claude`, конфиг Claude Desktop, rc-файлы шеллов и профиль PowerShell,
+  папки автозагрузки, git-хуки, `.env` (`BUILTIN_SENSITIVE_PATHS` плюс `sensitive_paths` пользователя);
+  UNC- и device-пути и ADS — `LocalPathKind::Special`. Папки Moorline (конфиг, данные, runtime) и его
+  исполняемый файл — `LocalPathKind::Moorline`, агенту недоступны никогда; `vault.sqlite` и `agent.token`
+  дополнительно ловит `MOORLINE_SECRET_PATHS`. Списки проверяет `evaluate`, `moorline-agent` только
+  канонизирует путь и определяет вид.
+- **Копирование папок:** `moorline-agent` заранее обходит дерево и передаёт всё содержимое (`entries`).
+  Содержимое может только ужесточить решение: deny/ask-правила, файлы Moorline, чувствительные и код-пути
+  проверяются для каждого файла, режим и гранты — по самой папке. Симлинки внутри дерева не разыменовываются.
+- Вопрос объясняет себя: `Decision::Ask { reasons }` — опасное действие, ask-правило, чувствительный путь
+  (в том числе внутри папки), код-путь.
+- Бюджет ответа: 16 КиБ по умолчанию, не больше 48 КиБ (≈12k токенов; лимит MCP-вывода Claude Code
+  по умолчанию 25k). `fs_read` читает по строкам (`offset_line`, `max_lines`, по умолчанию 400) и продолжает
+  по `next_cursor` без перечитывания файла с начала, `exec` отдаёт голову и хвост вывода, `job_status` — с
+  курсорами `stdout_from`/`stderr_from`, списки — до 100 элементов (максимум 500) с `next_cursor`. Все значения
+  по умолчанию и лимиты — в `agent::tools::limits`; модель видит их в JSON-схеме числами.
+- Редакция: значения, похожие на приватные ключи, токены (`AKIA…`, `ghp_…`, `-----BEGIN … PRIVATE KEY-----`,
+  `password=`), заменяются на `«redacted»` в ответах и аудите.
 - В комплекте: `packaging/mcpb/manifest.json` (сервер-бинарь `moorline-mcp` для macOS/Windows) и
-  `packaging/skill/SKILL.md` — как агенту работать: сначала `host_status`/`logs`, потом действие; большие выводы по курсору; не повторять Dangerous без нового запроса пользователя.
+  `packaging/skill/SKILL.md` — как агенту работать: сначала `host_status`/`logs`, потом действие; большие
+  выводы по курсору; не повторять отклонённое без нового запроса пользователя.
 
 ## 6. Безопасность
 
 | Угроза | Мера |
 |---|---|
-| Агент читает ключи | Агенту доступны только `HostRef`; `Secret` не сериализуется (нет `Serialize`), тест на это в testkit |
-| Агент делает опасное | `AgentPolicy` по хосту (по умолчанию `ReadOnly`), `ToolClass`, подтверждение в окне приложения, временные разрешения `AllowFor` |
+| Агент читает ключи | Агенту доступны только `HostRef`; `Secret` не реализует `Serialize`/`Display` (compile-time тест); `SecretSource` только у ssh |
+| Prompt injection из логов и файлов, которые читает агент | Режимы по хостам (по умолчанию «Только чтение»); свободный `exec` спрашивает везде, кроме «Без вопросов»; Dangerous спрашивает и там (по умолчанию); deny/ask-правила |
+| Shell-инъекция через поля инструментов | Проверенные типы и `quote_posix` из `moorline_api::shell` (внутри кавычек нет `'` и `\`, поэтому fish и csh читают так же, как sh); скрипты — в `/bin/sh` через base64; на Windows-хостах команды не собираются; файлы и логи через SFTP; grep/tail на нашей стороне |
+| Обход правила другим инструментом или путём | deny/ask на `fs_read`/`fs_write` покрывают все файловые инструменты; пути сравниваются после realpath на сервере и лексической нормализации, без регистра и с `\` как разделителем |
+| Запись, которая равна запуску кода (cron, sudoers, `authorized_keys`, systemd, профили) | `REMOTE_CODE_PATHS`: в «Авто-изменения» такая запись спрашивает, как команда; setuid/setgid — Dangerous; переименование папки — Exec |
+| Ключи или `.env` внутри копируемой папки, автозагрузка из скачанной папки | Проверка всего содержимого дерева (`entries`), симлинки внутри не разыменовываются |
+| Подмена команды в окне подтверждения | Окно показывает команду целиком, управляющие, bidi- и zero-width-символы — экранированными; точный грант на команду с синтаксисом шелла — побайтный |
+| Агент читает или пишет файлы ПК | `LocalAccessMode`, чувствительные пути — всегда вопрос, файлы Moorline (vault, токен, `app_path`, профили) — запрет, канонизация путей (симлинки, junction, регистр, UNC, ADS) |
+| Чужие ключи через agent forwarding | Moorline сам обслуживает проброшенный агент: каждая подпись подтверждается в окне (можно «на N минут»); exec/subsystem-каналы forwarding не запрашивают |
+| Пробросы как дыра в сеть | Агентские пробросы: loopback — Write, иначе и любой `-R` — Dangerous; TTL; закрыть можно только свои |
 | Подмена подтверждения моделью | Подтверждение только в UI приложения, не через MCP elicitation; модель не может нажать кнопку |
-| Чужой процесс в сокете | Сокет 0600 / pipe с ACL текущего пользователя + токен в Hello |
-| Подмена хоста | known_hosts в vault, изменение ключа = блокирующее предупреждение |
-| Подделка аудита | SHA-256 цепочка, `AuditLog::verify()`, просмотр в настройках |
-| Кража базы | DEK случайный, обёрнут KEK=Argon2id(master, m=64 МиБ, t=3, p=1); каждое секретное поле XChaCha20-Poly1305 с отдельным nonce; опция «запомнить на устройстве» кладёт DEK в OS keyring |
-| OSC 52 / ссылки из терминала | Запись в буфер только после вопроса; OSC 8 открывается по Ctrl/Cmd+клик |
+| Подтверждение после таймаута клиента | Ожидание не дольше `approval_timeout_secs` (45 с), потом запрос снимается; `Cancel` от моста снимает сразу |
+| Чужой процесс в сокете | Сокет 0600 в `$XDG_RUNTIME_DIR`; pipe `moorline-agent-<SID>` с DACL владельца и `FILE_FLAG_FIRST_PIPE_INSTANCE`; мост проверяет SID владельца сервера до отправки токена; токен в `Hello` сравнивается за постоянное время |
+| Подмена хоста | known_hosts в vault по `HostId` (без коллизий за разными бастионами), изменение ключа = блокирующее предупреждение |
+| Подделка аудита | HMAC-SHA256 на ключе из DEK, голова цепочки в зашифрованном `meta` (ловит обрезку хвоста), `AuditLog::verify()` |
+| Кража базы | DEK случайный, обёрнут KEK=Argon2id(master, m=64 МиБ, t=3, p=1; параметры в `meta`); **каждая запись**, не только секреты, — XChaCha20-Poly1305 с отдельным nonce и AAD таблица‖id; «запомнить на устройстве» кладёт DEK в OS keyring |
+| OSC 52 / ссылки / уведомления из терминала | Запись в буфер только после вопроса; OSC 8 — только http(s), по Ctrl/Cmd+клик и с показом URL; OSC 9/777 с ограничением частоты |
 
 ## 7. UI-концепция
 
@@ -160,23 +252,44 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp, tools = ToolName по по
   в центре вкладки и сплиты (до 4×4, перетаскивание); справа контекстная панель текущего хоста:
   SFTP, порты, Docker, логи, сниппеты (переключатель сверху, панель скрывается).
 - **Клавиатура везде:** Ctrl/Cmd+K палитра (хосты, команды, сниппеты, действия), Ctrl/Cmd+T быстрое подключение,
-  Ctrl/Cmd+D сплит, Alt+стрелки фокус, Ctrl/Cmd+Shift+F поиск в терминале.
-- **Модальные окна** только для unlock vault, подтверждения ключа хоста и подтверждений агента.
-  Настройки и редактор хоста открываются вкладкой.
-- **Низ:** одна строка статуса: сессии, передачи (с прогрессом), и лента действий агента
-  с кнопками «Разрешить», «Разрешить на 10 мин», «Отклонить».
+  Ctrl/Cmd+D сплит, Alt+стрелки фокус, Ctrl+Tab / Ctrl+Shift+Tab и Ctrl/Cmd+1…9 — переключение вкладок,
+  Ctrl/Cmd+Shift+F поиск в терминале,
+  Ctrl/Cmd+Shift+A — следующий режим агента для текущего хоста (Shift+Tab оставлен терминалу).
+- **Много серверов сразу:** вкладка показывает цвет хоста и состояние сессии (подключено, переподключается,
+  отключено); все вкладки одного хоста делят одно SSH-соединение. Передачи идут в фоне очередью.
+- **SFTP:** две панели, каждая — эта машина или любой хост. Перетаскивание между любыми двумя, в том числе
+  сервер → сервер (поток через память этой машины, без временных файлов); перетаскивание файла на терминал
+  загружает его в текущую папку шелла.
+- **Режим агента** виден на вкладке хоста и в строке статуса, меняется кликом и из меню хоста.
+  Включить «Без вопросов» можно только через подтверждение.
+  «Настройки → Агенты»: режим по умолчанию, доступ к локальным файлам, правила, чувствительные пути,
+  галка «Опасное спрашивать и в Без вопросов», таймаут подтверждения, токен, журнал аудита.
+- **Модальные окна** только для unlock vault, подтверждения ключа хоста, подтверждений агента и подписи
+  через проброшенный агент. Настройки и редактор хоста открываются вкладкой.
+- **Низ:** одна строка статуса: сессии, передачи (с прогрессом) и лента действий агента
+  с кнопками «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если
+  `Decision::grantable()`). Под командой — причины вопроса (`reasons`). Если окно свёрнуто, запрос
+  дублируется системным уведомлением.
+- **Передачи:** очередь внизу показывает активные файлы и общую скорость; «Настройки → Передачи»:
+  файлов одновременно (4, до 10) и соединений на хост (2, до 8).
 - **Вид:** системный шрифт интерфейса, моноширинный в терминале (по умолчанию JetBrains Mono, лигатуры вкл.),
   один акцентный цвет (меняется), светлая и тёмная темы, настраиваемая плотность. Без градиентов,
   стекла, теней-карточек и эмодзи в интерфейсе. Пустые состояния с одной понятной кнопкой.
+- **Тексты** через rust-i18n: каждый UI-крейт держит свои `locales/` (en, ru), язык переключает app.
 
 ## 8. Терминал
 
-- `moorline-term` (модель): wezterm-term за трейтом `TerminalModel`. Поддержка: true color, 256 цветов,
-  все виды подчёркиваний, OSC 8, OSC 7 (cwd → SFTP-панель следует), OSC 52 (через вопрос), OSC 133 (зоны команд),
-  OSC 9/777 уведомления, Sixel/Kitty/iTerm2-картинки, bracketed paste, все режимы мыши, focus events,
-  kitty keyboard protocol, альтернативный экран, regex-поиск, выделение (символ/слово/строка/блок), scrollback 100k строк.
+- `moorline-term` (модель): wezterm-term за трейтом `TerminalModel`, экземпляры создаёт `TerminalFactory`.
+  Поддержка: true color, 256 цветов, все виды подчёркиваний, OSC 8, OSC 7 (cwd → SFTP-панель следует),
+  OSC 52 (через вопрос), OSC 133 (зоны команд), OSC 9/777 уведомления, Sixel/Kitty/iTerm2-картинки,
+  bracketed paste, все режимы мыши, focus events, kitty keyboard protocol, альтернативный экран,
+  regex-поиск, выделение (символ/слово/строка/блок), scrollback 100k строк.
+- **Потоки:** модель `Send`, но не `Sync`: она лежит за `Mutex`, задача вывода вызывает `advance()`
+  кусками не больше 64 КиБ и отпускает замок между кусками, вью читает под тем же замком только при damage.
+- **Локальный шелл:** `LocalShellSpawner` (portable-pty) отдаёт тот же `ShellHandle`, что и SSH, с `session = None`.
 - `moorline-ui-term` (вью): рисует `visible_lines()` пачками `StyledRun` (лигатуры через шейпинг рана),
   кэш строк по damage, картинки текстурами по `image_id`, курсор с миганием, IME, drag&drop файла → SFTP-загрузка в cwd.
+  Ссылки OSC 8 открываются только для http(s) после показа URL; уведомления — не чаще раза в несколько секунд.
 - **Оверлей для TUI:** при альтернативном экране `TuiProfiles::active_profile(command, title)` выбирает профиль,
   вью показывает плавающую панель кнопок; кнопка → `encode_button()` → байты в шелл.
   Встроенные профили (`crates/moorline-term/profiles/*.toml`): nano, vim/nvim, htop/btop, less/man, mc, tmux.
@@ -184,11 +297,20 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp, tools = ToolName по по
 
 ## 9. Хранилище и данные
 
-- Файлы: `<data_dir>/moorline/vault.sqlite`, `<config_dir>/moorline/settings.toml`, `<config_dir>/moorline/agent.token`, `profiles/`.
-- SQLite-таблицы (миграции с `PRAGMA user_version`): `meta`, `hosts`, `groups`, `identities`, `secrets`, `snippets`,
-  `forwards`, `known_hosts`, `audit`. Открытые поля — JSON в колонке `data`; секреты только в `secrets` (шифротекст).
+- Файлы: `<data_dir>/moorline/vault.sqlite`, `<config_dir>/moorline/settings.toml` (только вид и шрифты),
+  `<config_dir>/moorline/agent.token`, `<config_dir>/moorline/app_path` (путь к бинарю `moorline`, пишет
+  приложение при каждом старте), `profiles/`.
+- SQLite-таблицы (миграции с `PRAGMA user_version`): `meta`, `hosts`, `groups`, `identities`, `secrets`,
+  `snippets`, `forwards`, `known_hosts`, `agent_settings`, `audit`. Открыты только `id`, `updated_at`,
+  `deleted`; `data` каждой записи — шифротекст XChaCha20-Poly1305 (AAD = таблица‖id‖версия схемы),
+  ключевой материал — отдельно в `secrets`. Параметры Argon2 и голова аудита лежат в `meta`.
+- Права агента (`AgentSettings`: режим по умолчанию, правила, чувствительные пути) хранятся в vault,
+  а не в `settings.toml`: без unlock их не прочитать и не изменить.
+- Аудит: `mac = HMAC-SHA256(HKDF(DEK, "moorline-audit"), prev_mac ‖ запись)`; запись идёт под
+  `BEGIN IMMEDIATE`, потому что писать могут и GUI, и headless.
 - Задел под синхронизацию (0.2, iroh): у каждой записи `id` (UUID), `updated_at`, `deleted` (tombstone) —
-  слияние last-write-wins по записи; таблица `audit` не синхронизируется.
+  слияние last-write-wins по записи; таблица `audit` не синхронизируется. `ProxyCommand` и
+  `startup_command`, пришедшие с другого устройства, выполняются только после подтверждения на этом.
 
 ## 10. Что не входит в 0.1
 

@@ -39,3 +39,28 @@ impl std::fmt::Debug for SecretBytes {
         f.write_str("SecretBytes(***)")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Serialize;
+    use serde::de::DeserializeOwned;
+    use static_assertions::assert_not_impl_any;
+    use std::fmt::Display;
+
+    // A secret can never be serialized into an event, IPC frame or tool result, nor printed.
+    assert_not_impl_any!(Secret: Serialize, DeserializeOwned, Display);
+    assert_not_impl_any!(SecretBytes: Serialize, DeserializeOwned, Display);
+
+    #[test]
+    fn debug_hides_the_value() {
+        assert_eq!(
+            format!("{:?}", Secret::new("hunter2".into())),
+            "Secret(***)"
+        );
+        assert_eq!(
+            format!("{:?}", SecretBytes::new(vec![1, 2])),
+            "SecretBytes(***)"
+        );
+    }
+}
