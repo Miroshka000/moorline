@@ -29,6 +29,7 @@ pub struct SensitivePaths {
 }
 
 impl SensitivePaths {
+    /// The list of sensitive paths with a line to add one.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("paths.placeholder").into_owned())

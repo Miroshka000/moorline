@@ -65,9 +65,7 @@ mod tests {
 
     #[test]
     fn the_accent_reaches_buttons_rings_and_links() {
-        let Some(accent) = parse_accent("#16a34a") else {
-            return;
-        };
+        let accent = parse_accent("#16a34a").expect("a valid accent");
         let mut colors = ThemeColor::default();
         apply_accent(&mut colors, accent, false);
         assert_eq!(colors.primary, accent);

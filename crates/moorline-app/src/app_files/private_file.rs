@@ -191,8 +191,7 @@ mod tests {
 
     #[test]
     fn contents_are_replaced_atomically() {
-        let dir = tempfile::tempdir().ok();
-        let Some(dir) = dir else { return };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let path = dir.path().join("agent.token");
         write_private(&path, b"first").ok();
         write_private(&path, b"second").ok();
@@ -205,8 +204,7 @@ mod tests {
     #[test]
     fn only_the_owner_may_read_it() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().ok();
-        let Some(dir) = dir else { return };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let path = dir.path().join("app_path");
         write_private(&path, b"/usr/bin/moorline").ok();
         let mode = fs::metadata(&path)
@@ -218,8 +216,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn only_the_owner_may_read_it() {
-        let dir = tempfile::tempdir().ok();
-        let Some(dir) = dir else { return };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let path = dir.path().join("agent.token");
         assert!(write_private(&path, b"secret").is_ok());
         assert_eq!(windows_dacl::single_owner_entry(&path).ok(), Some(true));

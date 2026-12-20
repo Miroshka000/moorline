@@ -19,6 +19,7 @@ fn option(key: &'static str, label: impl Into<String>) -> (SharedString, SharedS
     )
 }
 
+/// The theme dropdown: system, light, dark.
 pub fn theme_options() -> Options {
     vec![
         option("system", t!("settings.theme_system")),
@@ -27,6 +28,7 @@ pub fn theme_options() -> Options {
     ]
 }
 
+/// The theme as its dropdown key.
 pub fn theme_key(theme: ThemeMode) -> &'static str {
     match theme {
         ThemeMode::System => "system",
@@ -35,12 +37,14 @@ pub fn theme_key(theme: ThemeMode) -> &'static str {
     }
 }
 
+/// The theme of a dropdown key.
 pub fn theme_from_key(key: &str) -> Option<ThemeMode> {
     [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark]
         .into_iter()
         .find(|theme| theme_key(*theme) == key)
 }
 
+/// The density dropdown: compact, comfortable, spacious.
 pub fn density_options() -> Options {
     vec![
         option("compact", t!("settings.density_compact")),
@@ -49,6 +53,7 @@ pub fn density_options() -> Options {
     ]
 }
 
+/// The density as its dropdown key.
 pub fn density_key(density: Density) -> &'static str {
     match density {
         Density::Compact => "compact",
@@ -57,6 +62,7 @@ pub fn density_key(density: Density) -> &'static str {
     }
 }
 
+/// The density of a dropdown key.
 pub fn density_from_key(key: &str) -> Option<Density> {
     [Density::Compact, Density::Comfortable, Density::Spacious]
         .into_iter()
@@ -72,10 +78,12 @@ pub fn language_options() -> Options {
     ]
 }
 
+/// The language as its dropdown key (`system` when none is chosen).
 pub fn language_key(language: Option<&str>) -> &str {
     language.unwrap_or(SYSTEM_LANGUAGE)
 }
 
+/// The chosen language of a dropdown key; `Some(None)` follows the system.
 pub fn language_from_key(key: &str) -> Option<Option<String>> {
     match key {
         SYSTEM_LANGUAGE => Some(None),
@@ -84,6 +92,7 @@ pub fn language_from_key(key: &str) -> Option<Option<String>> {
     }
 }
 
+/// The agent mode dropdown, strictest first.
 pub fn mode_options() -> Options {
     MODES
         .iter()
@@ -91,10 +100,12 @@ pub fn mode_options() -> Options {
         .collect()
 }
 
+/// The agent mode of a dropdown key.
 pub fn mode_from_key(key: &str) -> Option<AgentMode> {
     MODES.into_iter().find(|mode| mode_key(*mode) == key)
 }
 
+/// Files on this computer: ask or auto.
 pub fn local_access_options() -> Options {
     vec![
         option("ask", t!("settings.local_ask")),
@@ -102,6 +113,7 @@ pub fn local_access_options() -> Options {
     ]
 }
 
+/// The local access mode as its dropdown key.
 pub fn local_access_key(mode: LocalAccessMode) -> &'static str {
     match mode {
         LocalAccessMode::Ask => "ask",
@@ -109,6 +121,7 @@ pub fn local_access_key(mode: LocalAccessMode) -> &'static str {
     }
 }
 
+/// The local access mode of a dropdown key.
 pub fn local_access_from_key(key: &str) -> Option<LocalAccessMode> {
     [LocalAccessMode::Ask, LocalAccessMode::Auto]
         .into_iter()

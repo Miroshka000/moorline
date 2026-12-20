@@ -1,35 +1,39 @@
-use super::{ApprovalFeed, FeedItem, escape_hidden};
+use super::{ApprovalFeed, FeedItem, card_buttons, escape_hidden};
 use crate::agent_modes::mode_label;
 use chrono::Utc;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, HighlightStyle, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, WeakEntity, div,
+    AnyElement, App, ElementId, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, WeakEntity, div,
     prelude::FluentBuilder as _, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use moorline_api::agent::{ApprovalDecision, ApprovalRequest, AskReason, ToolClass};
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use moorline_api::agent::{ApprovalRequest, AskReason, ToolClass};
 use moorline_api::ids::ApprovalId;
 use rust_i18n::t;
 
-/// Tallest the command box grows before it scrolls; the command is never cut.
+/// Tallest the command box grows before it scrolls; the command is never cut, and a visible
+/// scrollbar shows there is more.
 const DETAIL_MAX_HEIGHT: f32 = 180.;
-/// What "for 10 minutes" grants.
-pub const GRANT_MINUTES: u32 = 10;
+
+/// What a card needs besides its request.
+pub struct CardContext {
+    /// Place in the feed, oldest first; tests find buttons by it.
+    pub index: usize,
+    /// Answers are taken; the buttons are disabled otherwise (see `ARMING_DELAY`).
+    pub armed: bool,
+    pub feed: WeakEntity<ApprovalFeed>,
+}
 
 /// One waiting request: header, summary, the exact command, why it asks, and the answers.
 /// Element ids follow the request, not its place: a card that slides up starts scrolled to the
 /// top of its own command, never at the offset of the card answered before it.
-pub fn approval_card(
-    item: &FeedItem,
-    index: usize,
-    first_button: Option<FocusHandle>,
-    feed: WeakEntity<ApprovalFeed>,
-    cx: &App,
-) -> AnyElement {
+pub fn approval_card(item: &FeedItem, card: &CardContext, cx: &App) -> AnyElement {
     let request = &item.request;
     let theme = cx.theme();
     v_flex()
+        .id(element_id("approval-card", request.id))
+        .track_focus(&item.card_focus)
         .gap_2()
         .px_3()
         .py_2()
@@ -45,11 +49,12 @@ pub fn approval_card(
         .when(!request.reasons.is_empty(), |card| {
             card.child(reasons(&request.reasons, cx))
         })
-        .child(buttons(request, index, first_button, feed))
+        .child(card_buttons(item, card))
         .into_any_element()
 }
 
-fn element_id(name: &str, id: ApprovalId) -> ElementId {
+/// An element id unique to the request.
+pub(super) fn element_id(name: &str, id: ApprovalId) -> ElementId {
     ElementId::Name(SharedString::from(format!("{name}-{id}")))
 }
 
@@ -113,16 +118,24 @@ fn detail_box(item: &FeedItem, cx: &App) -> impl IntoElement {
             .min_h(px(1.))
             .child(StyledText::new(text.clone()).with_highlights(highlights))
     });
-    v_flex()
-        .id(element_id("approval-detail", item.request.id))
+    let id = item.request.id;
+    let text = v_flex()
+        .id(element_id("approval-detail", id))
+        .track_scroll(&item.detail_scroll)
         .max_h(px(DETAIL_MAX_HEIGHT))
         .overflow_y_scroll()
         .p_2()
+        .pr_4()
         .rounded(theme.radius)
         .bg(theme.secondary)
         .font_family(theme.mono_font_family.clone())
         .text_size(theme.mono_font_size)
-        .children(lines)
+        .children(lines);
+    div().relative().child(text).child(
+        Scrollbar::vertical(&item.detail_scroll)
+            .id(element_id("approval-detail-scrollbar", id))
+            .mode(ScrollbarMode::Always),
+    )
 }
 
 fn local_paths(request: &ApprovalRequest, cx: &App) -> impl IntoElement {
@@ -153,6 +166,7 @@ fn reasons(reasons: &[AskReason], cx: &App) -> impl IntoElement {
         )
 }
 
+/// Why a request asks, as one line of the card.
 pub fn reason_text(reason: &AskReason) -> String {
     match reason {
         AskReason::Dangerous => t!("approvals.reason_dangerous"),
@@ -165,6 +179,7 @@ pub fn reason_text(reason: &AskReason) -> String {
     .into_owned()
 }
 
+/// The class of a call as the card names it.
 pub fn class_label(class: ToolClass) -> String {
     match class {
         ToolClass::Read => t!("approvals.class_read"),
@@ -173,65 +188,4 @@ pub fn class_label(class: ToolClass) -> String {
         ToolClass::Dangerous => t!("approvals.class_dangerous"),
     }
     .into_owned()
-}
-
-fn buttons(
-    request: &ApprovalRequest,
-    index: usize,
-    first_button: Option<FocusHandle>,
-    feed: WeakEntity<ApprovalFeed>,
-) -> impl IntoElement {
-    let id = request.id;
-    let button = |name: &'static str, label: String, decision: ApprovalDecision| {
-        let feed = feed.clone();
-        let button = Button::new(element_id(name, id))
-            .label(label)
-            .small()
-            .on_click(move |_, window, cx: &mut App| {
-                let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, window, cx));
-            });
-        // Tests find the oldest request's buttons by these names.
-        if index == 0 {
-            button.debug_selector(|| name.to_owned())
-        } else {
-            button
-        }
-    };
-    let allow = button(
-        "approval-allow",
-        t!("approvals.allow").into_owned(),
-        ApprovalDecision::AllowOnce,
-    );
-    let allow = if request.class == ToolClass::Dangerous {
-        allow.danger()
-    } else {
-        allow.primary()
-    };
-    let allow = match first_button {
-        Some(focus) => allow.track_focus(&focus),
-        None => allow,
-    };
-    let allow_for = ApprovalDecision::AllowFor {
-        minutes: GRANT_MINUTES,
-    };
-    h_flex()
-        .gap_2()
-        .child(allow)
-        .when(request.grantable, |row| {
-            row.child(button(
-                "approval-allow-for",
-                t!("approvals.allow_for", minutes = GRANT_MINUTES).into_owned(),
-                allow_for,
-            ))
-            .child(button(
-                "approval-always",
-                t!("approvals.always").into_owned(),
-                ApprovalDecision::AllowAlways,
-            ))
-        })
-        .child(button(
-            "approval-deny",
-            t!("approvals.deny").into_owned(),
-            ApprovalDecision::Deny,
-        ))
 }

@@ -13,6 +13,7 @@ pub struct QuestionDesk {
 }
 
 impl QuestionDesk {
+    /// The desk that shows questions from `inbox`; `directory` names their hosts.
     pub fn new(
         mut inbox: mpsc::UnboundedReceiver<Question>,
         directory: Entity<HostDirectory>,
@@ -36,15 +37,6 @@ impl QuestionDesk {
             directory,
             _inbox: listener,
         }
-    }
-
-    /// Questions waiting behind the one on screen.
-    pub fn waiting(&self) -> usize {
-        self.queue.len()
-    }
-
-    pub fn is_showing(&self) -> bool {
-        self.showing
     }
 
     /// The dialog on screen was answered or dismissed.

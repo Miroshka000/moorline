@@ -28,6 +28,7 @@ pub struct AuditView {
 }
 
 impl AuditView {
+    /// The journal, loading the newest page now and after every new record.
     pub fn new(directory: Entity<HostDirectory>, cx: &mut Context<Self>) -> Self {
         let hub = Services::global(cx).events.clone();
         let events = cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
@@ -48,10 +49,6 @@ impl AuditView {
         };
         view.load(None, cx);
         view
-    }
-
-    pub fn entries(&self) -> &[AuditEntry] {
-        &self.entries
     }
 
     /// The newest page, or the page before `before_seq` appended to what is shown.
@@ -190,6 +187,7 @@ impl Render for AuditView {
     }
 }
 
+/// How a call ended, in the UI's words.
 pub fn outcome_text(outcome: &AuditOutcome) -> String {
     match outcome {
         AuditOutcome::Ok => t!("audit.ok"),
@@ -203,6 +201,7 @@ pub fn outcome_text(outcome: &AuditOutcome) -> String {
     .into_owned()
 }
 
+/// The result of the chain check, in the UI's words.
 pub fn verification_text(result: KResult<AuditVerification>) -> String {
     match result {
         Ok(AuditVerification::Intact { entries }) => t!("audit.intact", entries = entries),

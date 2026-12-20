@@ -23,13 +23,15 @@ pub struct AppShell {
     workspace: Option<Entity<Workspace>>,
     directory: Entity<HostDirectory>,
     feed: Entity<ApprovalFeed>,
-    desk: Entity<QuestionDesk>,
+    /// Shows the core's questions; kept alive with the window.
+    _desk: Entity<QuestionDesk>,
     _subscriptions: Vec<Subscription>,
     /// The current unlock screen's; replaced with the screen.
     _unlock_subscription: Option<Subscription>,
 }
 
 impl AppShell {
+    /// The root: the unlock screen or the workspace, whichever the vault's state asks for.
     pub fn new(
         feed_updates: mpsc::UnboundedReceiver<FeedUpdate>,
         questions: mpsc::UnboundedReceiver<Question>,
@@ -58,7 +60,7 @@ impl AppShell {
             workspace: None,
             directory,
             feed,
-            desk,
+            _desk: desk,
             _subscriptions: subscriptions,
             _unlock_subscription: None,
         };
@@ -70,20 +72,19 @@ impl AppShell {
         shell
     }
 
+    /// The workspace, once the vault was opened.
     pub fn workspace(&self) -> Option<&Entity<Workspace>> {
         self.workspace.as_ref()
     }
 
+    /// The unlock screen while the vault is closed.
     pub fn unlock_view(&self) -> Option<&Entity<UnlockView>> {
         self.unlock.as_ref()
     }
 
+    /// The approval feed (it outlives locking).
     pub fn feed(&self) -> &Entity<ApprovalFeed> {
         &self.feed
-    }
-
-    pub fn desk(&self) -> &Entity<QuestionDesk> {
-        &self.desk
     }
 
     fn on_core_event(

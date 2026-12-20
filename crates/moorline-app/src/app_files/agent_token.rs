@@ -22,12 +22,14 @@ pub struct AgentTokenFile {
 }
 
 impl AgentTokenFile {
+    /// The token file in `config_dir`.
     pub fn new(config_dir: &Path) -> Self {
         Self {
             path: config_dir.join(TOKEN_FILE_NAME),
         }
     }
 
+    /// Where the token file is.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -68,9 +70,7 @@ mod tests {
 
     #[test]
     fn a_token_is_created_once_and_then_kept() {
-        let Some(dir) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let file = AgentTokenFile::new(dir.path());
         assert_eq!(file.ensure().ok(), Some(TokenState::Created));
         let first = token_of(&file);
@@ -81,9 +81,7 @@ mod tests {
 
     #[test]
     fn rotation_replaces_the_token() {
-        let Some(dir) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let file = AgentTokenFile::new(dir.path());
         file.ensure().ok();
         let before = token_of(&file);
@@ -93,9 +91,7 @@ mod tests {
 
     #[test]
     fn a_malformed_token_is_replaced() {
-        let Some(dir) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let file = AgentTokenFile::new(dir.path());
         std::fs::write(file.path(), b"guessable").ok();
         assert_eq!(file.ensure().ok(), Some(TokenState::Created));

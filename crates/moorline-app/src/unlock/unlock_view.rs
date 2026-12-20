@@ -1,7 +1,7 @@
 use super::check_new_master;
 use crate::services::Services;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Subscription, Task,
     Window, div, prelude::FluentBuilder as _, px,
 };
@@ -43,6 +43,7 @@ impl Focusable for UnlockView {
 }
 
 impl UnlockView {
+    /// The screen for a vault in `status`: create it, or unlock it (from the keyring first).
     pub fn new(status: VaultStatus, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let creating = status == VaultStatus::Uninitialized;
         let password = cx.new(|cx| {
@@ -75,6 +76,7 @@ impl UnlockView {
         view
     }
 
+    /// A new install: the vault is created, not unlocked.
     pub fn is_creating(&self) -> bool {
         self.creating
     }
@@ -91,16 +93,7 @@ impl UnlockView {
         }
     }
 
-    /// Fills the password fields as if typed (scenario tests).
-    #[cfg(test)]
-    pub fn type_password(&mut self, password: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let value = password.to_owned();
-        for input in [&self.password, &self.repeat] {
-            let value = value.clone();
-            input.update(cx, |input, cx| input.set_value(value, window, cx));
-        }
-    }
-
+    /// Why the last attempt failed.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -186,14 +179,58 @@ impl UnlockView {
     }
 }
 
+impl UnlockView {
+    /// The fields (`unlock-password`, `unlock-repeat` in tests), "remember" and the button.
+    fn render_fields(&self, cx: &mut Context<Self>) -> AnyElement {
+        let label = if self.creating {
+            t!("unlock.create")
+        } else {
+            t!("unlock.unlock")
+        };
+        v_flex()
+            .gap_3()
+            .child(
+                div()
+                    .debug_selector(|| "unlock-password".to_owned())
+                    .child(Input::new(&self.password)),
+            )
+            .when(self.creating, |form| {
+                form.child(
+                    div()
+                        .debug_selector(|| "unlock-repeat".to_owned())
+                        .child(Input::new(&self.repeat)),
+                )
+            })
+            .child(
+                Checkbox::new("unlock-remember")
+                    .label(t!("unlock.remember").into_owned())
+                    .checked(self.remember)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.remember = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("unlock-submit")
+                    .debug_selector(|| "unlock-submit".to_owned())
+                    .label(label.into_owned())
+                    .primary()
+                    .loading(self.busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for UnlockView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (title, button) = if self.creating {
-            (t!("unlock.create_title"), t!("unlock.create"))
+        let title = if self.creating {
+            t!("unlock.create_title")
         } else {
-            (t!("unlock.unlock_title"), t!("unlock.unlock"))
+            t!("unlock.unlock_title")
         };
+        let fields = self.render_fields(cx);
+        let theme = cx.theme();
         let form = v_flex()
             .w(px(FORM_WIDTH))
             .gap_3()
@@ -211,25 +248,7 @@ impl Render for UnlockView {
                         .child(t!("unlock.create_hint").into_owned()),
                 )
             })
-            .child(Input::new(&self.password))
-            .when(self.creating, |form| form.child(Input::new(&self.repeat)))
-            .child(
-                Checkbox::new("unlock-remember")
-                    .label(t!("unlock.remember").into_owned())
-                    .checked(self.remember)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.remember = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("unlock-submit")
-                    .debug_selector(|| "unlock-submit".to_owned())
-                    .label(button.into_owned())
-                    .primary()
-                    .loading(self.busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-            )
+            .child(fields)
             .when_some(self.error.clone(), |form, error| {
                 form.child(div().text_sm().text_color(theme.danger).child(error))
             });

@@ -19,6 +19,7 @@ pub struct EventHub {
 impl EventEmitter<HubEvent> for EventHub {}
 
 impl EventHub {
+    /// Starts re-emitting `core`'s events.
     pub fn new(core: &Core, cx: &mut Context<Self>) -> Self {
         let mut bus = core.events.subscribe();
         let listener = cx.spawn(async move |hub, cx| {

@@ -16,6 +16,7 @@ pub enum SplitAxis {
     Down,
 }
 
+/// Where focus moves from the focused pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -32,6 +33,7 @@ pub struct PaneGrid {
 }
 
 impl PaneGrid {
+    /// A grid with one pane, focused.
     pub fn new(first: PaneId) -> Self {
         Self {
             columns: vec![vec![first]],
@@ -39,6 +41,7 @@ impl PaneGrid {
         }
     }
 
+    /// The pane with the keyboard.
     pub fn focused(&self) -> PaneId {
         self.focused
     }
@@ -48,18 +51,22 @@ impl PaneGrid {
         &self.columns
     }
 
+    /// Every pane, column by column.
     pub fn panes(&self) -> impl Iterator<Item = PaneId> + '_ {
         self.columns.iter().flatten().copied()
     }
 
+    /// How many panes the grid holds.
     pub fn len(&self) -> usize {
         self.columns.iter().map(Vec::len).sum()
     }
 
+    /// Whether `pane` is in this grid.
     pub fn contains(&self, pane: PaneId) -> bool {
         self.position(pane).is_some()
     }
 
+    /// Whether a split along `axis` still fits (4×4 at most).
     pub fn can_split(&self, axis: SplitAxis) -> bool {
         match axis {
             SplitAxis::Right => self.columns.len() < MAX_COLUMNS,
@@ -107,6 +114,7 @@ impl PaneGrid {
         self.columns.is_empty()
     }
 
+    /// Focuses `pane`; `false` when it is not in this grid.
     pub fn focus(&mut self, pane: PaneId) -> bool {
         let known = self.contains(pane);
         if known {

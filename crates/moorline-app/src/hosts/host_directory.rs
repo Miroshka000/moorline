@@ -15,7 +15,6 @@ pub struct HostDirectory {
     hosts: Vec<Host>,
     groups: Vec<Group>,
     snippets: Vec<Snippet>,
-    loaded: bool,
     _loading: Option<Task<()>>,
     _events: Subscription,
 }
@@ -29,6 +28,7 @@ struct Contents {
 }
 
 impl HostDirectory {
+    /// The directory, loading from the vault now and after every change.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let hub = Services::global(cx).events.clone();
         let events =
@@ -45,7 +45,6 @@ impl HostDirectory {
             hosts: Vec::new(),
             groups: Vec::new(),
             snippets: Vec::new(),
-            loaded: false,
             _loading: None,
             _events: events,
         };
@@ -53,31 +52,32 @@ impl HostDirectory {
         directory
     }
 
+    /// Every saved host.
     pub fn hosts(&self) -> &[Host] {
         &self.hosts
     }
 
+    /// Every host group.
     pub fn groups(&self) -> &[Group] {
         &self.groups
     }
 
+    /// Every snippet.
     pub fn snippets(&self) -> &[Snippet] {
         &self.snippets
     }
 
+    /// The host with `id`.
     pub fn host(&self, id: HostId) -> Option<&Host> {
         self.hosts.iter().find(|host| host.id == id)
     }
 
+    /// The snippet with `id`.
     pub fn snippet(&self, id: SnippetId) -> Option<&Snippet> {
         self.snippets.iter().find(|snippet| snippet.id == id)
     }
 
-    /// `true` once the first load came back.
-    pub fn is_loaded(&self) -> bool {
-        self.loaded
-    }
-
+    /// Reads hosts, groups and snippets from the vault again.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let core = Services::core(cx);
         let load = Services::call(cx, async move {
@@ -99,7 +99,6 @@ impl HostDirectory {
                 self.hosts = contents.hosts;
                 self.groups = contents.groups;
                 self.snippets = contents.snippets;
-                self.loaded = true;
             }
             // Locked or not created yet: nothing to show until the vault opens.
             Err(error) => {
@@ -117,7 +116,6 @@ impl HostDirectory {
         self.hosts.clear();
         self.groups.clear();
         self.snippets.clear();
-        self.loaded = false;
         cx.emit(DirectoryChanged);
         cx.notify();
     }

@@ -16,22 +16,37 @@ actions!(
         SplitRight,
         /// Ctrl/Cmd+Shift+D: a new pane below the focused one.
         SplitDown,
+        /// Ctrl/Cmd+Shift+W: closes the focused pane (the tab with its last pane).
         ClosePane,
+        /// Cmd+W on macOS: closes the active tab.
         CloseTab,
+        /// Ctrl+Tab: the next tab.
         NextTab,
+        /// Ctrl+Shift+Tab: the previous tab.
         PreviousTab,
+        /// Alt+Left: the pane to the left.
         FocusLeft,
+        /// Alt+Right: the pane to the right.
         FocusRight,
+        /// Alt+Up: the pane above.
         FocusUp,
+        /// Alt+Down: the pane below.
         FocusDown,
         /// Ctrl/Cmd+Shift+A: the next agent mode of the focused host ("no questions" asks first).
         NextAgentMode,
+        /// Ctrl/Cmd+,: the settings tab.
         OpenSettings,
+        /// The settings tab at the agent rules (from the palette and the agent mode menus).
+        OpenAgentSettings,
+        /// Ctrl/Cmd+Shift+T: a shell on this computer in a new tab.
         NewLocalTerminal,
+        /// Ctrl/Cmd+Shift+E: the host column open or folded to icons.
         ToggleSidebar,
+        /// Ctrl/Cmd+Shift+R: the right panel shown or hidden.
         ToggleContextPanel,
-        /// Moves focus to the oldest waiting agent request.
+        /// Ctrl/Cmd+Shift+Y: focus on the oldest waiting agent request.
         FocusApprovals,
+        /// Ctrl/Cmd+Shift+L: locks the vault (the unlock screen covers the window).
         LockVault,
     ]
 );

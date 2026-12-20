@@ -1,10 +1,13 @@
 use crate::workspace::{
     ConnectHost, FocusApprovals, InsertSnippet, LockVault, NewLocalTerminal, NextAgentMode,
-    OpenSettings, SplitDown, SplitRight, ToggleContextPanel, ToggleSidebar,
+    OpenAgentSettings, OpenSettings, SplitDown, SplitRight, ToggleContextPanel, ToggleSidebar,
 };
 use gpui::Action;
 use moorline_api::model::{Host, Snippet};
 use rust_i18n::t;
+
+/// Search words of "Agent settings" besides its label.
+const AGENT_SETTINGS_KEYWORDS: [&str; 3] = ["agents", "rules", "permissions"];
 
 /// What the palette lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +27,7 @@ pub enum PaletteGroup {
 }
 
 impl PaletteGroup {
+    /// The heading's text.
     pub fn title(self) -> String {
         match self {
             Self::Hosts => t!("palette.hosts"),
@@ -92,6 +96,11 @@ fn action_entries() -> Vec<PaletteEntry> {
         action(t!("actions.next_agent_mode"), Box::new(NextAgentMode)),
         action(t!("actions.focus_approvals"), Box::new(FocusApprovals)),
         action(t!("actions.open_settings"), Box::new(OpenSettings)),
+        PaletteEntry {
+            // English words find it in every language.
+            keywords: AGENT_SETTINGS_KEYWORDS.map(str::to_owned).to_vec(),
+            ..action(t!("actions.agent_settings"), Box::new(OpenAgentSettings))
+        },
         action(t!("actions.toggle_sidebar"), Box::new(ToggleSidebar)),
         action(
             t!("actions.toggle_context_panel"),

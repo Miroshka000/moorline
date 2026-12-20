@@ -18,6 +18,7 @@ pub enum PaneContent {
 }
 
 impl PaneContent {
+    /// The pane's view, to draw it.
     pub fn view(&self) -> AnyView {
         match self {
             Self::Terminal(pane) => pane.clone().into(),
@@ -25,6 +26,7 @@ impl PaneContent {
         }
     }
 
+    /// Where the keyboard goes when the pane is focused.
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             Self::Terminal(pane) => pane.focus_handle(cx),
@@ -32,6 +34,7 @@ impl PaneContent {
         }
     }
 
+    /// The terminal, when the pane shows one.
     pub fn terminal(&self) -> Option<&Entity<TerminalPane>> {
         match self {
             Self::Terminal(pane) => Some(pane),
@@ -42,24 +45,27 @@ impl PaneContent {
 
 /// One tab: a grid of panes.
 pub struct WorkspaceTab {
-    pub id: u64,
+    /// Where the panes are and which one has focus.
     pub grid: PaneGrid,
+    /// What each pane of the grid shows.
     pub panes: HashMap<PaneId, PaneContent>,
 }
 
 impl WorkspaceTab {
-    pub fn new(id: u64, pane: PaneId, content: PaneContent) -> Self {
+    /// A tab with one pane.
+    pub fn new(pane: PaneId, content: PaneContent) -> Self {
         Self {
-            id,
             grid: PaneGrid::new(pane),
             panes: HashMap::from([(pane, content)]),
         }
     }
 
+    /// What the focused pane shows.
     pub fn focused(&self) -> Option<&PaneContent> {
         self.panes.get(&self.grid.focused())
     }
 
+    /// The settings tab (its only pane shows the settings).
     pub fn is_settings(&self) -> bool {
         matches!(self.focused(), Some(PaneContent::Settings(_)))
     }
@@ -93,6 +99,7 @@ pub struct TabInfo {
 }
 
 impl TabInfo {
+    /// What the strip shows for `tab`.
     pub fn of(tab: &WorkspaceTab, directory: &HostDirectory, cx: &App) -> Self {
         let Some(PaneContent::Terminal(pane)) = tab.focused() else {
             return Self {
@@ -126,6 +133,7 @@ impl TabInfo {
         }
     }
 
+    /// The color of the session dot.
     pub fn liveness_color(&self, cx: &App) -> Hsla {
         let theme = cx.theme();
         match self.liveness {

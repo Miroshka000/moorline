@@ -11,6 +11,7 @@ pub enum MasterProblem {
 }
 
 impl MasterProblem {
+    /// What the unlock screen says about it.
     pub fn message(self) -> String {
         match self {
             Self::TooShort => t!("unlock.too_short", min = MIN_MASTER_CHARS),

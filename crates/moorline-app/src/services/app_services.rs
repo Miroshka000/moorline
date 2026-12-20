@@ -23,6 +23,7 @@ pub struct Services {
 impl Global for Services {}
 
 impl Services {
+    /// Makes the services the app global; once, before the first window.
     pub fn install(
         core: Core,
         runtime: Handle,
@@ -42,6 +43,7 @@ impl Services {
         });
     }
 
+    /// The services of this app.
     pub fn global(cx: &App) -> &Self {
         cx.global::<Self>()
     }

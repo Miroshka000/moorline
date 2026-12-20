@@ -67,7 +67,9 @@ mod tests {
     #[tokio::test]
     async fn a_mode_change_is_saved_and_audited_as_the_users() {
         let core = fake_core();
-        set_host_mode(&core, WEB_2, AgentMode::Bypass).await.ok();
+        set_host_mode(&core, WEB_2, AgentMode::Bypass)
+            .await
+            .expect("the mode is saved");
         let host = core.hosts.host(WEB_2).await.ok();
         assert_eq!(host.map(|h| h.agent_mode), Some(AgentMode::Bypass));
         let last = core
@@ -88,9 +90,13 @@ mod tests {
     #[tokio::test]
     async fn setting_the_same_mode_writes_nothing() {
         let core = fake_core();
-        let before = core.audit.tail(100, None).await.map(|t| t.len()).ok();
-        set_host_mode(&core, WEB_2, AgentMode::Ask).await.ok();
-        let after = core.audit.tail(100, None).await.map(|t| t.len()).ok();
-        assert_eq!(before, after);
+        let entries = |tail: KResult<Vec<moorline_api::model::AuditEntry>>| {
+            tail.expect("the audit log reads").len()
+        };
+        let before = entries(core.audit.tail(100, None).await);
+        set_host_mode(&core, WEB_2, AgentMode::Ask)
+            .await
+            .expect("an unchanged mode is not an error");
+        assert_eq!(entries(core.audit.tail(100, None).await), before);
     }
 }

@@ -21,6 +21,7 @@ pub struct VaultView {
 }
 
 impl VaultView {
+    /// Lock and change-password controls.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let masked = |placeholder: String, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| {

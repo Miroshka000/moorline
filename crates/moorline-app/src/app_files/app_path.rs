@@ -32,9 +32,7 @@ mod tests {
 
     #[test]
     fn the_path_is_written_as_is() {
-        let Some(dir) = tempfile::tempdir().ok() else {
-            return;
-        };
+        let dir = tempfile::tempdir().expect("a scratch folder");
         let exe = dir.path().join("bin").join("moorline");
         assert!(write_app_path(dir.path(), &exe).is_ok());
         let written = std::fs::read(dir.path().join(APP_PATH_FILE_NAME)).ok();

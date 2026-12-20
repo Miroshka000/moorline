@@ -26,7 +26,15 @@ const STAND_IN_SIZE: TermSize = TermSize {
 /// Line height relative to the terminal font size.
 const LINE_HEIGHT: f32 = 1.35;
 
-actions!(moorline_terminal, [SendTab, SendBackTab]);
+actions!(
+    moorline_terminal,
+    [
+        /// Tab, typed into the shell.
+        SendTab,
+        /// Shift+Tab, typed into the shell.
+        SendBackTab
+    ]
+);
 
 /// Where a pane's shell is.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +75,7 @@ impl Focusable for TerminalPane {
 }
 
 impl TerminalPane {
+    /// Opens the shell of `target` and shows it; `title` names the tab until the host loads.
     pub fn new(
         target: TerminalTarget,
         title: String,
@@ -105,18 +114,22 @@ impl TerminalPane {
         }
     }
 
+    /// Where the pane's shell runs.
     pub fn target(&self) -> &TerminalTarget {
         &self.target
     }
 
+    /// The tab title it opened with.
     pub fn title(&self) -> &str {
         &self.title
     }
 
+    /// Where the pane's shell is.
     pub fn state(&self) -> &PaneState {
         &self.state
     }
 
+    /// The SSH session of the shell (`None` for a local shell).
     pub fn session(&self) -> Option<SessionId> {
         self.link.as_ref().and_then(|link| link.session)
     }

@@ -17,6 +17,7 @@ pub struct CommitField {
 }
 
 impl CommitField {
+    /// A field showing `placeholder` when empty; `on_commit` gets the value.
     pub fn new(
         placeholder: String,
         on_commit: impl Fn(&str, &mut Window, &mut App) + 'static,
@@ -41,16 +42,6 @@ impl CommitField {
         let value = SharedString::from(value.to_owned());
         self.input
             .update(cx, |input, cx| input.set_value(value, window, cx));
-    }
-
-    /// Empties the field (after an "add" went through).
-    pub fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-    }
-
-    pub fn value(&self, cx: &App) -> String {
-        self.input.read(cx).value().to_string()
     }
 
     fn on_input(

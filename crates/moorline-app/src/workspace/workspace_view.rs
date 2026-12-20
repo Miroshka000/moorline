@@ -1,25 +1,16 @@
-use super::{PaneContent, WORKSPACE_CONTEXT, WorkspaceTab, render_status_line, render_tab_strip};
+use super::{PaneContent, WorkspaceTab};
 use crate::approvals::{ApprovalFeed, FeedReleasedFocus};
 use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::layout::{PaneId, TabList};
 use crate::palette::{CommandPalette, PaletteDismissed};
 use crate::services::{EventHub, HubEvent, Services};
-use crate::side_panel::{PanelKind, context_panel};
+use crate::side_panel::PanelKind;
 use crate::sidebar::{HostSidebar, SidebarEvent};
 use crate::status::{SessionCounts, TransferTotals, count_sessions, transfer_totals};
 use crate::terminal::PaneChanged;
-use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, Styled, Subscription, Window, deferred, div,
-    prelude::FluentBuilder as _, px,
-};
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui::{AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, Window};
 use moorline_api::event::CoreEvent;
-use rust_i18n::t;
 use std::collections::HashMap;
-
-/// Distance of the palette from the top of the window.
-const PALETTE_TOP: f32 = 64.;
 
 /// The window after unlock: host column, tabs with split panes, the right panel, the approval
 /// feed and the status line. Shortcuts from ARCHITECTURE §7 work anywhere inside it.
@@ -47,6 +38,7 @@ impl Focusable for Workspace {
 }
 
 impl Workspace {
+    /// The workspace over `directory` with `feed` above the status line.
     pub fn new(
         directory: Entity<HostDirectory>,
         feed: Entity<ApprovalFeed>,
@@ -89,18 +81,22 @@ impl Workspace {
         workspace
     }
 
+    /// The open tabs.
     pub fn tabs(&self) -> &TabList<WorkspaceTab> {
         &self.tabs
     }
 
+    /// The palette, while it is open.
     pub fn palette(&self) -> Option<&Entity<CommandPalette>> {
         self.palette.as_ref()
     }
 
+    /// The approval feed.
     pub fn feed(&self) -> &Entity<ApprovalFeed> {
         &self.feed
     }
 
+    /// Hosts, groups and snippets of the vault.
     pub fn directory(&self) -> &Entity<HostDirectory> {
         &self.directory
     }
@@ -166,138 +162,5 @@ impl Workspace {
         let core = &Services::global(cx).core;
         self.sessions = count_sessions(&core.sessions.sessions());
         self.transfers = transfer_totals(&core.transfers.list());
-    }
-
-    fn render_panes(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(tab) = self.tabs.active() else {
-            return self.render_empty(cx);
-        };
-        let ring = cx.theme().ring;
-        let border = cx.theme().border;
-        let focused = tab.grid.focused();
-        let several = tab.grid.len() > 1;
-        let columns = tab.grid.columns().iter().map(|column| {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .gap_px()
-                .children(column.iter().filter_map(|pane| {
-                    let content = tab.panes.get(pane)?;
-                    let pane_id = *pane;
-                    Some(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(if several && pane_id == focused {
-                                ring
-                            } else {
-                                border
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    this.focus_pane(pane_id, window, cx)
-                                }),
-                            )
-                            .child(content.view()),
-                    )
-                }))
-        });
-        h_flex()
-            .flex_1()
-            .min_h_0()
-            .size_full()
-            .gap_px()
-            .children(columns)
-            .into_any_element()
-    }
-
-    fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .text_color(theme.muted_foreground)
-            .child(t!("workspace.empty").into_owned())
-            .child(
-                gpui_component::button::Button::new("workspace-quick-connect")
-                    .label(t!("workspace.quick_connect").into_owned())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_palette(crate::palette::PaletteScope::Hosts, window, cx);
-                    })),
-            )
-            .into_any_element()
-    }
-
-    fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let kind = self.panel?;
-        let host_label = self
-            .tabs
-            .active()
-            .and_then(|tab| tab.host(cx))
-            .and_then(|host| self.directory.read(cx).host(host).map(|h| h.label.clone()));
-        let workspace = cx.weak_entity();
-        let on_pick = move |kind: PanelKind, _: &mut Window, cx: &mut gpui::App| {
-            let _gone = workspace.update(cx, |this, cx| {
-                this.panel = Some(kind);
-                cx.notify();
-            });
-        };
-        Some(context_panel(kind, host_label, on_pick, cx).into_any_element())
-    }
-}
-
-impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (background, foreground) = (theme.background, theme.foreground);
-        let palette = self.palette.clone();
-        let center = v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(render_tab_strip(self, cx))
-            .child(self.render_panes(cx));
-        let main = h_flex()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .child(self.sidebar.clone())
-            .child(center)
-            .children(self.render_panel(cx));
-        let actions = self.bind_actions(
-            v_flex()
-                .id("workspace")
-                .key_context(WORKSPACE_CONTEXT)
-                .track_focus(&self.focus)
-                .size_full()
-                .bg(background)
-                .text_color(foreground),
-            cx,
-        );
-        actions
-            .child(main)
-            .child(self.feed.clone())
-            .child(render_status_line(self, cx))
-            .when_some(palette, |root, palette| {
-                root.child(
-                    deferred(
-                        div()
-                            .absolute()
-                            .top(px(PALETTE_TOP))
-                            .left_0()
-                            .right_0()
-                            .flex()
-                            .justify_center()
-                            .child(palette),
-                    )
-                    .with_priority(1),
-                )
-            })
     }
 }

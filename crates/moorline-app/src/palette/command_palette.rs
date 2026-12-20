@@ -32,6 +32,7 @@ impl Focusable for CommandPalette {
 }
 
 impl CommandPalette {
+    /// The palette over `directory`, listing `scope`.
     pub fn new(
         directory: Entity<HostDirectory>,
         scope: PaletteScope,
@@ -45,6 +46,7 @@ impl CommandPalette {
         }
     }
 
+    /// What the palette lists.
     pub fn scope(&self) -> PaletteScope {
         self.scope
     }

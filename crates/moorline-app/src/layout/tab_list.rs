@@ -16,30 +16,32 @@ impl<T> Default for TabList<T> {
 }
 
 impl<T> TabList<T> {
+    /// How many tabs are open.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    /// No tab is open.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    /// The tabs in strip order.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.items.iter()
     }
 
-    pub fn get(&self, index: usize) -> Option<&T> {
-        self.items.get(index)
-    }
-
+    /// The active tab's place, `None` without tabs.
     pub fn active_index(&self) -> Option<usize> {
         (!self.items.is_empty()).then_some(self.active)
     }
 
+    /// The active tab.
     pub fn active(&self) -> Option<&T> {
         self.items.get(self.active)
     }
 
+    /// The active tab, to change it.
     pub fn active_mut(&mut self) -> Option<&mut T> {
         self.items.get_mut(self.active)
     }
@@ -56,6 +58,7 @@ impl<T> TabList<T> {
         index
     }
 
+    /// Closes the tab at `index`; the active one moves to a neighbour.
     pub fn close(&mut self, index: usize) -> Option<T> {
         if index >= self.items.len() {
             return None;
@@ -67,6 +70,7 @@ impl<T> TabList<T> {
         Some(item)
     }
 
+    /// Activates the tab at `index`; `false` when there is none.
     pub fn select(&mut self, index: usize) -> bool {
         let known = index < self.items.len();
         if known {
@@ -116,6 +120,7 @@ impl<T> TabList<T> {
         true
     }
 
+    /// The place of the first tab that `matches`.
     pub fn position(&self, matches: impl FnMut(&T) -> bool) -> Option<usize> {
         self.items.iter().position(matches)
     }

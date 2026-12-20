@@ -40,6 +40,7 @@ pub fn rule_summary(rule: &PermissionRule) -> String {
     format!("{} {rule}", action_key(rule.action))
 }
 
+/// The action as stored and audited (`allow`, `ask`, `deny`).
 pub fn action_key(action: RuleAction) -> &'static str {
     match action {
         RuleAction::Allow => "allow",
@@ -48,6 +49,7 @@ pub fn action_key(action: RuleAction) -> &'static str {
     }
 }
 
+/// The action's name in the UI.
 pub fn action_label(action: RuleAction) -> String {
     match action {
         RuleAction::Allow => t!("rules.allow"),

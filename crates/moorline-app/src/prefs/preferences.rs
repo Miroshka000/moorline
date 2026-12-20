@@ -45,14 +45,17 @@ impl Prefs {
         });
     }
 
+    /// The preferences of this app.
     pub fn global(cx: &App) -> &Self {
         cx.global::<Self>()
     }
 
+    /// `settings.toml` as the views see it.
     pub fn settings(cx: &App) -> &Settings {
         &Self::global(cx).settings
     }
 
+    /// The agent permissions, `None` while the vault is closed.
     pub fn agent(cx: &App) -> Option<&AgentSettings> {
         Self::global(cx).agent.as_ref()
     }

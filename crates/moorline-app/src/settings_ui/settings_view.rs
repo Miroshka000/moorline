@@ -1,6 +1,6 @@
 use super::{
-    AgentsParts, AppearanceFields, AuditView, RulesEditor, SensitivePaths, TokenView, VaultView,
-    agents_page, appearance_page, transfers_page,
+    AgentsParts, AppearanceFields, AuditView, RULES_ITEM_ID, RulesEditor, SensitivePaths,
+    TokenView, VaultView, agents_page, appearance_page, transfers_page,
 };
 use crate::hosts::HostDirectory;
 use crate::prefs::Prefs;
@@ -28,6 +28,7 @@ impl Focusable for SettingsView {
 }
 
 impl SettingsView {
+    /// The settings tab; `directory` names hosts and groups in rules and the journal.
     pub fn new(
         directory: Entity<HostDirectory>,
         window: &mut Window,
@@ -48,12 +49,15 @@ impl SettingsView {
         }
     }
 
+    /// The rules editor of Settings → Agents.
     pub fn rules(&self) -> &Entity<RulesEditor> {
         &self.agents.rules
     }
 
-    pub fn audit(&self) -> &Entity<AuditView> {
-        &self.agents.audit
+    /// Shows the agents page at the rules (from "Agent settings").
+    pub fn reveal_rules(&mut self, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.reveal_item(RULES_ITEM_ID, cx));
     }
 
     fn vault_page(&self) -> SettingPage {

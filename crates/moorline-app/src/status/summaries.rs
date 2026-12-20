@@ -12,6 +12,7 @@ pub struct SessionCounts {
     pub disconnected: usize,
 }
 
+/// Sessions counted by state.
 pub fn count_sessions(sessions: &[SessionInfo]) -> SessionCounts {
     let mut counts = SessionCounts::default();
     for session in sessions {
@@ -46,6 +47,7 @@ impl TransferTotals {
     }
 }
 
+/// Transfers still queued, running or paused, summed up.
 pub fn transfer_totals(transfers: &[TransferProgress]) -> TransferTotals {
     transfers
         .iter()

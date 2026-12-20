@@ -17,6 +17,7 @@ pub struct TokenView {
 }
 
 impl TokenView {
+    /// The token's place and the rotate button.
     pub fn new() -> Self {
         Self {
             status: None,

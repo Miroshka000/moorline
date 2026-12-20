@@ -1,18 +1,17 @@
-use super::{HostFilter, HostSection, all_tags, host_sections};
-use crate::agent_modes::{MODES, mode_label};
-use crate::hosts::{DirectoryChanged, HostDirectory, host_color};
+use super::{HostFilter, all_tags, host_sections, tag_menu};
+use crate::hosts::{DirectoryChanged, HostDirectory};
+use crate::workspace::OpenSettings;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId};
-use moorline_api::model::Host;
 use rust_i18n::t;
 use std::collections::BTreeSet;
 
@@ -23,24 +22,28 @@ const COLLAPSED_WIDTH: f32 = 48.;
 /// What the user asked for in the host column.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SidebarEvent {
+    /// Open a terminal to the host.
     Connect(HostId),
+    /// Change the host's agent mode ("no questions" asks first).
     SetMode(HostId, AgentMode),
 }
 
 /// The host column: search, a tag filter, groups that fold, and a collapsed form that shows only
-/// a colored initial per host.
+/// a colored initial per host. Settings are one click away at the bottom.
 pub struct HostSidebar {
-    directory: Entity<HostDirectory>,
+    pub(super) directory: Entity<HostDirectory>,
     search: Entity<InputState>,
-    tag: Option<String>,
-    collapsed: bool,
-    folded: BTreeSet<Option<GroupId>>,
+    pub(super) tag: Option<String>,
+    pub(super) collapsed: bool,
+    /// Groups folded by the user; folding one hides its subgroups too.
+    pub(super) folded: BTreeSet<Option<GroupId>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SidebarEvent> for HostSidebar {}
 
 impl HostSidebar {
+    /// The column over `directory`, open.
     pub fn new(
         directory: Entity<HostDirectory>,
         window: &mut Window,
@@ -66,19 +69,10 @@ impl HostSidebar {
         }
     }
 
-    pub fn is_collapsed(&self) -> bool {
-        self.collapsed
-    }
-
+    /// Ctrl/Cmd+Shift+E: open, or folded to colored initials.
     pub fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
         self.collapsed = !self.collapsed;
         cx.notify();
-    }
-
-    /// Focuses the search field (the palette is faster, but the column has its own).
-    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.search
-            .update(cx, |search, cx| search.focus(window, cx));
     }
 
     fn filter(&self, cx: &App) -> HostFilter {
@@ -139,111 +133,35 @@ impl HostSidebar {
             } else {
                 t!("sidebar.nothing_found")
             };
-            return vec![
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(text.into_owned())
-                    .into_any_element(),
-            ];
+            let empty = div()
+                .p_3()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(text.into_owned());
+            return vec![empty.into_any_element()];
         }
         let filtering = !filter.is_empty();
         sections
             .into_iter()
-            .map(|section| self.render_section(section, filtering, cx))
+            .filter_map(|section| self.render_section(section, filtering, cx))
             .collect()
     }
 
-    fn render_section(
-        &self,
-        section: HostSection,
-        filtering: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let folded = !filtering && self.folded.contains(&section.group);
-        let group = section.group;
-        let title = if section.title.is_empty() {
-            t!("sidebar.ungrouped").into_owned()
+    /// The settings button at the bottom of the column.
+    fn render_footer(&self) -> impl IntoElement {
+        let settings = Button::new("sidebar-settings")
+            .debug_selector(|| "sidebar-settings".to_owned())
+            .icon(IconName::Settings)
+            .ghost()
+            .small()
+            .tooltip(t!("sidebar.settings").into_owned())
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx));
+        let settings = if self.collapsed {
+            settings
         } else {
-            section.title.clone()
+            settings.label(t!("sidebar.settings").into_owned())
         };
-        let heading = (!self.collapsed).then(|| {
-            h_flex()
-                .id(group_element_id(group))
-                .gap_1()
-                .pl(px(8. + 12. * section.depth as f32))
-                .pr_2()
-                .py_1()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .cursor_pointer()
-                .child(if folded {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                })
-                .child(title)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.folded.remove(&group) {
-                        this.folded.insert(group);
-                    }
-                    cx.notify();
-                }))
-        });
-        let rows = (!folded).then(|| {
-            section
-                .hosts
-                .iter()
-                .map(|host| self.render_host(host, cx))
-                .collect::<Vec<_>>()
-        });
-        v_flex()
-            .children(heading)
-            .children(rows.into_iter().flatten())
-            .into_any_element()
-    }
-
-    fn render_host(&self, host: &Host, cx: &mut Context<Self>) -> AnyElement {
-        let id = host.id;
-        let color = host_color(host, cx);
-        let theme = cx.theme();
-        let mode = host.agent_mode;
-        let sidebar = cx.weak_entity();
-        let row = h_flex()
-            .id(host_element_id(id))
-            .gap_2()
-            .px_2()
-            .py_1()
-            .mx_1()
-            .rounded(theme.radius)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.list_hover))
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::Connect(id))));
-        let row = if self.collapsed {
-            row.justify_center()
-                .child(initial_badge(&host.label, color, cx))
-        } else {
-            row.child(div().size(px(8.)).rounded_full().bg(color).flex_none())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_sm()
-                        .child(host.label.clone()),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(mode_label(mode)),
-                )
-        };
-        row.context_menu(move |menu, _, _| host_menu(menu, id, mode, &sidebar))
-            .into_any_element()
+        h_flex().p_2().child(settings)
     }
 }
 
@@ -273,87 +191,6 @@ impl Render for HostSidebar {
                     .pb_2()
                     .children(self.render_sections(cx)),
             )
+            .child(self.render_footer())
     }
-}
-
-fn tag_menu(
-    menu: PopupMenu,
-    tags: &[String],
-    current: Option<&str>,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let pick = |tag: Option<String>| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |this, cx| {
-                this.tag = tag.clone();
-                cx.notify();
-            });
-        }
-    };
-    let all = PopupMenuItem::new(t!("sidebar.all_tags").into_owned())
-        .checked(current.is_none())
-        .on_click(pick(None));
-    tags.iter().fold(menu.item(all).separator(), |menu, tag| {
-        menu.item(
-            PopupMenuItem::new(tag.clone())
-                .checked(current == Some(tag.as_str()))
-                .on_click(pick(Some(tag.clone()))),
-        )
-    })
-}
-
-fn host_menu(
-    menu: PopupMenu,
-    host: HostId,
-    current: AgentMode,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let emit = |event: SidebarEvent| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |_, cx| cx.emit(event.clone()));
-        }
-    };
-    let connect = PopupMenuItem::new(t!("sidebar.connect").into_owned())
-        .on_click(emit(SidebarEvent::Connect(host)));
-    let menu = menu
-        .item(connect)
-        .separator()
-        .label(t!("agent_mode.title").into_owned());
-    MODES.iter().fold(menu, |menu, mode| {
-        menu.item(
-            PopupMenuItem::new(mode_label(*mode))
-                .checked(*mode == current)
-                .on_click(emit(SidebarEvent::SetMode(host, *mode))),
-        )
-    })
-}
-
-/// The collapsed column's marker: the label's first letter on the host color.
-fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
-    let initial: String = label
-        .chars()
-        .next()
-        .map(|c| c.to_uppercase().collect())
-        .unwrap_or_default();
-    div()
-        .size(px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius)
-        .bg(color)
-        .text_color(gpui::white())
-        .text_xs()
-        .child(initial)
-}
-
-fn host_element_id(id: HostId) -> ElementId {
-    ElementId::Name(SharedString::from(format!("host-{id}")))
-}
-
-fn group_element_id(group: Option<GroupId>) -> ElementId {
-    let name = group.map_or_else(|| "group-none".to_owned(), |id| format!("group-{id}"));
-    ElementId::Name(SharedString::from(name))
 }

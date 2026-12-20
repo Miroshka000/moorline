@@ -17,6 +17,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
+    /// Every panel in switcher order.
     pub const ALL: [PanelKind; 5] = [
         PanelKind::Sftp,
         PanelKind::Ports,
@@ -25,6 +26,7 @@ impl PanelKind {
         PanelKind::Snippets,
     ];
 
+    /// The panel's name on the switcher.
     pub fn title(self) -> String {
         match self {
             Self::Sftp => t!("panels.sftp"),

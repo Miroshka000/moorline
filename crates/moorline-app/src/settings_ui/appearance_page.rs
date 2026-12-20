@@ -22,6 +22,7 @@ pub struct AppearanceFields {
 }
 
 impl AppearanceFields {
+    /// The accent and font fields.
     pub fn new<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Self {
         Self {
             accent: cx.new(|cx| {

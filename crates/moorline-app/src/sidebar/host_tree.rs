@@ -11,6 +11,7 @@ pub struct HostFilter {
 }
 
 impl HostFilter {
+    /// Whether `host` passes the query and the tag.
     pub fn matches(&self, host: &Host) -> bool {
         if let Some(tag) = &self.tag
             && !host.tags.iter().any(|t| t == tag)
@@ -30,6 +31,7 @@ impl HostFilter {
             .all(|word| haystack.contains(&word.to_lowercase()))
     }
 
+    /// Nothing narrows the list.
     pub fn is_empty(&self) -> bool {
         self.query.trim().is_empty() && self.tag.is_none()
     }
@@ -40,27 +42,47 @@ impl HostFilter {
 pub struct HostSection {
     /// `None`: hosts outside any group, listed last.
     pub group: Option<GroupId>,
+    /// The group's name; empty for hosts outside any group.
     pub title: String,
     /// Nesting level of the group (0 for top-level groups).
     pub depth: usize,
+    /// The groups this one sits in, outermost first: folding any of them hides this section.
+    pub ancestors: Vec<GroupId>,
+    /// Matching hosts of this group itself (not of its subgroups), by label.
     pub hosts: Vec<Host>,
 }
 
 /// Groups in tree order (parents before children, siblings by `sort_index`, then name) with
-/// their matching hosts sorted by label. Groups left without hosts after filtering are dropped.
+/// their matching hosts sorted by label. A group is kept while it or a group inside it has
+/// matching hosts, so a subgroup never shows without its parent's heading.
 pub fn host_sections(hosts: &[Host], groups: &[Group], filter: &HostFilter) -> Vec<HostSection> {
-    let mut sections = Vec::new();
-    for (group, depth) in groups_in_tree_order(groups) {
-        let in_group = matching(hosts, filter, |h| h.group == Some(group.id));
-        if !in_group.is_empty() {
-            sections.push(HostSection {
+    let mut path: Vec<GroupId> = Vec::new();
+    let mut sections: Vec<HostSection> = groups_in_tree_order(groups)
+        .into_iter()
+        .map(|(group, depth)| {
+            path.truncate(depth);
+            let section = HostSection {
                 group: Some(group.id),
                 title: group.name.clone(),
                 depth,
-                hosts: in_group,
-            });
+                ancestors: path.clone(),
+                hosts: matching(hosts, filter, |h| h.group == Some(group.id)),
+            };
+            path.push(group.id);
+            section
+        })
+        .collect();
+    let mut filled = BTreeSet::new();
+    // Children follow their parent, so walking backwards sees every subgroup first.
+    for section in sections.iter().rev() {
+        let has_hosts =
+            !section.hosts.is_empty() || section.group.is_some_and(|g| filled.contains(&g));
+        if has_hosts {
+            filled.extend(section.group);
+            filled.extend(section.ancestors.last().copied());
         }
     }
+    sections.retain(|section| section.group.is_some_and(|g| filled.contains(&g)));
     let known: BTreeSet<GroupId> = groups.iter().map(|g| g.id).collect();
     let loose = matching(hosts, filter, |h| {
         h.group.is_none_or(|g| !known.contains(&g))
@@ -70,6 +92,7 @@ pub fn host_sections(hosts: &[Host], groups: &[Group], filter: &HostFilter) -> V
             group: None,
             title: String::new(),
             depth: 0,
+            ancestors: Vec::new(),
             hosts: loose,
         });
     }
@@ -205,5 +228,47 @@ mod tests {
             .map(|(g, depth)| (g.name.as_str(), depth))
             .collect();
         assert_eq!(order, [("eu", 0), ("eu-west", 1), ("loop", 0)]);
+    }
+
+    #[test]
+    fn a_parent_without_hosts_keeps_its_heading_over_its_subgroups() {
+        let parent = Group {
+            id: GroupId::new(),
+            name: "eu".into(),
+            parent: None,
+            sort_index: 0,
+        };
+        let child = Group {
+            id: GroupId::new(),
+            name: "eu-west".into(),
+            parent: Some(parent.id),
+            sort_index: 0,
+        };
+        let empty = Group {
+            id: GroupId::new(),
+            name: "empty".into(),
+            parent: None,
+            sort_index: 1,
+        };
+        let mut host = new_host("fra-1", "192.0.2.20");
+        host.group = Some(child.id);
+        let groups = vec![child.clone(), parent.clone(), empty];
+        let sections = host_sections(&[host], &groups, &HostFilter::default());
+        let shape: Vec<_> = sections
+            .iter()
+            .map(|s| {
+                (
+                    s.title.as_str(),
+                    s.depth,
+                    s.ancestors.clone(),
+                    s.hosts.len(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [("eu", 0, vec![], 0), ("eu-west", 1, vec![parent.id], 1),],
+            "the parent heading stays, the group without hosts anywhere goes"
+        );
     }
 }
