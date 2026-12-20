@@ -66,7 +66,7 @@ claude mcp list        # moorline: ✓ Connected
 ## Сборка `.mcpb`
 
 ```bash
-packaging/mcpb/build.sh      # macOS или Windows (Git Bash); на Windows нужен NASM или AWS_LC_SYS_PREBUILT_NASM=1
+sh packaging/mcpb/build.sh   # macOS или Windows (Git Bash); на Windows нужен NASM или AWS_LC_SYS_PREBUILT_NASM=1
 ```
 
 Скрипт собирает `moorline-mcp` в release, кладёт его в `server/` рядом с `manifest.json`,

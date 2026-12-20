@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Claude Desktop extension: <target>/mcpb/moorline-<version>-<os>-<arch>.mcpb with
+# `sh packaging/mcpb/build.sh` builds the Claude Desktop extension: <target>/mcpb/moorline-<version>-<os>-<arch>.mcpb with
 # manifest.json and server/moorline-mcp[.exe]. Run it on the platform the bundle is for: macOS,
 # or Windows under Git Bash (Claude Desktop runs on both). On Windows, aws-lc-sys needs NASM or
 # AWS_LC_SYS_PREBUILT_NASM=1. Packs with the official `mcpb` CLI (npm @anthropic-ai/mcpb) when
