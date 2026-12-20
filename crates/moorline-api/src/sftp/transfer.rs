@@ -63,11 +63,26 @@ pub struct TransferProgress {
     pub bytes_total: u64,
     pub bytes_done: u64,
     pub bytes_per_sec: u64,
-    pub current_file: Option<String>,
+    /// Files being copied right now (several at once, see [`TransferEngine`]).
+    pub active_files: Vec<String>,
 }
 
+/// One read or write request of the pipeline inside a file.
+pub const TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
+/// Requests in flight per file (64 × 256 KiB = 16 MiB): hides the round trip like FileZilla's
+/// pipelining does.
+pub const TRANSFER_REQUESTS_IN_FLIGHT: usize = 64;
+/// Files larger than this are split into segments copied over several connections at once.
+pub const SEGMENTED_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Queue of transfers. Local↔remote and remote↔remote (streamed through this machine,
-/// no temp files). Parallel chunked reads/writes, resume by size+mtime, bounded memory.
+/// no temp files), resume by size+mtime, bounded memory. Parallel on three levels, so one TCP
+/// stream or one SSH window never caps the speed:
+/// - up to `Settings::transfer_parallel_files` files at once;
+/// - `Settings::transfer_connections_per_host` SSH connections of its own per host
+///   (`ConnectOptions { reuse: false }`, each with its own `sftp-server`), so terminals on the
+///   shared session stay responsive; files over [`SEGMENTED_FILE_BYTES`] are split across them;
+/// - inside a file, [`TRANSFER_REQUESTS_IN_FLIGHT`] requests of [`TRANSFER_CHUNK_BYTES`].
 #[async_trait]
 pub trait TransferEngine: Send + Sync + 'static {
     async fn start(&self, spec: TransferSpec) -> KResult<TransferId>;
