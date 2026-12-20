@@ -13,3 +13,12 @@ tokio.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
+chrono.workspace = true
+rand.workspace = true
+# TCP keepalive timing on forwarded connections (tokio only switches keepalive on or off).
+socket2 = "0.6"
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+# e2e only: a minimal SessionManager over real SSH (tests/e2e/support), until moorline-ssh lands.
+russh.workspace = true

@@ -3393,7 +3393,12 @@ name = "moorline-forward"
 version = "0.1.0-beta.1"
 dependencies = [
  "async-trait",
+ "chrono",
  "moorline-api",
+ "moorline-testkit",
+ "rand 0.9.5",
+ "russh",
+ "socket2",
  "thiserror",
  "tokio",
  "tracing",
