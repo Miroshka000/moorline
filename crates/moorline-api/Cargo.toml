@@ -19,5 +19,9 @@ async-trait.workspace = true
 tokio = { workspace = true, features = ["sync", "io-util"] }
 zeroize.workspace = true
 
+[features]
+# Opens `test_corpus` to other crates' tests (via moorline-testkit); release builds leave it off.
+test-support = []
+
 [dev-dependencies]
 static_assertions.workspace = true

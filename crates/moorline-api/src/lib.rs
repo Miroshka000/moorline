@@ -23,6 +23,7 @@
 //! - [`term`]     — terminal emulator model used by the UI terminal view
 //! - [`agent`]    — the AI-agent tool surface (what MCP exposes)
 //! - [`ipc`]      — wire protocol between `moorline-mcp` bridge and the app
+//! - `test_corpus` — shell-injection inputs for tests (feature `test-support`)
 
 pub mod agent;
 pub mod core;
@@ -41,8 +42,8 @@ pub mod shell;
 pub mod ssh;
 pub mod store;
 pub mod term;
-#[cfg(test)]
-mod test_corpus;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_corpus;
 
 pub use error::{Candidate, KError, KResult};
 
