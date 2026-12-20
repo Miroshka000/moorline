@@ -1,4 +1,5 @@
-use super::side::{Inside, Side, local_entries, remote_entries};
+use super::contents::{Contents, Inside};
+use super::side::Side;
 use crate::call::CallPlan;
 use crate::service::AgentServiceImpl;
 use crate::sync::lock;
@@ -14,13 +15,7 @@ impl AgentServiceImpl {
     /// (the source reads, the destination writes); a copied folder is walked first, so every
     /// file inside meets the rules, and the engine gets exactly the paths that were checked.
     pub(crate) async fn transfer(&self, cx: &CallContext, req: TransferReq) -> KResult<TransferId> {
-        let args = format!(
-            "{} -> {}{}",
-            written(&req.source),
-            written(&req.destination),
-            if req.recursive { " (recursive)" } else { "" }
-        );
-        let plan = CallPlan::new(ToolName::Transfer, args);
+        let plan = CallPlan::new(ToolName::Transfer, written(&req));
         let source = self.side(cx, &plan, &req.source, ToolClass::Read).await?;
         let destination = self
             .side(cx, &plan, &req.destination, ToolClass::Write)
@@ -28,49 +23,10 @@ impl AgentServiceImpl {
         let inside = if req.recursive {
             self.inside(cx, &plan, &source).await?
         } else {
-            Inside {
-                local: Vec::new(),
-                remote: Vec::new(),
-                relative: Vec::new(),
-            }
-        };
-        let detail = format!(
-            "{} -> {}{}",
-            source.describe(),
-            destination.describe(),
-            match inside.relative.len() {
-                0 => String::new(),
-                n => format!("\n{n} files and folders inside"),
-            }
-        );
-        let plan = plan.with_detail(detail);
-        let relative = inside.relative.clone();
-        let plan = self
-            .add_side(
-                cx,
-                plan,
-                &source,
-                ToolClass::Read,
-                inside.local,
-                inside.remote,
-            )
-            .await?;
-        let (dest_local, dest_remote) = match &destination {
-            Side::Local(local) => (
-                local_entries(&local.path, &relative, &self.moorline),
-                Vec::new(),
-            ),
-            Side::Remote { paths, .. } => (Vec::new(), remote_entries(&paths.real, &relative)),
+            Inside::default()
         };
         let plan = self
-            .add_side(
-                cx,
-                plan,
-                &destination,
-                ToolClass::Write,
-                dest_local,
-                dest_remote,
-            )
+            .transfer_plan(cx, plan, &source, &destination, inside)
             .await?;
         let ticket = self.gate.authorize(cx, &plan).await?;
         let spec = TransferSpec {
@@ -88,19 +44,41 @@ impl AgentServiceImpl {
         self.gate.finish(cx, &plan, ticket, result).await
     }
 
+    /// Both sides in the plan, each with what the copy reads or writes inside the folder.
+    async fn transfer_plan(
+        &self,
+        cx: &CallContext,
+        plan: CallPlan,
+        source: &Side,
+        destination: &Side,
+        inside: Inside,
+    ) -> KResult<CallPlan> {
+        let count = match inside.relative.len() {
+            0 => String::new(),
+            n => format!("\n{n} files and folders inside"),
+        };
+        let detail = format!("{} -> {}{count}", source.describe(), destination.describe());
+        let copies = destination.copies(&inside.relative, &self.moorline);
+        let plan = plan.with_detail(detail);
+        let plan = self
+            .add_side(cx, plan, source, ToolClass::Read, inside.own)
+            .await?;
+        self.add_side(cx, plan, destination, ToolClass::Write, copies)
+            .await
+    }
+
     async fn add_side(
         &self,
         cx: &CallContext,
         plan: CallPlan,
         side: &Side,
         class: ToolClass,
-        local: Vec<moorline_api::agent::LocalEntry>,
-        remote: Vec<String>,
+        contents: Contents,
     ) -> KResult<CallPlan> {
         match side {
-            Side::Local(path) => Ok(plan.local(path, local, class)),
+            Side::Local(path) => Ok(plan.local(path, contents.local, class)),
             Side::Remote { host, paths, .. } => {
-                self.add_policy_paths(cx, plan, host, paths.clone(), class, remote)
+                self.add_policy_paths(cx, plan, host, paths.clone(), class, contents.remote)
                     .await
             }
         }
@@ -125,10 +103,16 @@ impl AgentServiceImpl {
     }
 }
 
-/// A side as the agent wrote it, for the audit log.
-fn written(side: &AgentEndpoint) -> String {
-    match side {
+/// The request as the agent wrote it, for the audit log.
+fn written(req: &TransferReq) -> String {
+    let side = |side: &AgentEndpoint| match side {
         AgentEndpoint::Local { path } => format!("local:{path}"),
         AgentEndpoint::Remote { host, path } => format!("{host}:{path}"),
-    }
+    };
+    let recursive = if req.recursive { " (recursive)" } else { "" };
+    format!(
+        "{} -> {}{recursive}",
+        side(&req.source),
+        side(&req.destination)
+    )
 }

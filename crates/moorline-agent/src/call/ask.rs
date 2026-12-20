@@ -4,7 +4,7 @@
 //! is withdrawn with `Cancelled`.
 
 use super::cancel::CancelRecord;
-use super::gate::audit_record;
+use super::record::audit_record;
 use super::{CallPlan, Gate};
 use crate::sync::publish;
 use chrono::Utc;

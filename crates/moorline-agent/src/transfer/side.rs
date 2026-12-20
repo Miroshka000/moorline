@@ -1,12 +1,11 @@
-//! One side of a transfer: a canonical path on this machine, or a host and the real path there,
-//! with everything inside a copied folder.
+//! One side of a transfer: a canonical path on this machine, or a host and the real path there.
 
 use crate::call::CallPlan;
-use crate::files::{Connected, MAX_TREE_ENTRIES};
-use crate::local::{LocalPath, MoorlinePaths, canonicalize_local, kind_of_text, walk_local};
-use crate::remote::{LastLink, PolicyPaths, is_remote_dir, lexical, policy_paths, walk_remote};
+use crate::files::Connected;
+use crate::local::{LocalPath, canonicalize_local};
+use crate::remote::{LastLink, PolicyPaths, is_remote_dir, policy_paths};
 use crate::service::AgentServiceImpl;
-use moorline_api::agent::{AgentEndpoint, CallContext, LocalEntry, ToolClass, ToolName};
+use moorline_api::agent::{AgentEndpoint, CallContext, ToolClass, ToolName};
 use moorline_api::model::Host;
 use moorline_api::sftp::Endpoint;
 use moorline_api::{KError, KResult};
@@ -20,14 +19,6 @@ pub enum Side {
         paths: PolicyPaths,
         is_dir: bool,
     },
-}
-
-/// What is inside a copied folder, as paths below the folder (`/src/main.rs`).
-pub struct Inside {
-    /// The source side's own entries: local ones with their kind, or remote paths.
-    pub local: Vec<LocalEntry>,
-    pub remote: Vec<String>,
-    pub relative: Vec<String>,
 }
 
 impl Side {
@@ -88,43 +79,6 @@ impl AgentServiceImpl {
         }
     }
 
-    /// Everything inside the source folder; nothing for a file or a non-recursive copy.
-    pub(super) async fn inside(
-        &self,
-        cx: &CallContext,
-        plan: &CallPlan,
-        source: &Side,
-    ) -> KResult<Inside> {
-        let walked = match source {
-            Side::Local(root) if root.is_dir => self.walk_local(root).await.map(|local| Inside {
-                relative: relative(local.iter().map(|e| e.path.as_str()), &root.path),
-                local,
-                remote: Vec::new(),
-            }),
-            Side::Remote {
-                connected,
-                paths,
-                is_dir: true,
-                ..
-            } => walk_remote(connected.fs.as_ref(), &paths.real, MAX_TREE_ENTRIES)
-                .await
-                .map(|remote| Inside {
-                    relative: relative(remote.iter().map(String::as_str), &paths.real),
-                    remote,
-                    local: Vec::new(),
-                }),
-            _ => Ok(Inside {
-                local: Vec::new(),
-                remote: Vec::new(),
-                relative: Vec::new(),
-            }),
-        };
-        match walked {
-            Ok(inside) => Ok(inside),
-            Err(error) => self.gate.fail(cx, plan, error).await,
-        }
-    }
-
     async fn local_path(&self, path: &str) -> KResult<LocalPath> {
         let moorline = Arc::clone(&self.moorline);
         let raw = path.to_owned();
@@ -132,42 +86,4 @@ impl AgentServiceImpl {
             .await
             .map_err(|e| KError::Internal(format!("canonicalizing a local path: {e}")))?
     }
-
-    async fn walk_local(&self, root: &LocalPath) -> KResult<Vec<LocalEntry>> {
-        let moorline = Arc::clone(&self.moorline);
-        let root = root.clone();
-        tokio::task::spawn_blocking(move || walk_local(&root, &moorline, MAX_TREE_ENTRIES))
-            .await
-            .map_err(|e| KError::Internal(format!("walking a local folder: {e}")))?
-    }
-}
-
-/// Local entries for a copy into the local folder `root`: paths below it with their kind.
-pub fn local_entries(root: &str, relative: &[String], moorline: &MoorlinePaths) -> Vec<LocalEntry> {
-    relative
-        .iter()
-        .map(|rest| {
-            let path = format!("{}{rest}", root.trim_end_matches('/'));
-            LocalEntry {
-                kind: kind_of_text(&path, moorline),
-                path,
-            }
-        })
-        .collect()
-}
-
-/// Remote entries for a copy into the remote folder `root`.
-pub fn remote_entries(root: &str, relative: &[String]) -> Vec<String> {
-    relative
-        .iter()
-        .map(|rest| lexical(&format!("{root}{rest}")))
-        .collect()
-}
-
-/// `/rest` of each path below `root`.
-fn relative<'a>(paths: impl Iterator<Item = &'a str>, root: &str) -> Vec<String> {
-    paths
-        .filter_map(|p| p.strip_prefix(root.trim_end_matches('/')))
-        .map(str::to_owned)
-        .collect()
 }

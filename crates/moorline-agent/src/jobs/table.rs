@@ -1,4 +1,5 @@
-use super::{JobEnd, StreamBuffer};
+use super::state::output;
+use super::{JobEnd, JobState};
 use crate::output::redacted;
 use crate::sync::{lock, publish};
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, JobStatus, JobStatusReq};
@@ -16,15 +17,6 @@ use tokio::sync::{broadcast, watch};
 const MAX_RUNNING_JOBS: usize = 32;
 /// Finished jobs kept for `job_status`; the oldest go first.
 const MAX_FINISHED_JOBS: usize = 32;
-
-/// What a job has produced so far.
-#[derive(Debug, Default)]
-pub struct JobState {
-    pub stdout: StreamBuffer,
-    pub stderr: StreamBuffer,
-    /// How and after how long it ended; `None` while it runs.
-    pub end: Option<(JobEnd, Duration)>,
-}
 
 struct Job {
     client: String,
@@ -163,25 +155,6 @@ impl Jobs {
         let state = lock(&job.state);
         let (end, took) = state.end.as_ref()?;
         Some(output(&state, end, *took, true))
-    }
-}
-
-/// Stdout and stderr are filled only with `with_text`; `truncated` tells that output was dropped.
-fn output(state: &JobState, end: &JobEnd, took: Duration, with_text: bool) -> ExecOutput {
-    let text = |buffer: &StreamBuffer| {
-        if with_text {
-            buffer.kept_text()
-        } else {
-            String::new()
-        }
-    };
-    ExecOutput {
-        exit_code: end.exit_code(),
-        signal: end.signal(),
-        stdout: text(&state.stdout),
-        stderr: text(&state.stderr),
-        truncated: state.stdout.dropped() || state.stderr.dropped(),
-        duration_ms: u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
     }
 }
 

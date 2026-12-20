@@ -1,7 +1,7 @@
 use super::CallPlan;
 use super::ask::ask;
 use super::cancel::CancelRecord;
-use crate::output::redacted;
+use super::record::{audit_record, deny_text, error_outcome};
 use crate::sync::lock;
 use chrono::Utc;
 use moorline_api::agent::{
@@ -9,7 +9,7 @@ use moorline_api::agent::{
     evaluate,
 };
 use moorline_api::event::CoreEvent;
-use moorline_api::model::{AuditOutcome, NewAuditEntry};
+use moorline_api::model::AuditOutcome;
 use moorline_api::store::{AuditLog, HostStore};
 use moorline_api::{KError, KResult};
 use std::sync::{Arc, Mutex};
@@ -170,39 +170,5 @@ impl Gate {
         grants.retain(|rule| rule.expires_at.is_none_or(|end| now < end));
         settings.rules.extend(grants.iter().cloned());
         Ok(settings)
-    }
-}
-
-/// The record of one call; error messages are redacted like everything else in the log.
-pub(super) fn audit_record(
-    cx: &CallContext,
-    plan: &CallPlan,
-    outcome: AuditOutcome,
-) -> NewAuditEntry {
-    NewAuditEntry {
-        at: Utc::now(),
-        client: cx.client.clone(),
-        tool: plan.tool.as_str().to_owned(),
-        hosts: plan.hosts.iter().map(|host| host.id).collect(),
-        args_summary: plan.args.clone(),
-        outcome,
-    }
-}
-
-fn error_outcome(error: &KError) -> AuditOutcome {
-    match error {
-        KError::Cancelled => AuditOutcome::Cancelled,
-        error => AuditOutcome::Error {
-            message: redacted(&error.to_string()),
-        },
-    }
-}
-
-fn deny_text(reason: &DenyReason) -> String {
-    match reason {
-        DenyReason::HostHidden => "host not found".to_owned(),
-        DenyReason::Rule(rule) => format!("deny rule {rule}"),
-        DenyReason::ReadOnly => "the host is read-only for agents".to_owned(),
-        DenyReason::MoorlineFiles => "Moorline's own files are off limits".to_owned(),
     }
 }

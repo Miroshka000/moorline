@@ -4,14 +4,17 @@
 use super::JobState;
 use crate::sync::lock;
 use moorline_api::ssh::{ExecStream, RemoteProcess};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
+use tokio::task::{AbortHandle, JoinHandle};
 
 /// How long output may still arrive after the exit status (a daemon started in the background
 /// can keep the pipes open forever).
-pub(super) const DRAIN_GRACE: Duration = Duration::from_secs(2);
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// Read size of the output pumps.
 const READ_BYTES: usize = 64 * 1024;
 
@@ -81,48 +84,67 @@ pub async fn drive(
     stream: ExecStream,
     stdin: Option<String>,
     timeout: Duration,
-    mut cancel: watch::Receiver<bool>,
+    cancel: watch::Receiver<bool>,
     state: Arc<Mutex<JobState>>,
 ) -> (JobEnd, Duration) {
     let started = Instant::now();
     let ExecStream {
-        stdin: mut input,
+        stdin: input,
         stdout,
         stderr,
         exit,
         process,
     } = stream;
     let mut guard = KillOnDrop::new(Arc::clone(&process));
-    let writer = tokio::spawn(async move {
-        if let Some(data) = stdin {
-            // A command that does not read its stdin closes it early: nothing to report.
-            let _unread = input.write_all(data.as_bytes()).await;
-        }
-        let _closed = input.shutdown().await;
-    });
-    let readers = [
+    let writer = feed(input, stdin);
+    let readers = vec![
         tokio::spawn(pump(stdout, Arc::clone(&state), Stream::Stdout)),
         tokio::spawn(pump(stderr, Arc::clone(&state), Stream::Stderr)),
     ];
-    let end = tokio::select! {
-        status = exit => JobEnd::Exited(status.ok().flatten()),
-        () = tokio::time::sleep(timeout) => JobEnd::TimedOut,
-        _ = cancel.wait_for(|cancelled| *cancelled) => JobEnd::Cancelled,
-    };
+    let end = race(async { exit.await.ok().flatten() }, timeout, cancel).await;
     if !matches!(end, JobEnd::Exited(_)) {
         kill(process.as_ref()).await;
     }
     guard.disarm();
-    let aborts: Vec<_> = readers.iter().map(|r| r.abort_handle()).collect();
+    drain(readers).await;
+    writer.abort();
+    (end, started.elapsed())
+}
+
+/// Writes `data` to the command's stdin, then closes it.
+fn feed(mut input: Pin<Box<dyn AsyncWrite + Send>>, data: Option<String>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        if let Some(data) = data {
+            // A command that does not read its stdin closes it early: nothing to report.
+            let _unread = input.write_all(data.as_bytes()).await;
+        }
+        let _closed = input.shutdown().await;
+    })
+}
+
+/// How the command ends: its exit status, its timeout or a cancel, whichever comes first.
+pub(super) async fn race(
+    exited: impl Future<Output = Option<i32>>,
+    timeout: Duration,
+    mut cancel: watch::Receiver<bool>,
+) -> JobEnd {
+    tokio::select! {
+        status = exited => JobEnd::Exited(status),
+        () = tokio::time::sleep(timeout) => JobEnd::TimedOut,
+        _ = cancel.wait_for(|cancelled| *cancelled) => JobEnd::Cancelled,
+    }
+}
+
+/// Lets the output pumps finish what is still in flight, for [`DRAIN_GRACE`] at most.
+pub(super) async fn drain(readers: Vec<JoinHandle<()>>) {
+    let aborts: Vec<_> = readers.iter().map(JoinHandle::abort_handle).collect();
     let _drained = tokio::time::timeout(DRAIN_GRACE, async {
         for reader in readers {
             let _finished = reader.await;
         }
     })
     .await;
-    aborts.iter().for_each(|a| a.abort());
-    writer.abort();
-    (end, started.elapsed())
+    aborts.iter().for_each(AbortHandle::abort);
 }
 
 pub(super) async fn kill(process: &dyn RemoteProcess) {
@@ -133,7 +155,7 @@ pub(super) async fn kill(process: &dyn RemoteProcess) {
 
 /// Copies one output stream into the job's buffer until EOF.
 pub async fn pump(
-    mut source: std::pin::Pin<Box<dyn AsyncRead + Send>>,
+    mut source: Pin<Box<dyn AsyncRead + Send>>,
     state: Arc<Mutex<JobState>>,
     stream: Stream,
 ) {

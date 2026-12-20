@@ -8,6 +8,7 @@ mod args;
 mod danger;
 mod exec_class;
 mod read_only;
+mod read_only_specs;
 mod read_only_tools;
 
 pub use exec_class::*;

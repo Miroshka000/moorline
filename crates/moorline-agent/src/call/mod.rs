@@ -5,6 +5,7 @@ mod ask;
 mod cancel;
 mod gate;
 mod plan;
+mod record;
 
 pub use gate::*;
 pub use plan::*;

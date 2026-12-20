@@ -4,9 +4,11 @@
 mod buffer;
 mod pipe;
 mod run;
+mod state;
 mod table;
 
 pub use buffer::*;
 pub use pipe::*;
 pub use run::*;
+pub use state::JobState;
 pub use table::*;
