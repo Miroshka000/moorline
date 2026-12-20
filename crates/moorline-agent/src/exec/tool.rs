@@ -1,14 +1,14 @@
 use super::JobCommand;
-use super::command::{exec_args, exec_command, exec_detail, invocation};
+use super::command::{check_exec_input, exec_args, exec_command, exec_detail, invocation};
 use crate::call::CallPlan;
 use crate::policy::classify_exec;
 use crate::service::AgentServiceImpl;
+use moorline_api::KResult;
 use moorline_api::agent::{
-    CallContext, ExecReq, ExecResult, JobReq, JobStatus, JobStatusReq, MAX_COMMAND_BYTES,
-    RemoteSubject, ToolName,
+    CallContext, ExecReq, ExecResult, JobReq, JobStatus, JobStatusReq, RemoteSubject, ToolClass,
+    ToolName,
 };
 use moorline_api::model::Host;
-use moorline_api::{KError, KResult};
 
 impl AgentServiceImpl {
     /// `exec`: classed by the read-only allowlist and the danger patterns, decided by the
@@ -19,25 +19,37 @@ impl AgentServiceImpl {
         let host = self
             .resolve_audited(cx, tool, &req.host, &plan.args)
             .await?;
-        if req.command.trim().is_empty() || req.command.len() > MAX_COMMAND_BYTES {
-            let error =
-                KError::Invalid(format!("command must hold 1 to {MAX_COMMAND_BYTES} bytes"));
+        if let Err(error) = check_exec_input(&req) {
             return self.gate.fail(cx, &plan, error).await;
         }
-        let class = classify_exec(&req.command, req.stdin.as_deref(), req.sudo);
-        let subject = RemoteSubject::Command(req.command.clone());
-        let mut plan = self
-            .on_host(cx, plan, &host, class, subject, Vec::new())
-            .await?;
-        if let Some(whole) = invocation(&req) {
-            let subject = RemoteSubject::Command(whole);
-            plan = self
-                .on_host(cx, plan, &host, class, subject, Vec::new())
-                .await?;
-        }
+        let plan = self.exec_parts(cx, plan, &host, &req).await?;
         let ticket = self.gate.authorize(cx, &plan).await?;
         let result = self.start_exec(cx, &host, req).await;
         self.gate.finish(cx, &plan, ticket, result).await
+    }
+
+    /// The policy parts of `exec`. With a working folder or stdin the whole invocation is what
+    /// allow rules, grants and the mode decide on, so a grant for `make` in `/srv/www` never
+    /// runs `make` elsewhere. Deny and ask rules written for the bare command still see it, in a
+    /// part of class Read: the mode lets that part through, so it can only add a refusal or a
+    /// question, and it offers no grant of its own.
+    async fn exec_parts(
+        &self,
+        cx: &CallContext,
+        plan: CallPlan,
+        host: &Host,
+        req: &ExecReq,
+    ) -> KResult<CallPlan> {
+        let class = classify_exec(&req.command, req.stdin.as_deref(), req.sudo);
+        let bare = RemoteSubject::Command(req.command.clone());
+        let Some(whole) = invocation(req) else {
+            return self.on_host(cx, plan, host, class, bare, Vec::new()).await;
+        };
+        let plan = self
+            .on_host(cx, plan, host, ToolClass::Read, bare, Vec::new())
+            .await?;
+        let whole = RemoteSubject::Command(whole);
+        self.on_host(cx, plan, host, class, whole, Vec::new()).await
     }
 
     async fn start_exec(&self, cx: &CallContext, host: &Host, req: ExecReq) -> KResult<ExecResult> {

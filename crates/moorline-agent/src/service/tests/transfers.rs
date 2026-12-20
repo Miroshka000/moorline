@@ -113,3 +113,34 @@ async fn a_transfer_is_seen_only_by_the_client_that_started_it() {
         .await;
     assert!(matches!(foreign, Err(KError::NotFound(_))), "{foreign:?}");
 }
+
+/// Streams, verbatim and device prefixes, and UNC paths back to this machine reach the same
+/// files: they are denied like the plain path, not merely asked about.
+#[cfg(windows)]
+#[tokio::test]
+async fn moorline_files_behind_other_spellings_are_denied_too() {
+    let rig = Rig::with(ScriptedApprover::allowing());
+    let config_dir = rig.config_dir();
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::write(config_dir.join("agent.token"), "token").unwrap();
+    std::fs::write(config_dir.join("app_path"), "moorline.exe").unwrap();
+    let config = config_dir.to_str().unwrap().to_owned();
+    let below_drive = config.get(2..).unwrap().to_owned();
+    for path in [
+        format!(r"{config}\agent.token::$DATA"),
+        format!(r"{config}\app_path::$DATA"),
+        format!(r"\\?\{config}\app_path"),
+        format!(r"\\localhost\C$\{below_drive}\agent.token"),
+    ] {
+        let req = json!({
+            "source": {"type": "local", "path": path},
+            "destination": {"type": "remote", "host": "staging", "path": "/tmp/x"}
+        });
+        let denied = rig.call("t", ToolName::Transfer, req).await;
+        assert!(
+            matches!(denied, Err(KError::PolicyDenied(_))),
+            "{path}: {denied:?}"
+        );
+    }
+    assert!(rig.approver.requests().is_empty(), "nobody is asked");
+}

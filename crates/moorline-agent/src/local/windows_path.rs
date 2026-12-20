@@ -25,6 +25,54 @@ pub fn is_windows_special(path: &str) -> bool {
     rest.contains(':') || rest.split('/').any(is_dos_device)
 }
 
+/// The drive path a special path names, read the way Moorline's files are matched: the
+/// prefix of `\\?\C:\x`, `\??\C:\x` and `\\.\C:\x` dropped, and every name without its
+/// stream (`agent.token::$DATA`, `moorline:x:$INDEX_ALLOCATION`). `None` for UNC, volume and
+/// device paths, which name no drive.
+pub fn drive_path_of(path: &str) -> Option<String> {
+    let slashed = path.replace('\\', "/");
+    let rest = ["//?/", "//./", "/??/"]
+        .iter()
+        .find_map(|prefix| strip_prefix_ignore_case(&slashed, prefix))
+        .unwrap_or(&slashed);
+    let (drive, names) = match rest.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => rest.split_at(2),
+        _ => return None,
+    };
+    if !(names.is_empty() || names.starts_with('/')) {
+        return None;
+    }
+    let names: Vec<&str> = names
+        .split('/')
+        .map(|name| name.split(':').next().unwrap_or(name))
+        .filter(|name| !name.is_empty())
+        .collect();
+    Some(format!("{drive}/{}", names.join("/")))
+}
+
+/// The names of a special path, without streams and the trailing dots and spaces Win32 drops:
+/// what is compared with Moorline's folders when the path names no drive.
+pub fn special_names(path: &str) -> Vec<String> {
+    path.replace('\\', "/")
+        .split('/')
+        .map(|name| name.split(':').next().unwrap_or(name))
+        .map(|name| name.trim_end_matches(['.', ' ']))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A name of `path` is a DOS device: resolving it would open the device.
+pub fn has_dos_device(path: &str) -> bool {
+    path.split(['/', '\\']).any(is_dos_device)
+}
+
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+}
+
 fn is_dos_device(component: &str) -> bool {
     let stem = component.split('.').next().unwrap_or(component);
     let stem = stem.trim_end_matches(' ').to_uppercase();
@@ -82,6 +130,42 @@ mod tests {
         ] {
             assert!(!is_windows_special(path), "{path}");
         }
+    }
+
+    #[test]
+    fn prefixes_and_streams_come_off_to_the_drive_path() {
+        for (path, drive) in [
+            (
+                r"\\?\C:\Users\me\moorline\app_path",
+                "C:/Users/me/moorline/app_path",
+            ),
+            (r"\??\c:\x\agent.token", "c:/x/agent.token"),
+            (r"\\.\C:\x\..\y", "C:/x/../y"),
+            ("//?/C:/a/b", "C:/a/b"),
+            (r"C:\cfg\agent.token::$DATA", "C:/cfg/agent.token"),
+            (
+                r"C:\cfg:x:$INDEX_ALLOCATION\vault.sqlite",
+                "C:/cfg/vault.sqlite",
+            ),
+            (r"\\?\C:\", "C:/"),
+        ] {
+            assert_eq!(drive_path_of(path).as_deref(), Some(drive), "{path}");
+        }
+        for path in [
+            r"\\server\share\x",
+            r"\\?\UNC\server\share\x",
+            r"\\?\Volume{0b1c}\x",
+            r"\\.\PhysicalDrive0",
+            r"\\.\pipe\moorline-agent",
+            "C:relative:stream",
+        ] {
+            assert_eq!(drive_path_of(path), None, "{path}");
+        }
+        assert_eq!(
+            special_names(r"\\localhost\C$\Users\me.\agent.token::$DATA"),
+            ["localhost", "C$", "Users", "me", "agent.token"]
+        );
+        assert!(has_dos_device(r"C:\x\COM1\y") && !has_dos_device(r"C:\x\com10"));
     }
 
     #[cfg(windows)]

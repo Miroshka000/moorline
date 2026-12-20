@@ -4,7 +4,7 @@
 use super::side::Side;
 use crate::call::CallPlan;
 use crate::files::MAX_TREE_ENTRIES;
-use crate::local::{LocalPath, MoorlinePaths, kind_of_text, walk_local};
+use crate::local::{LocalPath, MoorlinePaths, new_local_path, walk_local};
 use crate::remote::{lexical, walk_remote};
 use crate::service::AgentServiceImpl;
 use moorline_api::agent::{CallContext, LocalEntry};
@@ -35,9 +35,10 @@ impl Side {
                     .iter()
                     .map(|rest| {
                         let path = format!("{}{rest}", local.path.trim_end_matches('/'));
+                        let new = new_local_path(&path, moorline);
                         LocalEntry {
-                            kind: kind_of_text(&path, moorline),
-                            path,
+                            path: new.path,
+                            kind: new.kind,
                         }
                     })
                     .collect(),

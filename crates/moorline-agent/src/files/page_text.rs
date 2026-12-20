@@ -72,7 +72,8 @@ enum ByteOrder {
 /// have a zero byte on the same side (ASCII in UTF-16).
 fn utf16_order(bytes: &[u8]) -> Option<ByteOrder> {
     let units = bytes.len() / 2;
-    let zeros_at = |side: usize| bytes.chunks_exact(2).filter(|pair| pair[side] == 0).count();
+    let (pairs, _odd_byte) = bytes.as_chunks::<2>();
+    let zeros_at = |side: usize| pairs.iter().filter(|pair| pair[side] == 0).count();
     let (low_zero, high_zero) = (zeros_at(0), zeros_at(1));
     let enough = units.div_ceil(4).max(1);
     if high_zero >= enough && high_zero > low_zero {
@@ -93,9 +94,10 @@ fn utf16_context<'a>(before: &'a [u8], after: &'a [u8]) -> (&'a [u8], &'a [u8]) 
 }
 
 fn utf16(bytes: &[u8], order: ByteOrder) -> String {
-    let code_units = bytes.chunks_exact(2).map(|pair| match order {
-        ByteOrder::Little => u16::from_le_bytes([pair[0], pair[1]]),
-        ByteOrder::Big => u16::from_be_bytes([pair[0], pair[1]]),
+    let (pairs, _odd_byte) = bytes.as_chunks::<2>();
+    let code_units = pairs.iter().map(|&pair| match order {
+        ByteOrder::Little => u16::from_le_bytes(pair),
+        ByteOrder::Big => u16::from_be_bytes(pair),
     });
     char::decode_utf16(code_units)
         .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))

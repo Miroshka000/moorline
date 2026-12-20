@@ -3,7 +3,9 @@
 //! was checked is what is copied.
 
 use super::MoorlinePaths;
-use super::windows_path::{is_windows_special, windows_lexical};
+use super::windows_path::{
+    drive_path_of, has_dos_device, is_windows_special, special_names, windows_lexical,
+};
 use moorline_api::agent::LocalPathKind;
 use moorline_api::{KError, KResult};
 use std::io::ErrorKind;
@@ -24,11 +26,12 @@ pub struct LocalPath {
 
 /// Canonicalizes a path an agent named. Relative paths are refused; `~` is the home folder.
 /// UNC and device paths are never touched (that could reach the network): they are `Special`,
-/// like a path that cannot be resolved. Blocking: call it from `spawn_blocking`.
+/// like a path that cannot be resolved, unless they name Moorline's files. Blocking: call it
+/// from `spawn_blocking`.
 pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> KResult<LocalPath> {
     let expanded = expand_home(raw)?;
     if cfg!(windows) && is_windows_special(&expanded) {
-        return Ok(special(&expanded));
+        return Ok(special(&expanded, moorline));
     }
     let path = PathBuf::from(&expanded);
     if !path.is_absolute() {
@@ -42,7 +45,7 @@ pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> KResult<LocalP
         Some(path)
     };
     let Some(canonical) = lexical.as_deref().and_then(resolve) else {
-        return Ok(special(&expanded));
+        return Ok(special(&expanded, moorline));
     };
     let text = slashed(&canonical)?;
     let is_dir = std::fs::metadata(&canonical).is_ok_and(|m| m.is_dir());
@@ -53,9 +56,30 @@ pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> KResult<LocalP
     })
 }
 
+/// A path a copy will create: a canonical folder and names from the other side. On Windows it
+/// is read the way Win32 will read it (`\` separates, `..` climbs, trailing dots go), and a
+/// stream or a DOS device name in it is special. From its text alone: nothing is resolved.
+pub fn new_local_path(path: &str, moorline: &MoorlinePaths) -> LocalPath {
+    let normal = if cfg!(windows) && !is_windows_special(path) {
+        windows_lexical(Path::new(path)).and_then(|p| slashed(&p).ok())
+    } else if cfg!(windows) {
+        None
+    } else {
+        Some(path.to_owned())
+    };
+    match normal {
+        Some(text) => LocalPath {
+            kind: kind_of_text(&text, moorline),
+            path: text,
+            is_dir: false,
+        },
+        None => special(path, moorline),
+    }
+}
+
 /// The kind of a canonical path from its text alone: inside Moorline's folders, a device or
-/// network path, or regular. For paths a copy will create.
-pub fn kind_of_text(path: &str, moorline: &MoorlinePaths) -> LocalPathKind {
+/// network path, or regular.
+fn kind_of_text(path: &str, moorline: &MoorlinePaths) -> LocalPathKind {
     if moorline.contains(path) {
         LocalPathKind::Moorline
     } else if is_device_path(path) {
@@ -152,12 +176,38 @@ fn slashed(path: &Path) -> KResult<String> {
     Ok(text.replace('\\', "/"))
 }
 
-fn special(path: &str) -> LocalPath {
+/// A path left as written (UNC, device, stream, DOS name, unresolvable): `Special`, unless it
+/// reaches Moorline's files. Moorline wins: those are off limits by any spelling.
+fn special(path: &str, moorline: &MoorlinePaths) -> LocalPath {
+    let reaches_moorline = drive_path_of(path).is_some_and(|drive| drive_in(&drive, moorline))
+        || moorline.named_in(&special_names(path));
     LocalPath {
         path: path.replace('\\', "/"),
-        kind: LocalPathKind::Special,
+        kind: if reaches_moorline {
+            LocalPathKind::Moorline
+        } else {
+            LocalPathKind::Special
+        },
         is_dir: false,
     }
+}
+
+/// The drive path under a prefix or a stream is Moorline's, canonical or as written.
+fn drive_in(drive: &str, moorline: &MoorlinePaths) -> bool {
+    let Some(lexical) = windows_lexical(Path::new(drive)) else {
+        return false;
+    };
+    // Resolving opens every folder on the way: a DOS device name there would open the device.
+    let canonical = if has_dos_device(drive) {
+        None
+    } else {
+        resolve(&lexical)
+    };
+    [canonical, Some(lexical)]
+        .into_iter()
+        .flatten()
+        .filter_map(|path| slashed(&path).ok())
+        .any(|text| moorline.contains(&text))
 }
 
 /// A device or kernel path on Unix, a network path on Windows.

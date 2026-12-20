@@ -59,10 +59,10 @@ mod tests {
     #[test]
     fn whole_keys_and_halves_at_the_edges() {
         let text = format!("a\n{KEY}\nb");
-        assert_eq!(key_spans(&text), [2..2 + KEY.len()]);
+        assert_eq!(key_spans(&text), vec![2..2 + KEY.len()]);
         let (head, tail) = KEY.split_at(KEY.len() / 2);
-        assert_eq!(key_spans(&format!("x {head}")), [2..2 + head.len()]);
-        assert_eq!(key_spans(&format!("{tail} x")), [0..tail.len()]);
+        assert_eq!(key_spans(&format!("x {head}")), vec![2..2 + head.len()]);
+        assert_eq!(key_spans(&format!("{tail} x")), vec![0..tail.len()]);
         assert!(key_spans("-----BEGIN PUBLIC KEY-----\nAAAA").is_empty());
     }
 }

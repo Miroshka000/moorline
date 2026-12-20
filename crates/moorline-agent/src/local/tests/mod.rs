@@ -193,3 +193,5 @@ fn home_is_expanded() {
     let tilde = canonicalize_local("~/moorline-test-missing/x", &MoorlinePaths::default()).unwrap();
     assert_eq!(tilde.path, text(&below).replace('\\', "/"));
 }
+
+mod special;

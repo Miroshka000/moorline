@@ -57,6 +57,43 @@ impl MoorlinePaths {
         self.files.iter().any(|file| same_path_text(file, path))
             || self.dirs.iter().any(|dir| is_inside(dir, path))
     }
+
+    /// The names of a path that cannot be resolved (`\\localhost\C$\…`, a volume path) hold
+    /// one of Moorline's folders below some root, or end in one of its files.
+    pub fn named_in(&self, names: &[String]) -> bool {
+        self.dirs
+            .iter()
+            .any(|dir| holds_run(names, &rooted_names(dir), false))
+            || self
+                .files
+                .iter()
+                .any(|file| holds_run(names, &rooted_names(file), true))
+    }
+}
+
+/// The names of a canonical path below its drive or root: `C:/a/b` → `a`, `b`.
+fn rooted_names(path: &str) -> Vec<&str> {
+    let below_root = match path.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => &path[2..],
+        _ => path,
+    };
+    below_root
+        .split('/')
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// `run` is a stretch of consecutive `names` (the last ones when `at_end`).
+fn holds_run(names: &[String], run: &[&str], at_end: bool) -> bool {
+    if run.is_empty() || run.len() > names.len() {
+        return false;
+    }
+    let same = |stretch: &[String]| stretch.iter().zip(run).all(|(a, b)| same_path_text(a, b));
+    if at_end {
+        same(&names[names.len() - run.len()..])
+    } else {
+        names.windows(run.len()).any(same)
+    }
 }
 
 /// Every path in its canonical form and, when that differs, as written.

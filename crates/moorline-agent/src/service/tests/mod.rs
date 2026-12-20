@@ -4,9 +4,11 @@
 
 mod approvals;
 mod classes;
+mod exec_input;
 mod files;
 mod hardening;
 mod hosts_exec;
 mod rig;
+mod secrets;
 mod tools;
 mod transfers;
