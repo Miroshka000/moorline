@@ -3,9 +3,8 @@
 //! was checked is what is copied.
 
 use super::MoorlinePaths;
-use super::windows_path::{
-    drive_path_of, has_dos_device, is_windows_special, special_names, windows_lexical,
-};
+use super::special::special;
+use super::windows_path::{is_windows_special, windows_lexical};
 use moorline_api::agent::LocalPathKind;
 use moorline_api::{KError, KResult};
 use std::io::ErrorKind;
@@ -56,30 +55,9 @@ pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> KResult<LocalP
     })
 }
 
-/// A path a copy will create: a canonical folder and names from the other side. On Windows it
-/// is read the way Win32 will read it (`\` separates, `..` climbs, trailing dots go), and a
-/// stream or a DOS device name in it is special. From its text alone: nothing is resolved.
-pub fn new_local_path(path: &str, moorline: &MoorlinePaths) -> LocalPath {
-    let normal = if cfg!(windows) && !is_windows_special(path) {
-        windows_lexical(Path::new(path)).and_then(|p| slashed(&p).ok())
-    } else if cfg!(windows) {
-        None
-    } else {
-        Some(path.to_owned())
-    };
-    match normal {
-        Some(text) => LocalPath {
-            kind: kind_of_text(&text, moorline),
-            path: text,
-            is_dir: false,
-        },
-        None => special(path, moorline),
-    }
-}
-
 /// The kind of a canonical path from its text alone: inside Moorline's folders, a device or
 /// network path, or regular.
-fn kind_of_text(path: &str, moorline: &MoorlinePaths) -> LocalPathKind {
+pub(super) fn kind_of_text(path: &str, moorline: &MoorlinePaths) -> LocalPathKind {
     if moorline.contains(path) {
         LocalPathKind::Moorline
     } else if is_device_path(path) {
@@ -135,7 +113,7 @@ pub(super) fn is_inside(dir: &str, path: &str) -> bool {
 
 /// The real path of the longest existing prefix of `path` plus the rest of it. `None` when
 /// even that cannot be resolved (no such drive, no permission).
-fn resolve(path: &Path) -> Option<PathBuf> {
+pub(super) fn resolve(path: &Path) -> Option<PathBuf> {
     let components: Vec<Component> = path.components().collect();
     for split in (1..=components.len()).rev() {
         let prefix: PathBuf = components[..split].iter().collect();
@@ -164,7 +142,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
 
 /// `/`-separated text without the Windows verbatim prefix (`\\?\C:\x` → `C:/x`,
 /// `\\?\UNC\server\share` → `//server/share`).
-fn slashed(path: &Path) -> KResult<String> {
+pub(super) fn slashed(path: &Path) -> KResult<String> {
     let text = path
         .to_str()
         .ok_or_else(|| KError::Invalid("local path is not valid UTF-8".into()))?;
@@ -174,40 +152,6 @@ fn slashed(path: &Path) -> KResult<String> {
         text.strip_prefix(r"\\?\").unwrap_or(text).to_owned()
     };
     Ok(text.replace('\\', "/"))
-}
-
-/// A path left as written (UNC, device, stream, DOS name, unresolvable): `Special`, unless it
-/// reaches Moorline's files. Moorline wins: those are off limits by any spelling.
-fn special(path: &str, moorline: &MoorlinePaths) -> LocalPath {
-    let reaches_moorline = drive_path_of(path).is_some_and(|drive| drive_in(&drive, moorline))
-        || moorline.named_in(&special_names(path));
-    LocalPath {
-        path: path.replace('\\', "/"),
-        kind: if reaches_moorline {
-            LocalPathKind::Moorline
-        } else {
-            LocalPathKind::Special
-        },
-        is_dir: false,
-    }
-}
-
-/// The drive path under a prefix or a stream is Moorline's, canonical or as written.
-fn drive_in(drive: &str, moorline: &MoorlinePaths) -> bool {
-    let Some(lexical) = windows_lexical(Path::new(drive)) else {
-        return false;
-    };
-    // Resolving opens every folder on the way: a DOS device name there would open the device.
-    let canonical = if has_dos_device(drive) {
-        None
-    } else {
-        resolve(&lexical)
-    };
-    [canonical, Some(lexical)]
-        .into_iter()
-        .flatten()
-        .filter_map(|path| slashed(&path).ok())
-        .any(|text| moorline.contains(&text))
 }
 
 /// A device or kernel path on Unix, a network path on Windows.

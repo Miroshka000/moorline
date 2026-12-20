@@ -4,6 +4,7 @@
 
 mod canonical;
 mod moorline_dirs;
+mod special;
 #[cfg(test)]
 mod tests;
 mod walk;
@@ -11,4 +12,5 @@ mod windows_path;
 
 pub use canonical::*;
 pub use moorline_dirs::*;
+pub use special::new_local_path;
 pub use walk::*;
