@@ -26,14 +26,23 @@ pub fn new_local_path(path: &str, moorline: &MoorlinePaths) -> LocalPath {
             path: text,
             is_dir: false,
         },
-        None => special(path, moorline),
+        None => special_path(path, moorline, Resolve::No),
     }
+}
+
+/// Whether the file system may be asked about a path (blocking; never for a path a copy will
+/// create, which is checked on the async side).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Resolve {
+    Yes,
+    No,
 }
 
 /// A path left as written (UNC, device, stream, DOS name, unresolvable): `Special`, unless it
 /// reaches Moorline's files. Moorline wins: those are off limits by any spelling.
-pub(super) fn special(path: &str, moorline: &MoorlinePaths) -> LocalPath {
-    let reaches_moorline = drive_path_of(path).is_some_and(|drive| drive_in(&drive, moorline))
+pub(super) fn special_path(path: &str, moorline: &MoorlinePaths, resolve: Resolve) -> LocalPath {
+    let reaches_moorline = drive_path_of(path)
+        .is_some_and(|drive| drive_in(&drive, moorline, resolve))
         || moorline.named_in(&special_names(path));
     LocalPath {
         path: path.replace('\\', "/"),
@@ -47,12 +56,12 @@ pub(super) fn special(path: &str, moorline: &MoorlinePaths) -> LocalPath {
 }
 
 /// The drive path under a prefix or a stream is Moorline's, canonical or as written.
-fn drive_in(drive: &str, moorline: &MoorlinePaths) -> bool {
+fn drive_in(drive: &str, moorline: &MoorlinePaths, may_resolve: Resolve) -> bool {
     let Some(lexical) = windows_lexical(Path::new(drive)) else {
         return false;
     };
     // Resolving opens every folder on the way: a DOS device name there would open the device.
-    let canonical = if has_dos_device(drive) {
+    let canonical = if may_resolve == Resolve::No || has_dos_device(drive) {
         None
     } else {
         resolve(&lexical)

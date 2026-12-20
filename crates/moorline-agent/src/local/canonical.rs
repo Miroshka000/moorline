@@ -3,7 +3,7 @@
 //! was checked is what is copied.
 
 use super::MoorlinePaths;
-use super::special::special;
+use super::special::{Resolve, special_path};
 use super::windows_path::{is_windows_special, windows_lexical};
 use crate::error::AgentError;
 use moorline_api::agent::LocalPathKind;
@@ -30,7 +30,7 @@ pub struct LocalPath {
 pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> Result<LocalPath, AgentError> {
     let expanded = expand_home(raw)?;
     if cfg!(windows) && is_windows_special(&expanded) {
-        return Ok(special(&expanded, moorline));
+        return Ok(special_path(&expanded, moorline, Resolve::Yes));
     }
     let path = PathBuf::from(&expanded);
     if !path.is_absolute() {
@@ -42,7 +42,7 @@ pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> Result<LocalPa
         Some(path)
     };
     let Some(canonical) = lexical.as_deref().and_then(resolve) else {
-        return Ok(special(&expanded, moorline));
+        return Ok(special_path(&expanded, moorline, Resolve::Yes));
     };
     let text = slashed(&canonical)?;
     let is_dir = std::fs::metadata(&canonical).is_ok_and(|m| m.is_dir());
