@@ -9,6 +9,7 @@
 //! - [`core`]     — the `Core`: every service as a trait object, plus `CoreConfig`
 //! - [`ids`]      — typed UUID ids
 //! - [`model`]    — persisted domain objects (hosts, identities, snippets, …)
+//! - [`paths`]    — names of Moorline's files and folders on disk
 //! - [`secret`]   — zeroizing secret wrappers
 //! - [`shell`]    — validators and quoting for everything that goes into a remote command
 //! - [`error`]    — the one error type crossing crate boundaries
@@ -32,6 +33,7 @@ pub mod ids;
 pub mod interact;
 pub mod ipc;
 pub mod model;
+pub mod paths;
 pub mod secret;
 pub mod settings;
 pub mod sftp;
@@ -39,6 +41,8 @@ pub mod shell;
 pub mod ssh;
 pub mod store;
 pub mod term;
+#[cfg(test)]
+mod test_corpus;
 
 pub use error::{Candidate, KError, KResult};
 

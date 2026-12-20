@@ -36,10 +36,8 @@ pub struct ForwardSpec {
     pub auto_start: bool,
     pub label: Option<String>,
     /// MCP client that opened the forward; `None` = the user. Agents may close only their own.
-    #[serde(default)]
     pub created_by: Option<String>,
     /// The manager closes the forward at this moment (agent forwards always have one).
-    #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
 }
 

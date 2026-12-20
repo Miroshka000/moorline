@@ -33,13 +33,9 @@ pub enum CallPart {
         class: ToolClass,
         subject: String,
     },
-    /// A file on this machine that the call reads (`write == false`) or writes. `path` is
-    /// canonical, with `/` separators.
-    Local {
-        path: String,
-        kind: LocalPathKind,
-        write: bool,
-    },
+    /// A file on this machine that the call reads or writes. `path` is canonical, with `/`
+    /// separators.
+    Local { path: String, kind: LocalPathKind },
 }
 
 /// A tool call as the policy sees it. A call without parts (a listing) is allowed; its

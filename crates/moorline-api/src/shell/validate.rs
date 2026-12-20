@@ -103,7 +103,7 @@ fn identifier<'a>(value: &'a str, what: &str, allowed: impl Fn(char) -> bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::corpus::INJECTIONS;
+    use crate::test_corpus;
 
     #[test]
     fn validators_accept_ordinary_names() {
@@ -133,8 +133,11 @@ mod tests {
     #[test]
     fn validators_reject_injections_options_and_junk() {
         let too_long = "a".repeat(MAX_IDENT_LEN + 1);
-        let junk = INJECTIONS.iter().copied().chain(["", too_long.as_str()]);
-        for value in junk {
+        let junk = test_corpus::all()
+            .map(str::to_owned)
+            .chain(["".to_owned(), too_long])
+            .collect::<Vec<_>>();
+        for value in &junk {
             assert!(systemd_unit(value).is_err(), "unit {value:?}");
             assert!(docker_container(value).is_err(), "container {value:?}");
             assert!(image_ref(value).is_err(), "image {value:?}");

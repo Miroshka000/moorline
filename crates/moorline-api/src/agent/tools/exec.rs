@@ -13,7 +13,7 @@ pub struct ExecReq {
     pub timeout_secs: Option<u64>,
     /// Default 20s. Longer runs return a job instead of blocking. Set 0 to always return a job.
     pub background_after_secs: Option<u64>,
-    /// Run with `sudo -n` (never prompts for a password). Always asks the user.
+    /// Run with `sudo -n` (never prompts for a password); the call counts as Dangerous.
     #[serde(default)]
     pub sudo: bool,
     pub stdin: Option<String>,

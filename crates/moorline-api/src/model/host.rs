@@ -43,24 +43,23 @@ pub struct Host {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProxySpec {
-    Socks5 {
-        address: String,
-        port: u16,
-        username: Option<String>,
-        /// `Password` identity holding the proxy password.
-        #[serde(default)]
-        identity: Option<IdentityId>,
-    },
-    Http {
-        address: String,
-        port: u16,
-        username: Option<String>,
-        /// `Password` identity holding the proxy password.
-        #[serde(default)]
-        identity: Option<IdentityId>,
-    },
+    Socks5(ProxyServer),
+    /// HTTP `CONNECT`.
+    Http(ProxyServer),
     /// `ProxyCommand` — executed locally, stdio becomes the transport.
-    Command { command: String },
+    Command {
+        command: String,
+    },
+}
+
+/// A SOCKS5 or HTTP proxy in front of the host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProxyServer {
+    pub address: String,
+    pub port: u16,
+    pub username: Option<String>,
+    /// `Password` identity holding the proxy password.
+    pub identity: Option<IdentityId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

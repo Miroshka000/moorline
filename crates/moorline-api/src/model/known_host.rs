@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 /// different bastions never collide; `endpoint` alone keys quick connections and imported entries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KnownHost {
-    #[serde(default)]
     pub host: Option<HostId>,
     /// `host:port` as seen on the wire (after jump resolution); shown to the user.
     pub endpoint: String,

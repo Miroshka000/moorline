@@ -43,16 +43,13 @@ pub enum RuleTarget<'a> {
 pub struct PermissionRule {
     pub tool: ToolName,
     /// `None` covers the whole tool.
-    #[serde(default)]
     pub pattern: Option<String>,
     pub action: RuleAction,
     #[serde(default)]
     pub scope: RuleScope,
     /// Only calls from this MCP client (temporary grants are bound to the client that asked).
-    #[serde(default)]
     pub client: Option<String>,
     /// A temporary grant stops matching at this moment.
-    #[serde(default)]
     pub expires_at: Option<DateTime<Utc>>,
 }
 

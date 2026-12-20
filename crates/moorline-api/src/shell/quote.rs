@@ -7,17 +7,7 @@ pub fn quote_posix(word: &str) -> KResult<String> {
     if word.contains('\0') {
         return Err(invalid("argument", "contains NUL"));
     }
-    let mut quoted = String::with_capacity(word.len() + 2);
-    quoted.push('\'');
-    for c in word.chars() {
-        if c == '\'' {
-            quoted.push_str(r"'\''");
-        } else {
-            quoted.push(c);
-        }
-    }
-    quoted.push('\'');
-    Ok(quoted)
+    Ok(format!("'{}'", word.replace('\'', r"'\''")))
 }
 
 /// Quote every word and join them with spaces: one command line, e.g.
@@ -37,7 +27,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::corpus::INJECTIONS;
+    use crate::test_corpus;
 
     #[test]
     fn quote_wraps_in_single_quotes_and_escapes_quotes() {
@@ -51,7 +41,7 @@ mod tests {
 
     #[test]
     fn quoted_words_only_contain_quotes_as_escapes() {
-        for input in INJECTIONS {
+        for input in test_corpus::all() {
             let quoted = quote_posix(input).unwrap();
             assert!(
                 quoted.starts_with('\'') && quoted.ends_with('\''),
@@ -74,13 +64,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn real_sh_reads_quoted_words_back_unchanged() {
-        for input in INJECTIONS {
+        for input in test_corpus::all() {
             let script = format!("printf %s {}", quote_posix(input).unwrap());
             let out = std::process::Command::new("sh")
                 .args(["-c", &script])
                 .output()
                 .unwrap();
-            assert_eq!(String::from_utf8(out.stdout).unwrap(), *input);
+            assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
         }
     }
 }

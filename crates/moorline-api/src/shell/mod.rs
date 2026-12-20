@@ -8,8 +8,6 @@
 //! Quoting assumes a POSIX-style login shell (sh, bash, zsh, dash, ksh, fish). For hosts whose
 //! login shell is csh/tcsh or PowerShell, `moorline-ssh` runs the command as `sh -c '<quoted>'`.
 
-#[cfg(test)]
-mod corpus;
 mod quote;
 mod validate;
 

@@ -1,6 +1,6 @@
 /// Characters that let a shell chain, substitute, redirect, expand or escape. A command with
 /// any of them (or a control character such as a newline) is not simple.
-const SHELL_METACHARACTERS: &[char] = &[
+pub const SHELL_METACHARACTERS: &[char] = &[
     ';', '&', '|', '$', '`', '<', '>', '(', ')', '\\', '\'', '"', '{', '}', '[', ']', '*', '?',
     '!', '^',
 ];
@@ -16,47 +16,23 @@ pub fn is_simple_command(command: &str) -> bool {
 /// Trims and collapses runs of spaces and tabs to one space, for matching commands. Newlines
 /// stay: `a\nb` is two commands and must never compare equal to `a b`.
 pub fn normalize_command(command: &str) -> String {
-    let mut normalized = String::with_capacity(command.len());
-    let mut pending_space = false;
-    for c in command.trim_matches([' ', '\t']).chars() {
-        if c == ' ' || c == '\t' {
-            pending_space = true;
-            continue;
-        }
-        if pending_space {
-            normalized.push(' ');
-            pending_space = false;
-        }
-        normalized.push(c);
-    }
-    normalized
+    command
+        .split([' ', '\t'])
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_corpus::SHELL_SYNTAX;
 
     #[test]
     fn simple_command_rejects_shell_syntax() {
         assert!(is_simple_command("systemctl status nginx"));
         assert!(is_simple_command("df -h ~"));
-        for cmd in [
-            "ls; rm -rf ~",
-            "ls && rm -rf ~",
-            "ls | sh",
-            "echo $(id)",
-            "echo `id`",
-            "cat < /etc/shadow",
-            "echo x > /etc/passwd",
-            "ls\nrm -rf ~",
-            "ls\rrm",
-            "rm -rf {a,b}",
-            "rm *",
-            "echo 'x'",
-            r"ls \; rm",
-            "",
-            "   ",
-        ] {
+        for cmd in SHELL_SYNTAX.iter().copied().chain(["", "   "]) {
             assert!(!is_simple_command(cmd), "{cmd:?}");
         }
     }

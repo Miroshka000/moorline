@@ -42,7 +42,6 @@ fn local(kind: LocalPathKind, path: &str) -> CallPart {
     CallPart::Local {
         path: path.into(),
         kind,
-        write: true,
     }
 }
 

@@ -25,7 +25,7 @@ fn evaluate_part(
             class,
             subject,
         } => evaluate_remote(settings, call, host, *class, subject, now),
-        CallPart::Local { path, kind, .. } => evaluate_local(settings, call, path, *kind, now),
+        CallPart::Local { path, kind } => evaluate_local(settings, call, path, *kind, now),
     }
 }
 
@@ -89,14 +89,16 @@ fn evaluate_local(
     }
 }
 
+/// The mode's own answer. Reached only after hidden hosts, read-only refusals and Dangerous
+/// questions were settled above.
 fn mode_default(mode: AgentMode, class: ToolClass) -> Decision {
-    match (mode, class) {
-        (AgentMode::Hidden, _) => Decision::Deny(DenyReason::HostHidden),
-        (_, ToolClass::Read) | (AgentMode::Bypass, _) => Decision::Allow,
-        (AgentMode::ReadOnly, _) => Decision::Deny(DenyReason::ReadOnly),
-        (_, ToolClass::Dangerous) => Decision::Ask { grantable: false },
-        (AgentMode::AutoEdits, ToolClass::Write) => Decision::Allow,
-        (AgentMode::Ask | AgentMode::AutoEdits, _) => Decision::Ask { grantable: true },
+    let runs = class == ToolClass::Read
+        || mode == AgentMode::Bypass
+        || (mode == AgentMode::AutoEdits && class == ToolClass::Write);
+    if runs {
+        Decision::Allow
+    } else {
+        Decision::Ask { grantable: true }
     }
 }
 

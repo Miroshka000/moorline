@@ -34,7 +34,4 @@ pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const SOCKET_FILE_NAME: &str = "agent.sock";
 /// Windows pipe name prefix; the current user's SID completes it.
 pub const PIPE_NAME_PREFIX: &str = r"\\.\pipe\moorline-agent-";
-/// Token file name inside `<config_dir>/moorline/`.
-pub const TOKEN_FILE_NAME: &str = "agent.token";
-/// File inside `<config_dir>/moorline/` with the absolute path of the `moorline` binary.
-pub const APP_PATH_FILE_NAME: &str = "app_path";
+// Token and app path file names: see `crate::paths`.
