@@ -122,3 +122,22 @@ fn minimal_requests_deserialize() {
     parses::<ForwardCloseReq>(json!({"forward": job}));
     parses::<AuditTailReq>(json!({}));
 }
+
+#[test]
+fn shell_syntax_in_identifiers_is_rejected_before_any_tool_runs() {
+    let rejected = [
+        serde_json::from_value::<ServiceReq>(json!({"host": "web", "unit": "x; reboot"})).is_err(),
+        serde_json::from_value::<DockerLogsReq>(json!({"host": "web", "container": "$(id)"}))
+            .is_err(),
+        serde_json::from_value::<FsReadReq>(json!({"host": "web", "path": "etc/passwd"})).is_err(),
+        serde_json::from_value::<DockerImageReq>(
+            json!({"host": "web", "action": {"action": "pull", "image": "app;reboot"}}),
+        )
+        .is_err(),
+        serde_json::from_value::<LogsReq>(
+            json!({"host": "web", "source": {"source": "journal"}, "since": "1h; reboot"}),
+        )
+        .is_err(),
+    ];
+    assert!(rejected.iter().all(|r| *r), "{rejected:?}");
+}

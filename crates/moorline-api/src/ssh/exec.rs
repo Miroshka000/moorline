@@ -1,4 +1,5 @@
 use crate::KResult;
+use crate::shell::{EnvName, RemotePath};
 use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,10 +14,10 @@ use tokio::sync::oneshot;
 pub struct ExecRequest {
     pub command: String,
     /// Run in this directory: `cd -- <quoted cwd> && …`.
-    pub cwd: Option<String>,
-    /// Exported before the command (names checked by `shell::env_name`, values quoted), because
-    /// sshd usually ignores SSH `env` requests.
-    pub env: BTreeMap<String, String>,
+    pub cwd: Option<RemotePath>,
+    /// Exported before the command (values quoted), because sshd usually ignores SSH `env`
+    /// requests.
+    pub env: BTreeMap<EnvName, String>,
     /// Bytes written to stdin, then EOF.
     pub stdin: Option<String>,
     /// On timeout the remote process group is killed and the call fails with `KError::Timeout`.

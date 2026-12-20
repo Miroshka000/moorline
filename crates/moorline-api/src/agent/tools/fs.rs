@@ -1,13 +1,14 @@
 use super::{HostRef, MAX_LIST_LIMIT};
 use crate::agent::ToolClass;
 use crate::sftp::FileEntry;
+use crate::shell::RemotePath;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FsListReq {
     pub host: HostRef,
-    pub path: String,
+    pub path: RemotePath,
     #[serde(default)]
     pub show_hidden: bool,
     pub cursor: Option<String>,
@@ -27,7 +28,7 @@ pub struct FsListResult {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FsReadReq {
     pub host: HostRef,
-    pub path: String,
+    pub path: RemotePath,
     /// First line to return, counted from 0. Ignored when `cursor` is given.
     #[serde(default)]
     pub offset_line: u64,
@@ -58,7 +59,7 @@ pub struct FsReadResult {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FsWriteReq {
     pub host: HostRef,
-    pub path: String,
+    pub path: RemotePath,
     /// Text, or base64 when `is_base64`.
     pub content: String,
     #[serde(default)]
@@ -74,22 +75,22 @@ pub struct FsWriteReq {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum FsOp {
     Mkdir {
-        path: String,
+        path: RemotePath,
         #[serde(default)]
         recursive: bool,
     },
     /// Recursive removal never follows symlinks.
     Remove {
-        path: String,
+        path: RemotePath,
         #[serde(default)]
         recursive: bool,
     },
     Rename {
-        from: String,
-        to: String,
+        from: RemotePath,
+        to: RemotePath,
     },
     Chmod {
-        path: String,
+        path: RemotePath,
         mode: u32,
     },
 }
@@ -120,7 +121,7 @@ mod tests {
 
     #[test]
     fn only_recursive_remove_is_dangerous() {
-        let path = || "/srv/x".to_owned();
+        let path = || RemotePath::new("/srv/x").unwrap();
         let remove = |recursive| FsOp::Remove {
             path: path(),
             recursive,

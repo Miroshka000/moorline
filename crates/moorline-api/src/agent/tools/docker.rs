@@ -1,5 +1,6 @@
 use super::HostRef;
 use crate::agent::ToolClass;
+use crate::shell::{DockerName, ImageRef, RemotePath, Since};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,12 +26,11 @@ pub struct Container {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DockerLogsReq {
     pub host: HostRef,
-    pub container: String,
+    pub container: DockerName,
     /// Last lines to return.
     #[serde(default = "super::limits::default_log_lines")]
     pub tail: u32,
-    /// `30m`, `2h`, `1d`, `2026-12-20`, `2026-12-20 14:05` or RFC 3339.
-    pub since: Option<String>,
+    pub since: Option<Since>,
     /// Plain substring, applied by moorline after reading.
     pub grep: Option<String>,
 }
@@ -49,7 +49,7 @@ pub enum ContainerAction {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DockerContainerReq {
     pub host: HostRef,
-    pub container: String,
+    pub container: DockerName,
     pub action: ContainerAction,
 }
 
@@ -66,25 +66,25 @@ pub struct DockerImage {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ImageAction {
     Pull {
-        image: String,
+        image: ImageRef,
     },
     Push {
-        image: String,
+        image: ImageRef,
     },
     Remove {
-        image: String,
+        image: ImageRef,
         #[serde(default)]
         force: bool,
     },
     Tag {
-        source: String,
-        target: String,
+        source: ImageRef,
+        target: ImageRef,
     },
     /// `docker build` in `context_dir` on the host.
     Build {
-        context_dir: String,
-        tag: String,
-        dockerfile: Option<String>,
+        context_dir: RemotePath,
+        tag: ImageRef,
+        dockerfile: Option<RemotePath>,
     },
     Prune {
         #[serde(default)]
@@ -113,11 +113,11 @@ pub enum ComposeAction {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DockerComposeReq {
     pub host: HostRef,
-    pub project_dir: String,
+    pub project_dir: RemotePath,
     pub action: ComposeAction,
     /// Empty = every service of the project.
     #[serde(default)]
-    pub services: Vec<String>,
+    pub services: Vec<DockerName>,
 }
 
 /// `docker save | docker load` streamed host→host through moorline, no registry, no temp files.
@@ -125,7 +125,7 @@ pub struct DockerComposeReq {
 pub struct DockerImageTransferReq {
     pub from: HostRef,
     pub to: HostRef,
-    pub image: String,
+    pub image: ImageRef,
 }
 
 impl ContainerAction {
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn image_actions_follow_the_class_table() {
-        let image = || "app:1".to_owned();
+        let image = || ImageRef::new("app:1").unwrap();
         for (action, class) in [
             (ImageAction::Pull { image: image() }, ToolClass::Write),
             (
@@ -198,7 +198,7 @@ mod tests {
             ),
             (
                 ImageAction::Build {
-                    context_dir: "/srv/app".into(),
+                    context_dir: RemotePath::new("/srv/app").unwrap(),
                     tag: image(),
                     dockerfile: None,
                 },

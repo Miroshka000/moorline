@@ -1,6 +1,7 @@
 use super::HostRef;
 use crate::ids::TransferId;
 use crate::sftp::ConflictPolicy;
+use crate::shell::RemotePath;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEndpoint {
     Local { path: String },
-    Remote { host: HostRef, path: String },
+    Remote { host: HostRef, path: RemotePath },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

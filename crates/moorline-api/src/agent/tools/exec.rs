@@ -1,5 +1,6 @@
 use super::{HostRef, MAX_COMMAND_BYTES};
 use crate::ids::JobId;
+use crate::shell::RemotePath;
 use crate::ssh::ExecOutput;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,7 @@ pub struct ExecReq {
     pub host: HostRef,
     #[schemars(length(max = MAX_COMMAND_BYTES))]
     pub command: String,
-    pub cwd: Option<String>,
+    pub cwd: Option<RemotePath>,
     /// Seconds before the remote processes are killed.
     #[serde(default = "super::limits::default_exec_timeout_secs")]
     pub timeout_secs: u64,

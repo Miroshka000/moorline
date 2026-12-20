@@ -1,12 +1,13 @@
 use super::HostRef;
 use crate::agent::ToolClass;
+use crate::shell::{RemotePath, Since, SystemdUnit};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ServiceReq {
     pub host: HostRef,
-    pub unit: String,
+    pub unit: SystemdUnit,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -34,7 +35,7 @@ pub enum ServiceAction {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ServiceActionReq {
     pub host: HostRef,
-    pub unit: String,
+    pub unit: SystemdUnit,
     pub action: ServiceAction,
 }
 
@@ -42,16 +43,15 @@ pub struct ServiceActionReq {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum LogSource {
-    Journal { unit: Option<String> },
-    File { path: String },
+    Journal { unit: Option<SystemdUnit> },
+    File { path: RemotePath },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct LogsReq {
     pub host: HostRef,
     pub source: LogSource,
-    /// `30m`, `2h`, `1d`, `2026-12-20`, `2026-12-20 14:05` or RFC 3339.
-    pub since: Option<String>,
+    pub since: Option<Since>,
     /// Last lines to return.
     #[serde(default = "super::limits::default_log_lines")]
     pub lines: u32,
