@@ -74,13 +74,39 @@ fn date_ok(args: &[&str]) -> bool {
     formats.len() <= 1 && DATE.accepts(&flags)
 }
 
-/// `ps` has no option that writes: its words only select and format.
+/// `ps` long options that take the next word as their value.
+const PS_VALUED: &[&str] = &["--format", "--pid", "--ppid", "--user", "--sort", "--cols"];
+/// `ps` short options that take the next word as their value, also at the end of a cluster
+/// (`-eo pid,comm`).
+const PS_VALUED_SHORT: &str = "oOpqUuGgCt";
+
+/// The next word is the value of `arg`.
+fn ps_value_follows(arg: &str) -> bool {
+    match arg.strip_prefix('-') {
+        Some(long) if long.starts_with('-') => PS_VALUED.contains(&arg),
+        Some(short) => short
+            .chars()
+            .last()
+            .is_some_and(|c| PS_VALUED_SHORT.contains(c)),
+        None => false,
+    }
+}
+
+/// `ps` has no option that writes, but its BSD `e` prints every process's environment (secrets
+/// included): a word of BSD options with an `e` is not Read.
 fn ps_ok(args: &[&str]) -> bool {
-    args.iter().all(|arg| {
-        arg.chars().all(|c| {
+    let mut value_next = false;
+    for arg in args {
+        let plain = arg.chars().all(|c| {
             c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ',' | ':' | '=' | '+' | '%' | '.')
-        })
-    })
+        });
+        let bsd_options = !value_next && !arg.starts_with('-');
+        if !plain || (bsd_options && arg.contains('e')) {
+            return false;
+        }
+        value_next = ps_value_follows(arg);
+    }
+    true
 }
 
 /// `top` only in batch mode with a bounded number of iterations (`top -bn1`).

@@ -1,7 +1,7 @@
 //! The tail of a remote log file over SFTP: read backwards from the end in chunks, grep and
 //! `since` applied here, so a big log is never read whole and no shell is involved.
 
-use crate::output::{last_lines, redacted};
+use crate::output::{MAX_LOG_SCAN_LINES, last_lines, redacted};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, TextResult};
 use moorline_api::sftp::{FileKind, RemoteFs};
@@ -29,7 +29,7 @@ pub async fn tail_file(
     query: &TailQuery<'_>,
 ) -> KResult<TextResult> {
     let mut lines = BackwardLines::open(fs, path).await?;
-    let wanted = query.count as usize;
+    let wanted = query.count.min(MAX_LOG_SCAN_LINES) as usize;
     let mut found: Vec<String> = Vec::new();
     while found.len() < wanted {
         let Some(line) = lines.next().await? else {
@@ -40,7 +40,7 @@ pub async fn tail_file(
             break;
         }
         if query.grep.is_none_or(|g| line.contains(g)) {
-            found.push(redacted(&line));
+            found.push(line);
         }
     }
     found.reverse();
@@ -60,7 +60,7 @@ struct BackwardLines<'a> {
     end: u64,
     /// The start of a line whose beginning lies in the unread part.
     pending: Vec<u8>,
-    /// Complete lines of the chunks read, oldest first.
+    /// Complete lines of the chunks read, oldest first, redacted.
     ready: Vec<String>,
 }
 
@@ -121,10 +121,14 @@ impl<'a> BackwardLines<'a> {
                 self.pending = first.to_vec();
             }
         }
-        self.ready = pieces
-            .iter()
-            .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect();
+        // Whole lines are redacted together: a key spread over lines (and cut by a chunk at
+        // a line, which the key rules see as an open or a closed half) never shows a line.
+        self.ready = if pieces.is_empty() {
+            Vec::new()
+        } else {
+            let whole = String::from_utf8_lossy(&pieces.join(&b'\n')).into_owned();
+            redacted(&whole).split('\n').map(str::to_owned).collect()
+        };
         Ok(())
     }
 

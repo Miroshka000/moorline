@@ -2,7 +2,6 @@ use super::contents::{Contents, Inside};
 use super::side::Side;
 use crate::call::CallPlan;
 use crate::service::AgentServiceImpl;
-use crate::sync::lock;
 use moorline_api::agent::{
     AgentEndpoint, CallContext, ToolClass, ToolName, TransferReq, TransferStatusReq,
 };
@@ -39,7 +38,8 @@ impl AgentServiceImpl {
         };
         let result = self.transfers.start(spec).await;
         if let Ok(id) = &result {
-            lock(&self.own_transfers).insert(*id, cx.client.clone());
+            let hosts = plan.hosts.iter().map(|h| h.id).collect();
+            self.own_transfers.add(*id, &cx.client, hosts);
         }
         self.gate.finish(cx, &plan, ticket, result).await
     }
@@ -92,13 +92,13 @@ impl AgentServiceImpl {
     ) -> KResult<TransferProgress> {
         let plan = CallPlan::new(ToolName::TransferStatus, req.transfer.to_string());
         let ticket = self.gate.pass(cx, &plan);
-        let own = lock(&self.own_transfers)
-            .get(&req.transfer)
-            .is_some_and(|client| *client == cx.client);
-        let result = own
-            .then(|| self.transfers.status(req.transfer))
-            .flatten()
-            .ok_or_else(|| KError::NotFound(format!("transfer {}", req.transfer)));
+        let result = self.hidden_hosts().await.and_then(|hidden| {
+            self.own_transfers
+                .visible_to(req.transfer, &cx.client, &hidden)
+                .then(|| self.transfers.status(req.transfer))
+                .flatten()
+                .ok_or_else(|| KError::NotFound(format!("transfer {}", req.transfer)))
+        });
         self.gate.finish(cx, &plan, ticket, result).await
     }
 }

@@ -1,4 +1,4 @@
-use super::canonical::{canonical_or_lexical, same_path_text};
+use super::canonical::{canonical_or_lexical, is_inside, same_path_text};
 use moorline_api::paths::APP_DIR_NAME;
 use std::path::{Path, PathBuf};
 
@@ -56,17 +56,6 @@ impl MoorlinePaths {
     pub fn contains(&self, path: &str) -> bool {
         self.files.iter().any(|file| same_path_text(file, path))
             || self.dirs.iter().any(|dir| is_inside(dir, path))
-    }
-}
-
-/// `path` is `dir` or below it (not merely a longer name: `moorline-old` is not in `moorline`).
-fn is_inside(dir: &str, path: &str) -> bool {
-    if same_path_text(dir, path) {
-        return true;
-    }
-    match (path.get(..dir.len()), path.get(dir.len()..)) {
-        (Some(head), Some(rest)) => rest.starts_with('/') && same_path_text(dir, head),
-        _ => false,
     }
 }
 

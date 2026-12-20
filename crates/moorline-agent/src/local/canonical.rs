@@ -98,6 +98,17 @@ pub fn same_path_text(a: &str, b: &str) -> bool {
     }
 }
 
+/// `path` is `dir` or below it (not merely a longer name: `moorline-old` is not in `moorline`).
+pub(super) fn is_inside(dir: &str, path: &str) -> bool {
+    if same_path_text(dir, path) {
+        return true;
+    }
+    match (path.get(..dir.len()), path.get(dir.len()..)) {
+        (Some(head), Some(rest)) => rest.starts_with('/') && same_path_text(dir, head),
+        _ => false,
+    }
+}
+
 /// The real path of the longest existing prefix of `path` plus the rest of it. `None` when
 /// even that cannot be resolved (no such drive, no permission).
 fn resolve(path: &Path) -> Option<PathBuf> {

@@ -2,7 +2,7 @@ use super::file_tail::{TailQuery, tail_file};
 use super::since::{journal_since, since_time};
 use crate::call::CallPlan;
 use crate::files::{PathCall, PathPart};
-use crate::output::{DEFAULT_LOG_SCAN_LINES, grep_tail};
+use crate::output::{grep_tail, scan_lines};
 use crate::remote::LastLink;
 use crate::service::{AgentServiceImpl, succeeded};
 use chrono::Utc;
@@ -66,11 +66,7 @@ impl AgentServiceImpl {
         unit: Option<&SystemdUnit>,
         req: &LogsReq,
     ) -> KResult<TextResult> {
-        let scan = if req.grep.is_some() {
-            DEFAULT_LOG_SCAN_LINES.max(req.lines)
-        } else {
-            req.lines
-        };
+        let scan = scan_lines(req.lines, req.grep.is_some());
         let mut words: Vec<String> = [
             "journalctl",
             "--quiet",

@@ -1,5 +1,5 @@
 use super::JobCommand;
-use super::command::{exec_args, exec_command, exec_detail};
+use super::command::{exec_args, exec_command, exec_detail, invocation};
 use crate::call::CallPlan;
 use crate::policy::classify_exec;
 use crate::service::AgentServiceImpl;
@@ -26,9 +26,15 @@ impl AgentServiceImpl {
         }
         let class = classify_exec(&req.command, req.stdin.as_deref(), req.sudo);
         let subject = RemoteSubject::Command(req.command.clone());
-        let plan = self
+        let mut plan = self
             .on_host(cx, plan, &host, class, subject, Vec::new())
             .await?;
+        if let Some(whole) = invocation(&req) {
+            let subject = RemoteSubject::Command(whole);
+            plan = self
+                .on_host(cx, plan, &host, class, subject, Vec::new())
+                .await?;
+        }
         let ticket = self.gate.authorize(cx, &plan).await?;
         let result = self.start_exec(cx, &host, req).await;
         self.gate.finish(cx, &plan, ticket, result).await

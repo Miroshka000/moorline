@@ -1,7 +1,7 @@
 //! `fs_read` paging: by lines, within the result budget, over `read_range` so a file is never
 //! read whole. The cursor (`<byte>:<line>`) continues where a page ended.
 
-use crate::output::redacted;
+use crate::output::{inside_private_key, redacted_piece};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, FsReadReq, FsReadResult, MAX_FS_WRITE_BYTES};
@@ -15,6 +15,8 @@ const READ_CHUNK: u64 = 64 * 1024;
 const SCAN_CHUNK: u64 = 256 * 1024;
 /// Farthest `offset_line` is looked for from the start of a file.
 const MAX_LINE_SCAN_BYTES: u64 = 256 * 1024 * 1024;
+/// Bytes before a page searched for an open private key (keys are a few KiB).
+const KEY_CONTEXT_BYTES: u64 = 64 * 1024;
 
 pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResult<FsReadResult> {
     let entry = fs.stat(path).await?;
@@ -33,17 +35,26 @@ pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResul
     let max_lines = req.max_lines.max(1) as usize;
     let data = read_ahead(fs, path, start, size, max_lines).await?;
     let (mut used, lines) = page_end(&data, max_lines, DEFAULT_RESULT_BYTES);
-    let (content, is_base64) = match std::str::from_utf8(&data[..used]) {
-        Ok(text) => (redacted(text), false),
-        Err(error) if error.error_len().is_none() && error.valid_up_to() > 0 => {
-            // A character cut by the budget: the next page starts with it.
-            used = error.valid_up_to();
-            (redacted(&String::from_utf8_lossy(&data[..used])), false)
+    if let Err(error) = std::str::from_utf8(&data[..used])
+        && error.error_len().is_none()
+        && error.valid_up_to() > 0
+    {
+        // A character cut by the budget: the next page starts with it.
+        used = error.valid_up_to();
+    }
+    let page = &data[..used];
+    let (content, is_base64, redacted) = match std::str::from_utf8(page) {
+        Ok(text) => {
+            let inside_key = start > 0 && opens_key_before(fs, path, start).await?;
+            let content = redacted_piece(text, inside_key);
+            let changed = content != text;
+            (content, false, changed)
         }
-        Err(_) => (STANDARD.encode(&data[..used]), true),
+        Err(_) => (STANDARD.encode(page), true, false),
     };
     let end = start + used as u64;
-    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES;
+    // A hash of a file whose secrets were hidden would let them be guessed offline.
+    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES && !redacted;
     Ok(FsReadResult {
         path: path.to_owned(),
         total_size: size,
@@ -51,8 +62,16 @@ pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResul
         next_cursor: (end < size).then(|| format!("{end}:{}", first_line + lines)),
         content,
         is_base64,
-        sha256: whole.then(|| hex::encode(Sha256::digest(&data[..used]))),
+        sha256: whole.then(|| hex::encode(Sha256::digest(page))),
     })
+}
+
+/// The text just before `start` leaves a private key open: a page from there starts inside it,
+/// with no marker the redaction could see.
+async fn opens_key_before(fs: &dyn RemoteFs, path: &str, start: u64) -> KResult<bool> {
+    let from = start.saturating_sub(KEY_CONTEXT_BYTES);
+    let before = fs.read_range(path, from, start - from).await?;
+    Ok(inside_private_key(&String::from_utf8_lossy(&before)))
 }
 
 /// Reads from `start` until `max_lines` lines or the budget are in, or the file ends.

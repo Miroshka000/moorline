@@ -5,6 +5,7 @@
 mod approvals;
 mod classes;
 mod files;
+mod hardening;
 mod hosts_exec;
 mod rig;
 mod tools;

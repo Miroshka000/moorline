@@ -6,6 +6,8 @@ mod cancel;
 mod gate;
 mod plan;
 mod record;
+mod scope;
 
 pub use gate::*;
 pub use plan::*;
+pub use scope::audited_call;

@@ -98,6 +98,27 @@ fn links_and_junctions_into_moorline_folders_are_moorline() {
 }
 
 #[test]
+fn links_out_of_an_uploaded_folder_are_special() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("proj");
+    let keys = dir.path().join("keys");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::create_dir(&keys).unwrap();
+    link_folder(&keys, &project.join("outward"));
+    link_folder(&project.join("src"), &project.join("inward"));
+    let local = canonical(&project);
+    let entries = walk_local(&local, &MoorlinePaths::default(), 100).unwrap();
+    let kind = |name: &str| {
+        entries
+            .iter()
+            .find(|e| e.path.ends_with(name))
+            .map(|e| e.kind)
+    };
+    assert_eq!(kind("/outward"), Some(LocalPathKind::Special));
+    assert_eq!(kind("/inward"), Some(LocalPathKind::Regular));
+}
+
+#[test]
 fn walking_lists_nested_files_with_canonical_paths_and_stops_at_the_limit() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("proj");

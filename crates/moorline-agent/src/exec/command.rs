@@ -53,6 +53,22 @@ pub fn exec_detail(req: &ExecReq) -> String {
     detail
 }
 
+/// The whole invocation, when it is more than the command: allow rules and grants must match
+/// the working folder and stdin too, or a grant for `sh` with one script would run any other.
+pub fn invocation(req: &ExecReq) -> Option<String> {
+    if req.cwd.is_none() && req.stdin.is_none() {
+        return None;
+    }
+    let mut text = req.command.clone();
+    if let Some(cwd) = &req.cwd {
+        text.push_str(&format!("\n# cwd: {cwd}"));
+    }
+    if let Some(stdin) = &req.stdin {
+        text.push_str(&format!("\n# stdin:\n{stdin}"));
+    }
+    Some(text)
+}
+
 /// What the audit log keeps: the command and its context, the size of stdin but not its text.
 pub fn exec_args(req: &ExecReq) -> String {
     let mut args = req.command.clone();

@@ -4,9 +4,10 @@
 use crate::{AgentDeps, AgentServiceImpl};
 use moorline_api::KResult;
 use moorline_api::agent::{AgentSettings, CallContext, ToolName, dispatch};
+use moorline_api::interact::Interaction;
 use moorline_api::model::{AuditEntry, AuditOutcome};
 use moorline_api::shell::command_line;
-use moorline_testkit::{CannedOutput, FakeCore, ScriptedApprover};
+use moorline_testkit::{CannedOutput, FakeCore, FakeCoreBuilder, ScriptedApprover};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,8 +31,17 @@ impl Rig {
     }
 
     pub fn with(approver: ScriptedApprover) -> Self {
+        Self::built(approver, FakeCore::builder())
+    }
+
+    /// The app's dialogs answer like `interaction`.
+    pub fn with_interaction(approver: ScriptedApprover, interaction: Arc<dyn Interaction>) -> Self {
+        Self::built(approver, FakeCore::builder().interaction(interaction))
+    }
+
+    fn built(approver: ScriptedApprover, builder: FakeCoreBuilder) -> Self {
         let approver = Arc::new(approver);
-        let fake = FakeCore::builder().approver(approver.clone()).build();
+        let fake = builder.approver(approver.clone()).build();
         let dirs = tempfile::tempdir().expect("temp dir");
         let core = &fake.core;
         let agent = AgentServiceImpl::new(AgentDeps {

@@ -13,10 +13,12 @@ const PROGRAMS: &[&str] = &[
     "delgroup", "killall5", "sudo", "su", "doas", "pkexec", "run0",
 ];
 
-/// Commands that run the next word as the program; their own options are skipped.
+/// Commands that run the next word as the program; their own options are skipped. Shells and
+/// `eval` count too: with the quotes gone, `bash -c 'rm -rf /srv'` is `bash -c rm -rf /srv`.
 const WRAPPERS: &[&str] = &[
     "env", "nohup", "exec", "command", "builtin", "time", "nice", "ionice", "timeout", "stdbuf",
-    "xargs", "busybox", "setsid", "chrt", "taskset", "unbuffer", "watch", "flock",
+    "xargs", "busybox", "setsid", "chrt", "taskset", "unbuffer", "watch", "flock", "eval", "sh",
+    "bash", "dash", "zsh", "ksh", "mksh", "fish", "tcsh", "csh",
 ];
 
 /// Top-level folders whose recursive `chmod`/`chown` breaks a system.
@@ -250,6 +252,9 @@ mod tests {
             ":(){ :|:& };:",
             "x=$(reboot)",
             "timeout 5 shutdown now",
+            "bash -c 'rm -rf /srv'",
+            "sh -c reboot",
+            "eval 'systemctl stop nginx'",
         ] {
             assert!(is_dangerous(command), "{command}");
         }

@@ -1,6 +1,6 @@
 use super::parse::{JSON_LINES, containers};
 use crate::call::CallPlan;
-use crate::output::{DEFAULT_LOG_SCAN_LINES, grep_tail, redacted};
+use crate::output::{grep_tail, redacted, scan_lines};
 use crate::service::{AgentServiceImpl, SHORT_OUTPUT_BYTES, merged, succeeded};
 use crate::system::docker_since;
 use chrono::Utc;
@@ -61,11 +61,7 @@ impl AgentServiceImpl {
             .on_host(cx, plan, &host, ToolClass::Read, subject, Vec::new())
             .await?;
         let ticket = self.gate.authorize(cx, &plan).await?;
-        let scan = if req.grep.is_some() {
-            DEFAULT_LOG_SCAN_LINES.max(req.tail)
-        } else {
-            req.tail
-        };
+        let scan = scan_lines(req.tail, req.grep.is_some());
         let mut words = vec![
             "docker".to_owned(),
             "logs".into(),

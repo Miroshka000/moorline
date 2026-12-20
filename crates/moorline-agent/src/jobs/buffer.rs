@@ -1,8 +1,11 @@
+use crate::output::inside_private_key;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, JOB_OUTPUT_KEPT_BYTES};
 use std::collections::VecDeque;
 
 /// Bytes kept from the start of a stream: the head an `exec` result shows.
 const HEAD_BYTES: usize = DEFAULT_RESULT_BYTES;
+/// Bytes before a chunk searched for an open private key (keys are a few KiB).
+const KEY_CONTEXT_BYTES: usize = 64 * 1024;
 
 /// One output stream of a job: its first [`HEAD_BYTES`] and its last
 /// [`JOB_OUTPUT_KEPT_BYTES`]. Positions count bytes from the start of the stream, so a cursor
@@ -22,6 +25,8 @@ pub struct Chunk {
     pub next: u64,
     /// Part of what was asked for is no longer kept.
     pub missed: bool,
+    /// The chunk starts inside a private key: its first lines carry no marker.
+    pub inside_key: bool,
 }
 
 impl StreamBuffer {
@@ -68,11 +73,37 @@ impl StreamBuffer {
                 .collect()
         };
         let (text, used) = decode(&bytes);
+        let before = self.before(start, KEY_CONTEXT_BYTES);
         Chunk {
             text,
             next: start + used as u64,
             missed,
+            inside_key: inside_private_key(&String::from_utf8_lossy(&before)),
         }
+    }
+
+    /// Up to `len` kept bytes that end at `pos` (none right after bytes fell out).
+    fn before(&self, pos: u64, len: usize) -> Vec<u8> {
+        let head_end = self.head.len() as u64;
+        let tail_start = self.tail_start();
+        if pos <= head_end {
+            let end = usize::try_from(pos).unwrap_or(usize::MAX);
+            return self.head[end.saturating_sub(len)..end].to_vec();
+        }
+        if pos <= tail_start {
+            return Vec::new();
+        }
+        let end = usize::try_from(pos - tail_start)
+            .unwrap_or(usize::MAX)
+            .min(self.tail.len());
+        let start = end.saturating_sub(len);
+        let mut bytes: Vec<u8> = self.tail.range(start..end).copied().collect();
+        if start == 0 && tail_start == head_end {
+            // Nothing fell out: the head goes on right before the tail.
+            let from = self.head.len().saturating_sub(len - bytes.len());
+            bytes.splice(0..0, self.head[from..].iter().copied());
+        }
+        bytes
     }
 
     /// Everything kept, head and tail joined by a `…` line when bytes fell out between them.
@@ -145,6 +176,17 @@ mod tests {
         let last = buffer.read(total - 3, 16);
         assert_eq!((last.text.as_str(), last.missed), ("END", false));
         assert!(buffer.kept_text().contains("\n…\n"));
+    }
+
+    #[test]
+    fn a_chunk_from_inside_a_key_says_so() {
+        let mut buffer = StreamBuffer::default();
+        buffer.push(b"log\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n");
+        let at = buffer.total;
+        buffer.push(b"QUJD\n-----END OPENSSH PRIVATE KEY-----\nafter\n");
+        assert!(buffer.read(at, 16).inside_key);
+        assert!(!buffer.read(0, 16).inside_key);
+        assert!(!buffer.read(buffer.total, 16).inside_key);
     }
 
     #[test]

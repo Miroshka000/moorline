@@ -2,6 +2,7 @@ use super::CallPlan;
 use super::ask::ask;
 use super::cancel::CancelRecord;
 use super::record::{audit_record, deny_text, error_outcome};
+use super::scope::hand_over;
 use crate::sync::lock;
 use chrono::Utc;
 use moorline_api::agent::{
@@ -59,6 +60,8 @@ impl Gate {
     /// Decides `plan`. A refusal, a denial or a timeout is audited here and returned as the error.
     pub async fn authorize(&self, cx: &CallContext, plan: &CallPlan) -> KResult<Ticket> {
         let settings = self.settings_with_grants().await?;
+        // From here the question's and the ticket's guards record a cancel.
+        hand_over();
         let pass = match self.decide(&settings, cx, plan) {
             Decision::Allow => Pass::ByPolicy,
             Decision::Deny(reason) => return self.deny(cx, plan, &reason).await,
@@ -76,6 +79,7 @@ impl Gate {
 
     /// A ticket for a call that needs no decision (a lookup of the caller's own job).
     pub fn pass(&self, cx: &CallContext, plan: &CallPlan) -> Ticket {
+        hand_over();
         let record = audit_record(cx, plan, AuditOutcome::Cancelled);
         Ticket {
             pass: Pass::ByPolicy,
@@ -132,6 +136,7 @@ impl Gate {
     /// Appends the audit record. A failure is logged: the call's own result matters more to the
     /// caller, and the vault being locked shows in every other call too.
     pub async fn record(&self, cx: &CallContext, plan: &CallPlan, outcome: AuditOutcome) {
+        hand_over();
         if let Err(error) = self.audit.append(audit_record(cx, plan, outcome)).await {
             tracing::warn!(tool = %plan.tool, %error, "agent call not audited");
         }

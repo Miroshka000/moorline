@@ -1,6 +1,6 @@
 use super::state::output;
 use super::{JobEnd, JobState};
-use crate::output::redacted;
+use crate::output::redacted_piece;
 use crate::sync::{lock, publish};
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, JobStatus, JobStatusReq};
 use moorline_api::event::CoreEvent;
@@ -119,9 +119,9 @@ impl Jobs {
         Ok(JobStatus {
             job: req.job,
             running: state.end.is_none(),
-            stdout: redacted(&stdout.text),
+            stdout: redacted_piece(&stdout.text, stdout.inside_key),
             stdout_next: stdout.next,
-            stderr: redacted(&stderr.text),
+            stderr: redacted_piece(&stderr.text, stderr.inside_key),
             stderr_next: stderr.next,
             missed: stdout.missed || stderr.missed,
             // The output itself comes through the cursors above.

@@ -1,16 +1,17 @@
 use super::AgentDeps;
-use crate::call::Gate;
+use crate::call::{Gate, audited_call};
 use crate::jobs::Jobs;
 use crate::local::MoorlinePaths;
+use crate::transfer::OwnTransfers;
 use moorline_api::KResult;
-use moorline_api::agent::CallContext;
+use moorline_api::agent::{CallContext, ToolName};
 use moorline_api::forward::ForwardManager;
-use moorline_api::ids::{HostId, TransferId};
+use moorline_api::ids::HostId;
 use moorline_api::sftp::{RemoteFs, RemoteFsFactory, TransferEngine};
 use moorline_api::ssh::{ConnectOptions, SessionLease, SessionManager};
 use moorline_api::store::HostStore;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long connecting to a host for an agent call may take.
@@ -28,9 +29,7 @@ pub struct AgentServiceImpl {
     pub(crate) gate: Gate,
     pub(crate) jobs: Jobs,
     pub(crate) moorline: Arc<MoorlinePaths>,
-    /// Transfers agents started, by the client that started them: `transfer_status` shows no
-    /// other transfer.
-    pub(crate) own_transfers: Mutex<HashMap<TransferId, String>>,
+    pub(crate) own_transfers: OwnTransfers,
 }
 
 impl AgentServiceImpl {
@@ -52,8 +51,18 @@ impl AgentServiceImpl {
             transfers: deps.transfers,
             forwards: deps.forwards,
             moorline: Arc::new(moorline),
-            own_transfers: Mutex::new(HashMap::new()),
+            own_transfers: OwnTransfers::default(),
         }
+    }
+
+    /// Runs one tool call so that it is audited even when cancelled before it is decided.
+    pub(crate) async fn audited<T>(
+        &self,
+        cx: &CallContext,
+        tool: ToolName,
+        call: impl Future<Output = KResult<T>>,
+    ) -> KResult<T> {
+        audited_call(Arc::clone(&self.gate.audit), cx, tool, call).await
     }
 
     /// A session to `host`, shared with the UI, opened on behalf of the calling client.

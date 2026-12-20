@@ -1,4 +1,4 @@
-use super::canonical::{canonical_text, is_device_path};
+use super::canonical::{canonical_text, is_device_path, is_inside};
 use super::{LocalPath, MoorlinePaths};
 use moorline_api::agent::{LocalEntry, LocalPathKind};
 use moorline_api::{KError, KResult};
@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 
 /// Everything inside the local folder `root`, canonical like it: what a recursive copy reads or
 /// writes. Links (symlinks, junctions) are listed, not followed, as the transfer engine copies
-/// them; a link into Moorline's folders is `Moorline` all the same. Unreadable folders are
-/// skipped (the copy cannot read them either). More than `limit` entries is an error: the
-/// policy must see all of them. Blocking: call it from `spawn_blocking`.
+/// them; a link into Moorline's folders is `Moorline` all the same, and a link out of the
+/// folder is `Special` (it asks): should a copy ever follow it, what it reaches was never
+/// checked. Unreadable folders are skipped (the copy cannot read them either). More than `limit`
+/// entries is an error: the policy must see all of them. Blocking: call it from
+/// `spawn_blocking`.
 pub fn walk_local(
     root: &LocalPath,
     moorline: &MoorlinePaths,
@@ -26,7 +28,13 @@ pub fn walk_local(
             let Ok(file_type) = item.file_type() else {
                 continue;
             };
-            let kind = kind_of(&item.path(), &path, file_type.is_symlink(), moorline);
+            let kind = kind_of(
+                &item.path(),
+                &path,
+                file_type.is_symlink(),
+                &root.path,
+                moorline,
+            );
             if file_type.is_dir() && !file_type.is_symlink() {
                 folders.push((item.path(), path.clone()));
             }
@@ -41,16 +49,30 @@ pub fn walk_local(
     Ok(entries)
 }
 
-/// Moorline's own file, a link into Moorline's folders or a link to a device; else regular.
-fn kind_of(item: &Path, text: &str, is_link: bool, moorline: &MoorlinePaths) -> LocalPathKind {
+/// Moorline's own file or a link into Moorline's folders; a link to a device or out of `root`
+/// is special; else regular.
+fn kind_of(
+    item: &Path,
+    text: &str,
+    is_link: bool,
+    root: &str,
+    moorline: &MoorlinePaths,
+) -> LocalPathKind {
     if moorline.contains(text) {
         return LocalPathKind::Moorline;
     }
+    if !is_link {
+        return LocalPathKind::Regular;
+    }
     // A dangling link points nowhere: copying it copies nothing.
-    let target = is_link.then(|| canonical_text(item)).flatten();
-    match target {
-        Some(target) if moorline.contains(&target) => LocalPathKind::Moorline,
-        Some(target) if is_device_path(&target) => LocalPathKind::Special,
-        _ => LocalPathKind::Regular,
+    let Some(target) = canonical_text(item) else {
+        return LocalPathKind::Regular;
+    };
+    if moorline.contains(&target) {
+        LocalPathKind::Moorline
+    } else if is_device_path(&target) || !is_inside(root, &target) {
+        LocalPathKind::Special
+    } else {
+        LocalPathKind::Regular
     }
 }

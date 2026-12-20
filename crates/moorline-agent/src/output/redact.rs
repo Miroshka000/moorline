@@ -102,6 +102,35 @@ pub fn redacted(text: &str) -> String {
     redact(text).into_owned()
 }
 
+/// The text before a piece of a longer text ends inside a private key: its last `BEGIN … PRIVATE
+/// KEY` has no `END` after it. A piece read from there holds key lines without any marker.
+pub fn inside_private_key(before: &str) -> bool {
+    let last = |re: &Regex| re.find_iter(before).last().map(|m| m.start());
+    match (last(&PEM_BEGIN_RE), last(&PEM_END_RE)) {
+        (Some(begin), Some(end)) => begin > end,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// [`redacted`] for a piece of a longer text (a page, a chunk of output) that may start inside
+/// a private key: then everything up to the key's end is redacted too.
+pub fn redacted_piece(piece: &str, inside_key: bool) -> String {
+    if inside_key {
+        // A synthetic beginning lets the key rules take the piece's key lines along.
+        redacted(&format!("-----BEGIN PRIVATE KEY-----\n{piece}"))
+    } else {
+        redacted(piece)
+    }
+}
+
+static PEM_BEGIN_RE: LazyLock<Regex> =
+    // Invariant: a constant pattern, compiled by `pieces_inside_a_key_are_redacted`.
+    LazyLock::new(|| Regex::new(PEM_BEGIN).expect("constant key pattern"));
+static PEM_END_RE: LazyLock<Regex> =
+    // Invariant: a constant pattern, compiled by `pieces_inside_a_key_are_redacted`.
+    LazyLock::new(|| Regex::new(PEM_END).expect("constant key pattern"));
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +191,22 @@ mod tests {
             redact(&format!("{tail}\nafter")),
             format!("{REDACTED}\nafter")
         );
+    }
+
+    #[test]
+    fn pieces_inside_a_key_are_redacted() {
+        let lines: Vec<&str> = PEM.lines().collect();
+        let before = format!("{}\n{}\n", lines[0], lines[1]);
+        assert!(inside_private_key(&before));
+        assert!(!inside_private_key(PEM));
+        assert!(!inside_private_key("plain log"));
+        assert_eq!(redacted_piece(lines[2], true), REDACTED);
+        let rest = format!("{}\n{}\nnext line", lines[2], lines[3]);
+        assert_eq!(
+            redacted_piece(&rest, true),
+            format!("{REDACTED}\nnext line")
+        );
+        assert_eq!(redacted_piece("next line", false), "next line");
     }
 
     #[test]
