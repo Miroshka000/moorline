@@ -3502,15 +3502,19 @@ dependencies = [
 name = "moorline-vault"
 version = "0.1.0-beta.1"
 dependencies = [
+ "aes",
  "argon2",
  "async-trait",
  "base64 0.23.1",
+ "cbc",
  "chacha20poly1305",
  "chrono",
+ "des",
  "hex",
  "hkdf",
  "hmac",
  "keyring",
+ "md5",
  "moorline-api",
  "moorline-testkit",
  "rand 0.9.5",

@@ -1,5 +1,5 @@
-//! Store behaviour beyond the conformance suites: deletes that reach other records, damaged
-//! records, defaults.
+//! Store behaviour beyond the conformance suites: deletes that reach other records, damaged or
+//! removed records, defaults.
 
 mod support;
 
@@ -8,7 +8,7 @@ use moorline_api::KError;
 use moorline_api::agent::{AgentSettings, PermissionRule, RuleAction, RuleScope};
 use moorline_api::forward::{ForwardKind, ForwardSpec};
 use moorline_api::ids::{ForwardId, GroupId, HostId};
-use moorline_api::model::{Group, KnownHost};
+use moorline_api::model::{Group, Host, KnownHost};
 use moorline_testkit::fixtures::new_host;
 use support::TestVault;
 
@@ -46,6 +46,19 @@ fn group(name: &str, parent: Option<GroupId>) -> Group {
     }
 }
 
+/// Saves `host` with a forward and a trusted key of its own.
+async fn save_with_forward_and_key(tv: &TestVault, host: &Host) {
+    let hosts = &tv.parts.hosts;
+    hosts.upsert_host(host.clone()).await.unwrap();
+    let forwarded = hosts.upsert_forward(ForwardId::new(), forward(host.id));
+    forwarded.await.unwrap();
+    tv.parts
+        .known_hosts
+        .save(known(Some(host.id)))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn deleting_a_host_takes_its_forwards_and_trusted_keys() {
     let tv = TestVault::unlocked().await;
@@ -54,18 +67,7 @@ async fn deleting_a_host_takes_its_forwards_and_trusted_keys() {
         new_host("kept", "192.0.2.8"),
     );
     for host in [&doomed, &kept] {
-        tv.parts.hosts.upsert_host(host.clone()).await.unwrap();
-        let id = ForwardId::new();
-        tv.parts
-            .hosts
-            .upsert_forward(id, forward(host.id))
-            .await
-            .unwrap();
-        tv.parts
-            .known_hosts
-            .save(known(Some(host.id)))
-            .await
-            .unwrap();
+        save_with_forward_and_key(&tv, host).await;
     }
     tv.parts.known_hosts.save(known(None)).await.unwrap();
     tv.parts.hosts.delete_host(doomed.id).await.unwrap();
@@ -74,20 +76,10 @@ async fn deleting_a_host_takes_its_forwards_and_trusted_keys() {
     assert_eq!(forwards.len(), 1);
     assert_eq!(forwards[0].1.host, kept.id);
     let keys = &tv.parts.known_hosts;
-    assert!(
-        keys.lookup(Some(doomed.id), "192.0.2.7:22")
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        keys.lookup(Some(kept.id), "192.0.2.7:22")
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(keys.lookup(None, "192.0.2.7:22").await.unwrap().len(), 1);
+    let count = |host| async move { keys.lookup(host, "192.0.2.7:22").await.unwrap().len() };
+    assert_eq!(count(Some(doomed.id)).await, 0);
+    assert_eq!(count(Some(kept.id)).await, 1);
+    assert_eq!(count(None).await, 1);
 }
 
 #[tokio::test]
@@ -112,21 +104,65 @@ async fn deleting_a_group_ungroups_its_hosts_and_lifts_its_subgroups() {
     assert!(!groups.iter().any(|g| g.id == middle.id));
 }
 
+/// Agent settings with a deny rule, as the user saves them.
+fn denying_settings() -> AgentSettings {
+    let rule = PermissionRule::parse("exec(rm *)", RuleAction::Deny, RuleScope::All).unwrap();
+    AgentSettings {
+        rules: vec![rule],
+        ..AgentSettings::default()
+    }
+}
+
 #[tokio::test]
-async fn agent_settings_are_the_defaults_until_saved() {
+async fn a_new_vault_saves_the_default_agent_settings() {
     let tv = TestVault::unlocked().await;
     let settings = tv.parts.hosts.agent_settings().await.unwrap();
     assert_eq!(settings, AgentSettings::default());
+    let saved: i64 = tv
+        .raw()
+        .query_row(
+            "SELECT COUNT(*) FROM agent_settings WHERE deleted = 0 AND data IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved, 1, "the defaults are a sealed record from the start");
+}
+
+#[tokio::test]
+async fn removed_agent_settings_are_an_error_never_the_defaults() {
+    let tv = TestVault::unlocked().await;
+    let settings = denying_settings();
+    for removal in [
+        "UPDATE agent_settings SET deleted = 1",
+        "UPDATE agent_settings SET deleted = 1, data = NULL",
+        "DELETE FROM agent_settings",
+    ] {
+        tv.parts
+            .hosts
+            .set_agent_settings(settings.clone())
+            .await
+            .unwrap();
+        tv.raw().execute(removal, []).unwrap();
+        let read = tv.parts.hosts.agent_settings().await;
+        assert!(
+            matches!(read, Err(KError::Internal(_))),
+            "{removal}: {read:?}"
+        );
+    }
+    // Saving the settings again is how the user puts them back.
+    tv.parts
+        .hosts
+        .set_agent_settings(settings.clone())
+        .await
+        .unwrap();
+    assert_eq!(tv.parts.hosts.agent_settings().await.unwrap(), settings);
 }
 
 #[tokio::test]
 async fn damaged_agent_settings_are_an_error_never_the_defaults() {
     let tv = TestVault::unlocked().await;
-    let rule = PermissionRule::parse("exec(rm *)", RuleAction::Deny, RuleScope::All).unwrap();
-    let settings = AgentSettings {
-        rules: vec![rule],
-        ..AgentSettings::default()
-    };
+    let settings = denying_settings();
     tv.parts.hosts.set_agent_settings(settings).await.unwrap();
     let raw = tv.raw();
     let mut data: Vec<u8> = raw

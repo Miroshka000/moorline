@@ -206,6 +206,42 @@ fn assert_nothing_readable(tv: &TestVault, key_lines: &[String], when: &str) {
     }
 }
 
+/// Drops `tv`'s connection to the file and opens a new one, as the next start of the app does.
+async fn closed_and_reopened(tv: TestVault) -> TestVault {
+    let TestVault {
+        dir,
+        events,
+        keys,
+        parts,
+    } = tv;
+    drop(parts);
+    let parts = support::open(dir.path(), &events, &keys).await;
+    TestVault {
+        dir,
+        events,
+        keys,
+        parts,
+    }
+}
+
+/// The locked vault gives nothing out, and only the master password opens it again.
+async fn assert_only_the_master_opens(tv: &TestVault, host: &Host) {
+    let hosts = &tv.parts.hosts;
+    assert!(matches!(
+        hosts.host(host.id).await,
+        Err(KError::VaultLocked)
+    ));
+    let wrong = tv.parts.vault.unlock(secret("not the master"), false).await;
+    assert!(matches!(wrong, Err(KError::AuthFailed(_))));
+    assert!(matches!(hosts.hosts().await, Err(KError::VaultLocked)));
+
+    tv.parts.vault.unlock(secret(MASTER), false).await.unwrap();
+    assert_eq!(&hosts.host(host.id).await.unwrap(), host);
+    assert_eq!(tv.parts.identities.identities().await.unwrap().len(), 3);
+    let tail = tv.parts.audit.tail(1, None).await.unwrap();
+    assert_eq!(tail[0].record.args_summary, "p4raw-audit-command --flag");
+}
+
 #[tokio::test]
 async fn the_files_hold_no_readable_data() {
     let tv = TestVault::unlocked().await;
@@ -217,39 +253,12 @@ async fn the_files_hold_no_readable_data() {
     assert_nothing_readable(&tv, &lines, "while open");
 
     tv.parts.vault.lock().await.unwrap();
-    let TestVault {
-        dir,
-        events,
-        keys,
-        parts,
-    } = tv;
-    drop(parts);
-    let parts = support::open(dir.path(), &events, &keys).await;
-    let tv = TestVault {
-        dir,
-        events,
-        keys,
-        parts,
-    };
+    let tv = closed_and_reopened(tv).await;
     assert_nothing_readable(&tv, &lines, "after closing");
     // Row ids stay in the open by design: finding one shows the scan reads the real data.
     let everything: Vec<u8> = all_files(&tv).into_iter().flat_map(|(_, b)| b).collect();
     assert!(contains(&everything, host.id.to_string().as_bytes()));
-
-    let hosts = &tv.parts.hosts;
-    assert!(matches!(
-        hosts.host(host.id).await,
-        Err(KError::VaultLocked)
-    ));
-    let wrong = tv.parts.vault.unlock(secret("not the master"), false).await;
-    assert!(matches!(wrong, Err(KError::AuthFailed(_))));
-    assert!(matches!(hosts.hosts().await, Err(KError::VaultLocked)));
-
-    tv.parts.vault.unlock(secret(MASTER), false).await.unwrap();
-    assert_eq!(hosts.host(host.id).await.unwrap(), host);
-    assert_eq!(tv.parts.identities.identities().await.unwrap().len(), 3);
-    let tail = tv.parts.audit.tail(1, None).await.unwrap();
-    assert_eq!(tail[0].record.args_summary, "p4raw-audit-command --flag");
+    assert_only_the_master_opens(&tv, &host).await;
 }
 
 #[tokio::test]

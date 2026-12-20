@@ -1,4 +1,5 @@
-use super::public_line;
+use super::legacy_pem::{self, is_legacy_encrypted};
+use super::{needs_passphrase, public_line, wrong_passphrase};
 use crate::error::{VResult, VaultError};
 use russh::keys::ssh_key::{LineEnding, PrivateKey};
 use zeroize::Zeroizing;
@@ -18,7 +19,9 @@ pub(crate) enum ImportedKey {
 
 enum Format {
     OpenSsh,
-    /// PEM or PPK: converted to OpenSSH.
+    /// PEM with traditional `DEK-Info` encryption: the vault decrypts it, then converts it.
+    EncryptedTraditionalPem,
+    /// Other PEM, or PPK: converted to OpenSSH.
     Foreign {
         encrypted: bool,
     },
@@ -41,17 +44,13 @@ fn detect(text: &str) -> Format {
         return Format::Foreign { encrypted };
     }
     if start.starts_with("-----BEGIN ") && start.contains("PRIVATE KEY-----") {
-        let encrypted = text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----")
-            || text
-                .lines()
-                .any(|line| line.trim() == "Proc-Type: 4,ENCRYPTED");
+        if is_legacy_encrypted(text) {
+            return Format::EncryptedTraditionalPem;
+        }
+        let encrypted = text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----");
         return Format::Foreign { encrypted };
     }
     Format::Unknown
-}
-
-fn wrong_passphrase() -> VaultError {
-    VaultError::Invalid("the passphrase does not open this key".into())
 }
 
 /// Reads `bytes` as a private key. OpenSSH text is kept byte for byte (an encrypted one stays
@@ -63,6 +62,7 @@ pub(crate) fn import_private_key(bytes: &[u8], passphrase: Option<&str>) -> VRes
     };
     match detect(text) {
         Format::OpenSsh => openssh(text, passphrase),
+        Format::EncryptedTraditionalPem => traditional_pem(text, passphrase),
         Format::Foreign { encrypted } => convert(text, encrypted, passphrase),
         Format::Unknown => Ok(ImportedKey::Opaque),
     }
@@ -84,11 +84,21 @@ fn openssh(text: &str, passphrase: Option<&str>) -> VResult<ImportedKey> {
     })
 }
 
+/// A key under traditional PEM encryption: decrypted here, then read as plain PEM.
+fn traditional_pem(text: &str, passphrase: Option<&str>) -> VResult<ImportedKey> {
+    let pem = legacy_pem::decrypt(text, passphrase)?;
+    let key = russh::keys::decode_secret_key(&pem.text, None).map_err(|_| {
+        VaultError::Invalid(format!(
+            "the passphrase opens the key, but a `{}` is not supported",
+            pem.label
+        ))
+    })?;
+    converted(&key)
+}
+
 fn convert(text: &str, encrypted: bool, passphrase: Option<&str>) -> VResult<ImportedKey> {
     if encrypted && passphrase.is_none() {
-        return Err(VaultError::Invalid(
-            "the key is encrypted: its passphrase is needed to import it".into(),
-        ));
+        return Err(needs_passphrase());
     }
     // A passphrase given for an unencrypted PKCS#8 key would make the decoder expect encryption.
     let key = match russh::keys::decode_secret_key(text, passphrase.filter(|_| encrypted)) {
@@ -99,12 +109,17 @@ fn convert(text: &str, encrypted: bool, passphrase: Option<&str>) -> VResult<Imp
             return Ok(ImportedKey::Opaque);
         }
     };
+    converted(&key)
+}
+
+/// `key` as unencrypted OpenSSH text, which the vault itself encrypts.
+fn converted(key: &PrivateKey) -> VResult<ImportedKey> {
     let openssh = key
         .to_openssh(LineEnding::LF)
         .map_err(|e| VaultError::Internal(format!("encoding a private key: {e}")))?;
     Ok(ImportedKey::Parsed {
         private_key: Zeroizing::new(openssh.as_bytes().to_vec()),
-        public_key: public_line(&key)?,
+        public_key: public_line(key)?,
         encrypted: false,
     })
 }

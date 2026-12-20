@@ -19,29 +19,8 @@ pub(super) fn host_forwards(
     if params.clear_all_forwardings == Some(true) {
         return Vec::new();
     }
-    let local_bind = if params.gateway_ports == Some(true) {
-        ANY
-    } else {
-        LOOPBACK
-    };
-    let found = params
-        .local_forward
-        .iter()
-        .map(|f| ("LocalForward", f.to_string(), local(f, local_bind)))
-        .chain(
-            params
-                .remote_forward
-                .iter()
-                .map(|f| ("RemoteForward", f.to_string(), remote(f))),
-        )
-        .chain(
-            params
-                .dynamic_forward
-                .iter()
-                .map(|l| ("DynamicForward", l.to_string(), dynamic(l, local_bind))),
-        );
     let mut specs = Vec::new();
-    for (directive, value, kind) in found {
+    for (directive, value, kind) in directives(params) {
         match kind {
             Some(kind) => specs.push(saved(host, kind)),
             None => warnings.push(format!(
@@ -51,6 +30,29 @@ pub(super) fn host_forwards(
         }
     }
     specs
+}
+
+/// Every forward directive of `params`: its keyword, its value as written, and what it becomes
+/// (`None` for what a `ForwardSpec` cannot express).
+fn directives(params: &HostParams) -> Vec<(&'static str, String, Option<ForwardKind>)> {
+    let local_bind = if params.gateway_ports == Some(true) {
+        ANY
+    } else {
+        LOOPBACK
+    };
+    let locals = params
+        .local_forward
+        .iter()
+        .map(|f| ("LocalForward", f.to_string(), local(f, local_bind)));
+    let remotes = params
+        .remote_forward
+        .iter()
+        .map(|f| ("RemoteForward", f.to_string(), remote(f)));
+    let dynamics = params
+        .dynamic_forward
+        .iter()
+        .map(|l| ("DynamicForward", l.to_string(), dynamic(l, local_bind)));
+    locals.chain(remotes).chain(dynamics).collect()
 }
 
 fn saved(host: HostId, kind: ForwardKind) -> ForwardSpec {

@@ -1,6 +1,7 @@
 //! Private keys through `add_identity` and `generate_key`: OpenSSH kept as given, PEM (PKCS#1,
-//! PKCS#8, SEC1, encrypted) and PPK converted to OpenSSH, certificates checked against their key,
-//! every identity kind with only its own material.
+//! PKCS#8, SEC1; plain, PKCS#8-encrypted or under traditional `DEK-Info` encryption) and PPK
+//! converted to OpenSSH, certificates checked against their key, every identity kind with only
+//! its own material.
 
 mod support;
 
@@ -15,7 +16,7 @@ use support::ppk::ppk_v3;
 use support::{TestVault, secret};
 
 const OPENSSH_HEADER: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
-/// Passphrase of `tests/fixtures/keys/rsa_pkcs1_aes128.pem`.
+/// Passphrase of every encrypted key in `tests/fixtures/keys/`.
 const FIXTURE_PASSPHRASE: &str = "p4-fixture-pass";
 
 fn fixture(name: &str) -> String {
@@ -130,6 +131,14 @@ async fn an_encrypted_openssh_key_stays_encrypted_with_its_passphrase() {
     );
 }
 
+/// The message of an `Invalid` result.
+fn invalid_message(result: Result<IdentityId, KError>, what: &str) -> String {
+    match result {
+        Err(KError::Invalid(message)) => message,
+        other => panic!("{what}: expected Invalid, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn pem_keys_become_openssh() {
     let tv = TestVault::unlocked().await;
@@ -137,17 +146,55 @@ async fn pem_keys_become_openssh() {
         let id = import(&tv, &fixture(name), None).await.unwrap();
         assert_converted(&tv, id, &fixture(&format!("{name}.pub"))).await;
     }
-    let encrypted = fixture("rsa_pkcs1_aes128.pem");
-    assert!(encrypted.contains("Proc-Type: 4,ENCRYPTED"));
-    assert_invalid(import(&tv, &encrypted, None).await, "no passphrase");
-    assert_invalid(
-        import(&tv, &encrypted, Some("wrong")).await,
-        "a wrong passphrase",
+}
+
+/// Traditional `DEK-Info` encryption from `ssh-keygen -m PEM` (AES-128-CBC) and `openssl ec`/
+/// `openssl rsa -traditional` (the rest), each with the public key of its plain fixture.
+#[tokio::test]
+async fn encrypted_traditional_pem_keys_become_openssh() {
+    let tv = TestVault::unlocked().await;
+    for (name, cipher, public) in [
+        (
+            "rsa_pkcs1_aes128.pem",
+            "AES-128-CBC",
+            "rsa_pkcs1_aes128.pem.pub",
+        ),
+        ("rsa_pkcs1_des3.pem", "DES-EDE3-CBC", "rsa_pkcs1.pem.pub"),
+        ("ecdsa_sec1_aes128.pem", "AES-128-CBC", "ecdsa_sec1.pem.pub"),
+        ("ecdsa_sec1_aes192.pem", "AES-192-CBC", "ecdsa_sec1.pem.pub"),
+        ("ecdsa_sec1_aes256.pem", "AES-256-CBC", "ecdsa_sec1.pem.pub"),
+        ("ecdsa_sec1_des3.pem", "DES-EDE3-CBC", "ecdsa_sec1.pem.pub"),
+        ("ecdsa_sec1_des.pem", "DES-CBC", "ecdsa_sec1.pem.pub"),
+    ] {
+        let encrypted = fixture(name);
+        assert!(
+            encrypted.contains(&format!("DEK-Info: {cipher},")),
+            "{name}"
+        );
+        let missing = invalid_message(import(&tv, &encrypted, None).await, name);
+        assert!(
+            missing.contains("passphrase is needed"),
+            "{name}: {missing}"
+        );
+        let wrong = invalid_message(import(&tv, &encrypted, Some("wrong")).await, name);
+        assert!(wrong.contains("does not open"), "{name}: {wrong}");
+        let id = import(&tv, &encrypted, Some(FIXTURE_PASSPHRASE))
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_converted(&tv, id, &fixture(public)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_decrypts_to_an_unsupported_type_says_so() {
+    let tv = TestVault::unlocked().await;
+    let dsa = fixture("dsa_aes128.pem");
+    let message = invalid_message(
+        import(&tv, &dsa, Some(FIXTURE_PASSPHRASE)).await,
+        "an encrypted DSA key",
     );
-    let id = import(&tv, &encrypted, Some(FIXTURE_PASSPHRASE))
-        .await
-        .unwrap();
-    assert_converted(&tv, id, &fixture("rsa_pkcs1_aes128.pem.pub")).await;
+    assert!(message.contains("DSA PRIVATE KEY"), "{message}");
+    assert!(!message.contains("does not open"), "{message}");
 }
 
 #[tokio::test]
@@ -199,57 +246,49 @@ fn certificate(public_key: &str, certificate: &str) -> IdentityKind {
     }
 }
 
-#[tokio::test]
-async fn a_certificate_must_belong_to_its_key() {
-    let (tv, env) = (TestVault::unlocked().await, TestEnv::from_env());
+/// Adds a certificate identity of `certificate_text` for the testenv key `key`.
+async fn add_certificate(
+    tv: &TestVault,
+    env: &TestEnv,
+    certificate_text: &str,
+    key: TestKey,
+) -> Result<IdentityId, KError> {
+    let private_key = SecretBytes::new(env.private_key(key).unwrap().into_bytes());
+    let kind = certificate("", certificate_text);
     let identities = &tv.parts.identities;
+    identities
+        .add_identity("cert".into(), kind, Some(private_key), None)
+        .await
+}
+
+#[tokio::test]
+async fn a_certificate_is_kept_with_its_key() {
+    let (tv, env) = (TestVault::unlocked().await, TestEnv::from_env());
     let cert = env.certificate().unwrap();
-    let key = |which| {
-        Some(SecretBytes::new(
-            env.private_key(which).unwrap().into_bytes(),
-        ))
-    };
-    let id = identities
-        .add_identity(
-            "cert".into(),
-            certificate("", &cert),
-            key(TestKey::Certificate),
-            None,
-        )
+    let id = add_certificate(&tv, &env, &cert, TestKey::Certificate)
         .await
         .unwrap();
-    let expected = certificate(
-        env.public_key(TestKey::Certificate).unwrap().trim(),
-        cert.trim(),
-    );
+    let public_key = env.public_key(TestKey::Certificate).unwrap();
+    let expected = certificate(public_key.trim(), cert.trim());
     assert_eq!(kind_of(&tv, id).await, expected);
     let stored = stored_text(&tv, id).await;
     assert_eq!(stored, env.private_key(TestKey::Certificate).unwrap());
+}
 
-    let other_key = identities
-        .add_identity(
-            "x".into(),
-            certificate("", &cert),
-            key(TestKey::Ed25519),
-            None,
-        )
-        .await;
+#[tokio::test]
+async fn a_certificate_of_another_key_or_a_broken_one_is_refused() {
+    let (tv, env) = (TestVault::unlocked().await, TestEnv::from_env());
+    let cert = env.certificate().unwrap();
+    let other_key = add_certificate(&tv, &env, &cert, TestKey::Ed25519).await;
     assert_invalid(other_key, "a certificate of another key");
-    let garbage = identities
-        .add_identity(
-            "x".into(),
-            certificate("", "ssh-ed25519-cert-v01@openssh.com AAAA"),
-            key(TestKey::Certificate),
-            None,
-        )
-        .await;
+    let broken = "ssh-ed25519-cert-v01@openssh.com AAAA";
+    let garbage = add_certificate(&tv, &env, broken, TestKey::Certificate).await;
     assert_invalid(garbage, "a broken certificate");
 }
 
 #[tokio::test]
-async fn every_kind_takes_only_its_own_material() {
+async fn a_kind_refuses_material_it_does_not_take() {
     let tv = TestVault::unlocked().await;
-    let identities = &tv.parts.identities;
     let key = || Some(SecretBytes::new(b"key".to_vec()));
     let agent = IdentityKind::Agent { fingerprint: None };
     let key_file = IdentityKind::KeyFile {
@@ -258,41 +297,42 @@ async fn every_kind_takes_only_its_own_material() {
     };
     for (kind, private_key, secret_value) in [
         (IdentityKind::Password, key(), Some("pw")),
+        (IdentityKind::Password, None, None),
         (agent.clone(), None, Some("pw")),
-        (agent.clone(), key(), None),
-        (key_file.clone(), key(), None),
+        (agent, key(), None),
+        (key_file, key(), None),
     ] {
+        let secret_value = secret_value.map(secret);
+        let identities = &tv.parts.identities;
         let added = identities
-            .add_identity(
-                "x".into(),
-                kind.clone(),
-                private_key,
-                secret_value.map(secret),
-            )
+            .add_identity("x".into(), kind.clone(), private_key, secret_value)
             .await;
         assert_invalid(added, &format!("{kind:?}"));
     }
+}
+
+#[tokio::test]
+async fn key_file_and_agent_identities_keep_only_their_secret() {
+    let tv = TestVault::unlocked().await;
+    let (identities, secrets) = (&tv.parts.identities, &tv.parts.secrets);
+    let key_file = IdentityKind::KeyFile {
+        path: "/home/u/.ssh/id_work".into(),
+        has_passphrase: true,
+    };
     let file = identities
         .add_identity("file".into(), key_file, None, Some(secret("file pass")))
         .await
         .unwrap();
-    assert_eq!(
-        tv.parts
-            .secrets
-            .secret(file)
-            .await
-            .unwrap()
-            .unwrap()
-            .expose(),
-        "file pass"
-    );
-    let missing = tv.parts.secrets.private_key(file).await;
+    let kept = secrets.secret(file).await.unwrap().unwrap();
+    assert_eq!(kept.expose(), "file pass");
+    let missing = secrets.private_key(file).await;
     assert!(matches!(missing, Err(KError::NotFound(_))));
+    let agent = IdentityKind::Agent { fingerprint: None };
     let agent = identities
         .add_identity("agent".into(), agent, None, None)
         .await
         .unwrap();
-    assert!(tv.parts.secrets.secret(agent).await.unwrap().is_none());
+    assert!(secrets.secret(agent).await.unwrap().is_none());
 }
 
 #[tokio::test]

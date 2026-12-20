@@ -3,11 +3,16 @@
 
 mod builder;
 mod chains;
+mod directive_order;
 mod forwards;
 mod hop;
+mod host_record;
 mod import;
 mod importer;
+mod key_files;
+mod keyword;
 mod match_lines;
+mod route;
 mod tokens;
 
 pub use import::*;

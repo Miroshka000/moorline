@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 /// Reads an OpenSSH client config (`~/.ssh/config`) as `ssh` resolves it: first value wins,
 /// `Host *` defaults, `Include` (relative to `~/.ssh`, also inside a `Host` block). One host per
 /// alias with `HostName`, `User`, `Port`, `ProxyJump`, `ProxyCommand`, `ForwardAgent`,
-/// `ServerAliveInterval` and `SetEnv`; inline `ProxyJump` hops become hosts of their own. A
-/// `Match` block counts through its host and user conditions only (nothing is run: `exec` and the
-/// like count as false), and is reported. Saves nothing.
+/// `ServerAliveInterval` and `SetEnv`; inline `ProxyJump` hops become hosts of their own. Of
+/// `ProxyJump` and `ProxyCommand` a host gets the one `ssh` reads first. A `Match` block counts
+/// through its host and user conditions only (nothing is run: `exec` and the like count as
+/// false), and is reported. Saves nothing.
 #[derive(Debug, Clone, Default)]
 pub struct OpenSshConfigImporter {
     home_dir: Option<PathBuf>,
@@ -80,7 +81,7 @@ fn os_login() -> Option<String> {
 /// Hosts of every literal alias.
 fn build(config: &SshConfig, text: &str, local: &Local) -> SshConfigImport {
     let aliases = aliases(config);
-    let mut builder = Builder::new(config, local, &aliases);
+    let mut builder = Builder::new(config, text, local, &aliases);
     for alias in &aliases {
         builder.add_alias(alias);
     }

@@ -4,8 +4,9 @@
 //! - `settings.toml` holds only look, fonts, language and transfer parallelism; agent permissions
 //!   live in the vault. A hand-edited file with a bad value keeps the rest of its values.
 //! - The importer reads the config with `ssh2-config` as `ssh` resolves it (first value wins,
-//!   `Host *` defaults, `Include`), one `Host` per alias, inline `ProxyJump` hops as hosts of
-//!   their own; `Match` blocks are reported, not imported.
+//!   `Host *` defaults, `Include`, `ProxyJump` or `ProxyCommand` by which comes first), one `Host`
+//!   per alias, inline `ProxyJump` hops as hosts of their own. `Match` blocks count through their
+//!   host and user conditions only, and each is reported.
 
 mod error;
 mod settings;

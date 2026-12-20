@@ -28,44 +28,42 @@ pub(super) fn prepare(
     private_key: Option<SecretBytes>,
     secret: Option<Secret>,
 ) -> VResult<Prepared> {
-    let takes_key = matches!(
-        kind,
-        IdentityKind::StoredKey { .. } | IdentityKind::Certificate { .. }
-    );
-    if !takes_key && private_key.is_some() {
-        return Err(invalid("only stored keys take a private key"));
-    }
-    let required = || private_key.ok_or_else(|| invalid("a stored key needs its private key"));
     match kind {
         IdentityKind::StoredKey {
             public_key,
             has_passphrase,
-        } => stored_key(required()?, secret, public_key, has_passphrase),
+        } => stored_key(required(private_key)?, secret, public_key, has_passphrase),
         IdentityKind::Certificate {
             public_key,
             certificate,
-        } => certificate_key(required()?, secret, public_key, certificate),
-        IdentityKind::Password => {
-            let secret = secret.ok_or_else(|| invalid("a password identity needs the password"))?;
-            Ok(Prepared {
-                kind: IdentityKind::Password,
-                material: SecretMaterial {
-                    private_key: None,
-                    secret: owned(Some(secret)),
-                },
-            })
-        }
-        IdentityKind::Agent { .. } if secret.is_some() => {
-            Err(invalid("an agent identity holds no secret"))
-        }
-        kind @ (IdentityKind::KeyFile { .. } | IdentityKind::Agent { .. }) => Ok(Prepared {
-            kind,
-            material: SecretMaterial {
-                private_key: None,
-                secret: owned(secret),
-            },
-        }),
+        } => certificate_key(required(private_key)?, secret, public_key, certificate),
+        _ if private_key.is_some() => Err(invalid("only stored keys take a private key")),
+        kind => without_key(kind, secret),
     }
+}
+
+fn required(private_key: Option<SecretBytes>) -> VResult<SecretBytes> {
+    private_key.ok_or_else(|| invalid("a stored key needs its private key"))
+}
+
+/// Password, key file and agent identities: no private key, and a secret only where it fits.
+fn without_key(kind: IdentityKind, secret: Option<Secret>) -> VResult<Prepared> {
+    let secret = match (&kind, secret) {
+        (IdentityKind::Password, None) => {
+            return Err(invalid("a password identity needs the password"));
+        }
+        (IdentityKind::Agent { .. }, Some(_)) => {
+            return Err(invalid("an agent identity holds no secret"));
+        }
+        (_, secret) => owned(secret),
+    };
+    Ok(Prepared {
+        kind,
+        material: SecretMaterial {
+            private_key: None,
+            secret,
+        },
+    })
 }
 
 /// A stored key: the public key line, whether the stored text is encrypted, and the material.

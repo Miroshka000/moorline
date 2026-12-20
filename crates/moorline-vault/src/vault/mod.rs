@@ -5,6 +5,7 @@ mod device_unlock;
 mod lifecycle;
 mod master_key;
 mod record_access;
+mod seed;
 mod sqlite_vault;
 
 pub(crate) use sqlite_vault::*;

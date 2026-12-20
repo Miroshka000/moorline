@@ -1,7 +1,8 @@
 //! e2e against the docker testenv: keys that went through the vault log in to `target-a` with the
-//! system `ssh` client, exactly as stored. Covers imported OpenSSH, PKCS#8 and PPK keys, the
-//! passphrase-protected key, the testenv certificate, and a generated key signed by the testenv
-//! user CA. Nothing is changed on the servers.
+//! system `ssh` client, as the vault returns them (a key kept with its passphrase is decrypted
+//! with that stored passphrase first). Covers imported OpenSSH, PKCS#8, PPK and encrypted
+//! traditional PEM keys, the passphrase-protected key, the testenv certificate, and a generated
+//! key signed by the testenv user CA. Nothing is changed on the servers.
 //!
 //! docker compose -f testenv/docker-compose.yml up -d --build --wait
 //! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-vault -- --ignored
@@ -149,21 +150,39 @@ async fn add(
     added.await.unwrap()
 }
 
-/// The stored private key as the ssh client can use it: decrypted with the stored passphrase,
-/// the way `moorline-ssh` reads it.
+/// The stored private key for the ssh client: the bytes the vault returns, as they are. Only a
+/// key stored with its passphrase is decrypted first, with that passphrase (the way
+/// `moorline-ssh` reads it), since `BatchMode` ssh cannot ask for one.
 async fn usable_key(tv: &TestVault, id: IdentityId) -> Vec<u8> {
     let stored = tv.parts.secrets.private_key(id).await.unwrap();
+    let Some(passphrase) = tv.parts.secrets.secret(id).await.unwrap() else {
+        return stored.expose().to_vec();
+    };
     let text = String::from_utf8(stored.expose().to_vec()).unwrap();
-    let passphrase = tv.parts.secrets.secret(id).await.unwrap();
-    let key = russh::keys::decode_secret_key(&text, passphrase.as_ref().map(|p| p.expose()));
-    let openssh = key
-        .unwrap()
-        .to_openssh(russh::keys::ssh_key::LineEnding::LF);
+    let key = russh::keys::decode_secret_key(&text, Some(passphrase.expose())).unwrap();
+    let openssh = key.to_openssh(russh::keys::ssh_key::LineEnding::LF);
     openssh.unwrap().as_bytes().to_vec()
 }
 
 fn decoded(env: &TestEnv, key: TestKey) -> russh::keys::PrivateKey {
     russh::keys::decode_secret_key(&env.private_key(key).unwrap(), None).unwrap()
+}
+
+/// The testenv RSA key as `ssh-keygen -m PEM` writes it with a passphrase: traditional PEM under
+/// AES-128-CBC.
+fn traditional_pem(env: &TestEnv, ssh: &Ssh, passphrase: &str) -> Vec<u8> {
+    let rsa = env.private_key(TestKey::Rsa).unwrap();
+    let file = ssh.private_file("rsa-pem", rsa.as_bytes());
+    let output = Command::new("ssh-keygen")
+        .args(["-q", "-p", "-m", "PEM", "-P", "", "-N", passphrase, "-f"])
+        .arg(forward_slashes(&file))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "ssh-keygen -p -m PEM: {stderr}");
+    let pem = std::fs::read(&file).unwrap();
+    assert!(String::from_utf8_lossy(&pem).contains("DEK-Info: AES-128-CBC,"));
+    pem
 }
 
 #[tokio::test]
@@ -174,8 +193,9 @@ async fn imported_keys_log_in_as_stored() {
     let mut pkcs8 = Vec::new();
     russh::keys::encode_pkcs8_pem(&decoded(&env, TestKey::Rsa), &mut pkcs8).unwrap();
     let ppk = ppk_v3(&decoded(&env, TestKey::Ed25519), MARKER, Some("p4-e2e-ppk"));
+    let pem = traditional_pem(&env, &ssh, "p4-e2e-pem");
     let passphrase = env.passphrase().unwrap();
-    let cases: [(&str, Vec<u8>, Option<&str>); 4] = [
+    let cases: [(&str, Vec<u8>, Option<&str>); 5] = [
         (
             "openssh",
             env.private_key(TestKey::Ed25519).unwrap().into_bytes(),
@@ -183,6 +203,7 @@ async fn imported_keys_log_in_as_stored() {
         ),
         ("pkcs8-rsa", pkcs8, None),
         ("ppk-encrypted", ppk.into_bytes(), Some("p4-e2e-ppk")),
+        ("pem-rsa-encrypted", pem, Some("p4-e2e-pem")),
         (
             "openssh-passphrase",
             env.private_key(TestKey::Ed25519Passphrase)

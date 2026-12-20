@@ -37,27 +37,51 @@ pub(super) fn row_id(seq: u64) -> String {
     seq.to_string()
 }
 
-pub(super) fn read_head(conn: &Connection, cipher: &RecordCipher) -> VResult<Option<ChainHead>> {
-    meta::get_sealed(conn, cipher, meta::AUDIT_HEAD)?
-        .map(|json| serde_json::from_slice(&json).map_err(|e| json_error("audit head", &e)))
-        .transpose()
+/// The chain head. Every vault starts its chain when it is created, so a missing head means the
+/// log was removed outside Moorline: `Corrupt`, like a head that fails authentication.
+pub(super) fn read_head(conn: &Connection, cipher: &RecordCipher) -> VResult<ChainHead> {
+    let json = meta::get_sealed(conn, cipher, meta::AUDIT_HEAD)?.ok_or_else(|| {
+        VaultError::Corrupt("the audit log has no head: it was removed outside Moorline".into())
+    })?;
+    serde_json::from_slice(&json).map_err(|e| json_error("audit head", &e))
+}
+
+fn write_head(conn: &Connection, cipher: &RecordCipher, head: &ChainHead) -> VResult<()> {
+    let json = serde_json::to_vec(head).map_err(|e| json_error("audit head", &e))?;
+    meta::put_sealed(conn, cipher, meta::AUDIT_HEAD, &json)
+}
+
+/// Starts the chain of a new vault: the head of an empty log (`seq` 0, no MAC).
+pub(crate) fn start_chain(conn: &Connection, cipher: &RecordCipher) -> VResult<()> {
+    write_head(conn, cipher, &ChainHead::default())
 }
 
 /// Appends `record` as the next link. Call inside a write transaction: the head is read and
-/// moved in the same one.
+/// moved in the same one. Without a valid head, or with records past it (an older head put
+/// back), nothing is appended: a chain going on from there would hide what was changed.
 pub(super) fn append(
     conn: &Connection,
     cipher: &RecordCipher,
     key: &[u8],
     record: NewAuditEntry,
 ) -> VResult<AuditEntry> {
-    let head = read_head(conn, cipher)?.unwrap_or_default();
+    let head = read_head(conn, cipher)?;
     let seq = head.seq + 1;
+    let row = i64::try_from(seq).map_err(|_| VaultError::Internal("audit seq overflow".into()))?;
+    let past_head: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM audit WHERE seq >= ?1)",
+        [row],
+        |r| r.get(0),
+    )?;
+    if past_head {
+        return Err(VaultError::Corrupt(
+            "the audit log goes on past its head: it was changed outside Moorline".into(),
+        ));
+    }
     let link = ChainRecord { seq, record };
     let canonical = serde_json::to_vec(&link).map_err(|e| json_error("audit record", &e))?;
     let mac = link_mac(key, &head.mac, &canonical)?;
     let sealed = cipher.seal(AUDIT_TABLE, &row_id(seq), &canonical)?;
-    let row = i64::try_from(seq).map_err(|_| VaultError::Internal("audit seq overflow".into()))?;
     conn.execute(
         "INSERT INTO audit (seq, mac, data) VALUES (?1, ?2, ?3)",
         params![row, mac, sealed],
@@ -66,8 +90,7 @@ pub(super) fn append(
         seq,
         mac: mac.clone(),
     };
-    let head_json = serde_json::to_vec(&new_head).map_err(|e| json_error("audit head", &e))?;
-    meta::put_sealed(conn, cipher, meta::AUDIT_HEAD, &head_json)?;
+    write_head(conn, cipher, &new_head)?;
     Ok(AuditEntry {
         seq,
         record: link.record,

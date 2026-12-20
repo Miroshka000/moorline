@@ -1,6 +1,7 @@
 //! The master password: the vault key (DEK) sealed under `Argon2id(master)`. Argon2 always runs
 //! before a write transaction starts, so the other process (GUI or headless) never waits on it.
 
+use super::seed::seed_new_vault;
 use crate::config::KdfParams;
 use crate::crypto::{KEY_LEN, Key, RecordCipher, StoredKdf, aead, random_key};
 use crate::db::{Db, META_TABLE, meta};
@@ -70,7 +71,8 @@ fn already_exists() -> VaultError {
     VaultError::Conflict("the vault already exists".into())
 }
 
-/// Creates the vault: a random vault key sealed under `master`. `Conflict` if it exists.
+/// Creates the vault: a random vault key sealed under `master`, and the records every vault
+/// starts with. `Conflict` if it exists.
 pub(super) fn create(db: &Db, master: &[u8], params: KdfParams) -> VResult<Opened> {
     // Checked again inside the write transaction; this only spares Argon2 an obvious conflict.
     if db
@@ -96,6 +98,7 @@ pub(super) fn create(db: &Db, master: &[u8], params: KdfParams) -> VResult<Opene
         meta::put(&tx, meta::KDF, &kdf_json)?;
         meta::put(&tx, meta::WRAPPED_DEK, &wrapped)?;
         meta::put(&tx, meta::DEK_CHECK, &check)?;
+        seed_new_vault(&tx, &cipher)?;
         tx.commit()?;
         Ok(())
     })?;

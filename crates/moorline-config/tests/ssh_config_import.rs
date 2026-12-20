@@ -1,6 +1,8 @@
 //! A typical `~/.ssh/config` with jump hosts, an inline jump chain, a ProxyCommand, forwards,
 //! `Include`, `Host *` defaults and a `Match` block becomes the right `Host`s.
 
+mod support;
+
 use moorline_api::KError;
 use moorline_api::forward::ForwardKind;
 use moorline_api::ids::HostId;
@@ -9,6 +11,7 @@ use moorline_api::store::SshConfigImporter;
 use moorline_config::{OpenSshConfigImporter, SshConfigImport};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use support::PROXY_ORDER;
 
 const CONFIG: &str = "\
 # A typical ~/.ssh/config
@@ -71,34 +74,18 @@ fn import(config: &str) -> Imported {
 
 /// Imports `config` from `<home>/.ssh/config`, with `files` written next to it.
 fn import_with(config: &str, files: &[(&str, &str)]) -> Imported {
-    let home = tempfile::tempdir().unwrap();
-    let ssh_dir = home.path().join(".ssh");
-    for (name, text) in files {
-        let file = ssh_dir.join(name);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, text).unwrap();
-    }
-    std::fs::create_dir_all(&ssh_dir).unwrap();
-    let path = ssh_dir.join("config");
-    std::fs::write(&path, config).unwrap();
-    let importer = OpenSshConfigImporter::new()
-        .with_home_dir(home.path())
-        .with_local_user("me");
-    let import = importer.import(&path).unwrap();
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, t)| (*n, t.as_bytes())).collect();
+    let (home, path) = support::home_with(config, &files);
     Imported {
         home: home.path().to_path_buf(),
+        import: support::import(home.path(), &path, "me"),
         _home: home,
-        import,
     }
 }
 
 impl Imported {
     fn host(&self, label: &str) -> &Host {
-        let hosts = &self.import.preview.hosts;
-        hosts.iter().find(|h| h.label == label).unwrap_or_else(|| {
-            let labels: Vec<&str> = hosts.iter().map(|h| h.label.as_str()).collect();
-            panic!("no host `{label}` in {labels:?}")
-        })
+        support::host(&self.import, label)
     }
 
     fn labels(&self, ids: &[HostId]) -> Vec<&str> {
@@ -374,6 +361,43 @@ fn loops_and_long_chains_are_reported() {
         long.len(),
         4,
         "h0..h3 have more than 8 hops before them: {long:?}"
+    );
+}
+
+/// `ssh -G` gives the same answers in `ssh_g.rs`.
+#[test]
+fn the_proxy_directive_read_first_wins() {
+    let imported = import(PROXY_ORDER);
+    let bastion = imported.host("bastion").id;
+    let command = Some(ProxySpec::Command {
+        command: "nc %h %p".into(),
+    });
+    for (label, jumps, proxy) in [
+        ("legacy", vec![], command.clone()),
+        ("jump-first", vec![bastion], None),
+        ("command-first", vec![], command.clone()),
+        ("direct", vec![], None),
+        ("bastion", vec![], None),
+        ("none-first", vec![], command),
+    ] {
+        let host = imported.host(label);
+        assert_eq!((&host.jump_hosts, &host.proxy), (&jumps, &proxy), "{label}");
+    }
+    assert!(imported.import.preview.warnings.is_empty());
+}
+
+#[test]
+fn an_order_hidden_in_an_included_file_is_reported() {
+    let included = "Host twice\n    ProxyCommand nc %h %p\n    ProxyJump gw\n";
+    let imported = import_with("Include more.conf\nHost gw\n", &[("more.conf", included)]);
+    let twice = imported.host("twice");
+    assert_eq!(imported.labels(&twice.jump_hosts), ["gw"]);
+    assert_eq!(twice.proxy, None);
+    let warnings = &imported.import.preview.warnings;
+    let expected = "host `twice`: cannot tell whether ProxyJump or ProxyCommand comes first";
+    assert!(
+        warnings.iter().any(|w| w.starts_with(expected)),
+        "{warnings:?}"
     );
 }
 

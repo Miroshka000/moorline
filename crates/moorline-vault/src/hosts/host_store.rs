@@ -1,4 +1,4 @@
-use super::cascade;
+use super::{agent_settings, cascade};
 use crate::db::{Table, records};
 use crate::vault::SqliteVault;
 use async_trait::async_trait;
@@ -9,9 +9,6 @@ use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::{ForwardId, GroupId, HostId, SnippetId};
 use moorline_api::model::{Group, Host, Snippet};
 use moorline_api::store::HostStore;
-
-/// Row id of the single agent-settings record (the nil UUID: the same on every device).
-const AGENT_SETTINGS_ID: &str = "00000000-0000-0000-0000-000000000000";
 
 /// Lists come sorted as the conformance suite requires: hosts and snippets by name without case,
 /// groups by `sort_index` and name, then id. Host and group changes publish `HostsChanged`,
@@ -101,19 +98,17 @@ impl HostStore for SqliteVault {
         Ok(self.remove(Table::Forwards, "forward", id).await?)
     }
 
-    /// Defaults until the user saves settings. A damaged record is an error, never the defaults:
-    /// the user's deny rules must not vanish quietly.
+    /// The defaults until the user saves settings (a new vault saves them). A missing, deleted
+    /// or damaged record is an error, never the defaults: the user's deny rules must not vanish
+    /// quietly.
     async fn agent_settings(&self) -> KResult<AgentSettings> {
-        let stored = self
-            .with_records(|conn, cipher| {
-                records::get(conn, cipher, Table::AgentSettings, AGENT_SETTINGS_ID)
-            })
-            .await?;
-        Ok(stored.unwrap_or_default())
+        Ok(self
+            .with_records(|conn, cipher| agent_settings::load(conn, cipher))
+            .await?)
     }
 
     async fn set_agent_settings(&self, settings: AgentSettings) -> KResult<()> {
-        self.store(Table::AgentSettings, AGENT_SETTINGS_ID, settings)
+        self.with_records(move |conn, cipher| agent_settings::save(conn, cipher, &settings))
             .await?;
         self.publish(CoreEvent::AgentSettingsChanged);
         Ok(())

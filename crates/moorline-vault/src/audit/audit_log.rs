@@ -11,8 +11,9 @@ use rusqlite::{Connection, TransactionBehavior, params};
 
 /// `append` takes `seq` and moves the head inside one `BEGIN IMMEDIATE` transaction, so the GUI
 /// and a headless instance can append at the same time; `AuditAppended` follows each append.
-/// `tail` is newest first and skips (with a warning) records that fail authentication; `verify`
-/// reports them.
+/// While the head is missing or damaged, `append` fails (`Internal`) rather than start a chain
+/// that would hide the removed one. `tail` is newest first and skips (with a warning) records
+/// that fail authentication; `verify` reports them.
 #[async_trait]
 impl AuditLog for SqliteVault {
     async fn append(&self, entry: NewAuditEntry) -> KResult<AuditEntry> {

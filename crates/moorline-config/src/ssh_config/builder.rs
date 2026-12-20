@@ -1,20 +1,16 @@
 use super::chains::chain_warnings;
 use super::forwards::host_forwards;
 use super::hop::Hop;
+use super::host_record::host_record;
 use super::import::SshConfigImport;
-use super::tokens::{Tokens, expand, expand_host_name};
-use chrono::Utc;
-use moorline_api::agent::AgentMode;
+use super::key_files::key_files;
+use super::route::{Route, route};
 use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::{ForwardId, HostId};
-use moorline_api::model::{Host, HostAppearance, ProxySpec};
+use moorline_api::model::{Host, ProxySpec};
 use moorline_api::store::ImportPreview;
-use ssh2_config::{ForwardAgent, HostParams, HostQuery, SshConfig};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
-
-/// Port when the config names none.
-const DEFAULT_PORT: u16 = 22;
+use ssh2_config::{HostParams, HostQuery, SshConfig};
+use std::collections::{HashMap, HashSet};
 
 /// The local side of `ssh`: where `%d` points, and whose login `%u` and a missing `User` mean.
 pub(super) struct Local {
@@ -26,6 +22,8 @@ pub(super) struct Local {
 /// alias and each inline hop is made once, so loops in the config end instead of recursing.
 pub(super) struct Builder<'a> {
     config: &'a SshConfig,
+    /// The text `config` was parsed from: directives in one block count in text order.
+    text: &'a str,
     local: &'a Local,
     aliases: HashSet<&'a str>,
     /// Alias or inline hop label → the preview host made for it.
@@ -37,9 +35,15 @@ pub(super) struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    pub(super) fn new(config: &'a SshConfig, local: &'a Local, aliases: &'a [String]) -> Self {
+    pub(super) fn new(
+        config: &'a SshConfig,
+        text: &'a str,
+        local: &'a Local,
+        aliases: &'a [String],
+    ) -> Self {
         Self {
             config,
+            text,
             local,
             aliases: aliases.iter().map(String::as_str).collect(),
             made: HashMap::new(),
@@ -128,51 +132,36 @@ impl<'a> Builder<'a> {
 
     /// The host `name` resolves to; its jump hosts are made first.
     fn host(&mut self, id: HostId, label: &str, name: &str, params: &HostParams) -> Host {
-        let jump_hosts = self.jumps(label, params);
-        let proxy = self.proxy(label, params, !jump_hosts.is_empty());
-        let address = params
-            .host_name
-            .as_deref()
-            .map_or_else(|| name.to_owned(), |h| expand_host_name(h, name));
-        let forward_agent = &params.forward_agent;
-        let now = Utc::now();
-        Host {
-            id,
-            label: label.to_owned(),
-            address,
-            port: params.port.unwrap_or(DEFAULT_PORT),
-            username: params
-                .user
-                .clone()
-                .unwrap_or_else(|| self.local.user.clone()),
-            group: None,
-            tags: Vec::new(),
-            identity: None,
-            jump_hosts,
-            proxy,
-            agent_forwarding: matches!(
-                forward_agent,
-                Some(ForwardAgent::Yes | ForwardAgent::Socket(_))
-            ),
-            keepalive_secs: keepalive_secs(params),
-            env: env(params),
-            startup_command: None,
-            pinned_snippets: Vec::new(),
-            agent_mode: AgentMode::default(),
-            appearance: HostAppearance::default(),
-            notes: String::new(),
-            created_at: now,
-            updated_at: now,
+        let mut host = host_record(id, label, name, params, self.local);
+        (host.jump_hosts, host.proxy) = self.reach(label, name, params);
+        host
+    }
+
+    /// Jump hosts or the proxy command, whichever `ssh` follows for `name`.
+    fn reach(
+        &mut self,
+        label: &str,
+        name: &str,
+        params: &HostParams,
+    ) -> (Vec<HostId>, Option<ProxySpec>) {
+        let route = route(self.config, self.text, name, params).unwrap_or_else(|| {
+            self.warnings.push(format!(
+                "host `{label}`: cannot tell whether ProxyJump or ProxyCommand comes first in the \
+                 config (ssh follows the first); ProxyJump is used"
+            ));
+            Route::Jump(params.proxy_jump.as_deref().unwrap_or_default())
+        });
+        match route {
+            Route::Direct => (Vec::new(), None),
+            Route::Jump(hops) => (self.jumps(label, hops), None),
+            Route::Command(command) => {
+                let command = command.to_owned();
+                (Vec::new(), Some(ProxySpec::Command { command }))
+            }
         }
     }
 
-    fn jumps(&mut self, label: &str, params: &HostParams) -> Vec<HostId> {
-        let Some(hops) = params.proxy_jump.as_deref() else {
-            return Vec::new();
-        };
-        if matches!(hops, [only] if only.eq_ignore_ascii_case("none")) {
-            return Vec::new();
-        }
+    fn jumps(&mut self, label: &str, hops: &[String]) -> Vec<HostId> {
         let mut ids = Vec::new();
         for text in hops {
             match Hop::parse(text) {
@@ -185,33 +174,14 @@ impl<'a> Builder<'a> {
         ids
     }
 
-    fn proxy(&mut self, label: &str, params: &HostParams, has_jumps: bool) -> Option<ProxySpec> {
-        let command = params
-            .proxy_command
-            .as_deref()
-            .filter(|c| !c.eq_ignore_ascii_case("none"))?;
-        if has_jumps {
-            self.warnings.push(format!(
-                "host `{label}`: both ProxyJump and ProxyCommand are set; ProxyJump is used"
-            ));
-            return None;
-        }
-        Some(ProxySpec::Command {
-            command: command.to_owned(),
-        })
-    }
-
     /// Adds `host` to the preview with its key files.
     fn add(&mut self, host: Host, name: &str, params: &HostParams) {
-        let files = self.key_files(&host, name, params);
+        let files = key_files(&host, name, params, self.local, &mut self.warnings);
         if !files.is_empty() {
             self.identity_files.push((host.id, files));
         }
-        if params
-            .certificate_file
-            .as_ref()
-            .is_some_and(|files| !files.is_empty())
-        {
+        let has_certificate = params.certificate_file.as_ref();
+        if has_certificate.is_some_and(|files| !files.is_empty()) {
             self.warnings.push(format!(
                 "host `{}`: CertificateFile is not imported: add the certificate to the host's key",
                 host.label
@@ -219,49 +189,4 @@ impl<'a> Builder<'a> {
         }
         self.hosts.push(host);
     }
-
-    fn key_files(&mut self, host: &Host, name: &str, params: &HostParams) -> Vec<String> {
-        let tokens = Tokens {
-            home: &self.local.home,
-            host: &host.address,
-            alias: name,
-            port: host.port,
-            remote_user: &host.username,
-            local_user: &self.local.user,
-        };
-        let mut files = Vec::new();
-        for path in params.identity_file.iter().flatten() {
-            // `~/.ssh/id` comes back as `C:\Users\me\.ssh/id` on Windows: one kind of separator.
-            let path: PathBuf = path.components().collect();
-            let raw = path.to_string_lossy();
-            if raw.eq_ignore_ascii_case("none") {
-                continue;
-            }
-            match expand(&raw, &tokens) {
-                Ok(file) if !files.contains(&file) => files.push(file),
-                Ok(_) => {}
-                Err(token) => self.warnings.push(format!(
-                    "host `{}`: IdentityFile `{raw}` uses %{token}, which is not expanded",
-                    host.label
-                )),
-            }
-        }
-        files
-    }
-}
-
-fn keepalive_secs(params: &HostParams) -> Option<u32> {
-    params
-        .server_alive_interval
-        .map(|interval| interval.as_secs())
-        .filter(|secs| *secs > 0)
-        .and_then(|secs| u32::try_from(secs).ok())
-}
-
-fn env(params: &HostParams) -> BTreeMap<String, String> {
-    params
-        .set_env
-        .as_ref()
-        .map(|set_env| set_env.0.iter().cloned().collect())
-        .unwrap_or_default()
 }

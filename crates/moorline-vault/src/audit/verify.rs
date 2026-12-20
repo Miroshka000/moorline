@@ -5,13 +5,14 @@ use moorline_api::store::AuditVerification;
 use rusqlite::Connection;
 
 /// Re-checks the whole chain on one snapshot and reports the earliest problem: a record that was
-/// changed, moved or removed from the middle (`BrokenAt`), then a removed tail (`Truncated`).
+/// changed, moved or removed from the middle (`BrokenAt`), then a removed tail (`Truncated`), or
+/// a removed or damaged head (`BrokenAt` the last record found, 0 when there is none).
 pub(super) fn verify(conn: &mut Connection, cipher: &RecordCipher) -> VResult<AuditVerification> {
     let tx = conn.transaction()?;
     let key = cipher.audit_key()?;
     let head = match read_head(&tx, cipher) {
         Ok(head) => Some(head),
-        // A damaged head is reported after the records it follows.
+        // A missing or damaged head is reported after the records it follows.
         Err(VaultError::Corrupt(_)) => None,
         Err(error) => return Err(error),
     };
@@ -39,20 +40,18 @@ pub(super) fn verify(conn: &mut Connection, cipher: &RecordCipher) -> VResult<Au
 }
 
 /// What the head in `meta` says about the `found` records whose last MAC is `last_mac`.
-/// `head` is `None` when the head was damaged, `Some(None)` when there is none.
-fn judge_head(head: Option<Option<ChainHead>>, found: u64, last_mac: &str) -> AuditVerification {
+/// `head` is `None` when the head is missing or damaged: every vault has one from the start.
+fn judge_head(head: Option<ChainHead>, found: u64, last_mac: &str) -> AuditVerification {
     let broken = AuditVerification::BrokenAt { seq: found };
     match head {
         None => broken,
-        Some(None) if found == 0 => AuditVerification::Intact { entries: 0 },
-        Some(None) => broken,
-        Some(Some(head)) if head.seq > found => AuditVerification::Truncated {
+        Some(head) if head.seq > found => AuditVerification::Truncated {
             expected_last_seq: head.seq,
             found_last_seq: found,
         },
-        Some(Some(head)) if head.seq < found => AuditVerification::BrokenAt { seq: head.seq + 1 },
-        Some(Some(head)) if head.mac != last_mac => broken,
-        Some(Some(_)) => AuditVerification::Intact { entries: found },
+        Some(head) if head.seq < found => AuditVerification::BrokenAt { seq: head.seq + 1 },
+        Some(head) if head.mac != last_mac => broken,
+        Some(_) => AuditVerification::Intact { entries: found },
     }
 }
 
@@ -60,17 +59,17 @@ fn judge_head(head: Option<Option<ChainHead>>, found: u64, last_mac: &str) -> Au
 mod tests {
     use super::*;
 
-    fn head(seq: u64, mac: &str) -> Option<Option<ChainHead>> {
-        Some(Some(ChainHead {
+    fn head(seq: u64, mac: &str) -> Option<ChainHead> {
+        Some(ChainHead {
             seq,
             mac: mac.into(),
-        }))
+        })
     }
 
     #[test]
     fn the_head_decides_the_end_of_the_chain() {
         use AuditVerification::*;
-        assert_eq!(judge_head(Some(None), 0, ""), Intact { entries: 0 });
+        assert_eq!(judge_head(head(0, ""), 0, ""), Intact { entries: 0 });
         assert_eq!(judge_head(head(3, "c"), 3, "c"), Intact { entries: 3 });
         assert_eq!(
             judge_head(head(5, "e"), 3, "c"),
@@ -81,7 +80,13 @@ mod tests {
         );
         assert_eq!(judge_head(head(2, "b"), 3, "c"), BrokenAt { seq: 3 });
         assert_eq!(judge_head(head(3, "x"), 3, "c"), BrokenAt { seq: 3 });
-        assert_eq!(judge_head(Some(None), 2, "b"), BrokenAt { seq: 2 });
+        assert_eq!(judge_head(head(0, ""), 2, "b"), BrokenAt { seq: 1 });
+    }
+
+    #[test]
+    fn a_missing_head_is_never_intact() {
+        use AuditVerification::*;
+        assert_eq!(judge_head(None, 0, ""), BrokenAt { seq: 0 });
         assert_eq!(judge_head(None, 2, "b"), BrokenAt { seq: 2 });
     }
 }

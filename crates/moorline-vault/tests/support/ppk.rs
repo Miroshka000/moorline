@@ -57,53 +57,80 @@ fn derive(passphrase: &str) -> ([u8; 32], [u8; 16], [u8; 32]) {
     )
 }
 
+/// The private blob as the file keeps it: `padded` is what the MAC covers, `stored` what the
+/// file holds (encrypted when there is a passphrase).
+struct PrivatePart {
+    padded: Vec<u8>,
+    stored: Vec<u8>,
+    mac_key: Vec<u8>,
+    /// The key-derivation lines of an encrypted file.
+    kdf: String,
+}
+
+fn plain(private: Vec<u8>) -> PrivatePart {
+    PrivatePart {
+        padded: private.clone(),
+        stored: private,
+        mac_key: Vec::new(),
+        kdf: String::new(),
+    }
+}
+
+fn encrypted(mut private: Vec<u8>, passphrase: &str) -> PrivatePart {
+    private.resize(private.len().div_ceil(AES_BLOCK) * AES_BLOCK, 0);
+    let (aes_key, iv, mac_key) = derive(passphrase);
+    let mut stored = private.clone();
+    Cipher::Aes256Cbc
+        .encrypt(&aes_key, &iv, &mut stored)
+        .unwrap();
+    let kdf = format!(
+        "Key-Derivation: Argon2id\nArgon2-Memory: {ARGON2_MEMORY_KIB}\nArgon2-Passes: \
+         {ARGON2_PASSES}\nArgon2-Parallelism: 1\nArgon2-Salt: {}\n",
+        hex::encode(SALT)
+    );
+    PrivatePart {
+        padded: private,
+        stored,
+        mac_key: mac_key.to_vec(),
+        kdf,
+    }
+}
+
+/// `Private-MAC`: HMAC-SHA256 over the fields, each as an SSH string.
+fn private_mac(mac_key: &[u8], fields: [&[u8]; 5]) -> String {
+    let mut mac_data = Vec::new();
+    for field in fields {
+        field.encode(&mut mac_data).unwrap();
+    }
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(mac_key).unwrap();
+    mac.update(&mac_data);
+    hex::encode(mac.finalize().into_bytes())
+}
+
 /// A PPK v3 file of `key`, encrypted when `passphrase` is given.
 pub fn ppk_v3(key: &PrivateKey, comment: &str, passphrase: Option<&str>) -> String {
     let algorithm = key.algorithm().to_string();
     let public = key.public_key().to_bytes().unwrap();
-    let mut private = private_blob(key);
-    let encryption = if passphrase.is_some() {
-        "aes256-cbc"
-    } else {
-        "none"
+    let (encryption, private) = match passphrase {
+        Some(passphrase) => ("aes256-cbc", encrypted(private_blob(key), passphrase)),
+        None => ("none", plain(private_blob(key))),
     };
-    let mut mac_key = Vec::new();
-    let mut kdf = String::new();
-    let mut stored = private.clone();
-    if let Some(passphrase) = passphrase {
-        private.resize(private.len().div_ceil(AES_BLOCK) * AES_BLOCK, 0);
-        let (aes_key, iv, mac) = derive(passphrase);
-        stored = private.clone();
-        Cipher::Aes256Cbc
-            .encrypt(&aes_key, &iv, &mut stored)
-            .unwrap();
-        mac_key = mac.to_vec();
-        kdf = format!(
-            "Key-Derivation: Argon2id\nArgon2-Memory: {ARGON2_MEMORY_KIB}\nArgon2-Passes: \
-             {ARGON2_PASSES}\nArgon2-Parallelism: 1\nArgon2-Salt: {}\n",
-            hex::encode(SALT)
-        );
-    }
-    let mut mac_data = Vec::new();
-    for field in [
+    let fields = [
         algorithm.as_bytes(),
         encryption.as_bytes(),
         comment.as_bytes(),
         public.as_slice(),
-        private.as_slice(),
-    ] {
-        field.encode(&mut mac_data).unwrap();
-    }
-    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&mac_key).unwrap();
-    mac.update(&mac_data);
-    let (public_lines, private_lines) = (lines(&public), lines(&stored));
+        private.padded.as_slice(),
+    ];
+    let mac = private_mac(&private.mac_key, fields);
+    let (public_lines, private_lines) = (lines(&public), lines(&private.stored));
     format!(
         "PuTTY-User-Key-File-3: {algorithm}\nEncryption: {encryption}\nComment: {comment}\n\
-         Public-Lines: {}\n{}\n{kdf}Private-Lines: {}\n{}\nPrivate-MAC: {}\n",
+         Public-Lines: {}\n{}\n{}Private-Lines: {}\n{}\nPrivate-MAC: {mac}\n",
         public_lines.len(),
         public_lines.join("\n"),
+        private.kdf,
         private_lines.len(),
         private_lines.join("\n"),
-        hex::encode(mac.finalize().into_bytes()),
     )
 }

@@ -1,3 +1,5 @@
+use super::keyword::is_keyword;
+
 /// What a `Match` block means for the import: its host and user conditions are followed as in
 /// `ssh`; conditions that would run a command or look at the network count as false.
 const MATCH_NOTE: &str = "`Match` is followed only through its host and user conditions; \
@@ -7,14 +9,7 @@ const MATCH_NOTE: &str = "`Match` is followed only through its host and user con
 pub(super) fn match_lines(text: &str) -> Vec<usize> {
     text.lines()
         .enumerate()
-        .filter(|(_, line)| {
-            let keyword = line
-                .trim_start()
-                .split(|c: char| c.is_whitespace() || c == '=')
-                .next()
-                .unwrap_or_default();
-            keyword.eq_ignore_ascii_case("match")
-        })
+        .filter(|(_, line)| is_keyword(line, "match"))
         .map(|(index, _)| index + 1)
         .collect()
 }
