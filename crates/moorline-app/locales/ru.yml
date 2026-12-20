@@ -10,6 +10,7 @@ actions.open_settings: "Настройки"
 actions.toggle_sidebar: "Показать или скрыть хосты"
 actions.toggle_context_panel: "Показать или скрыть панель хоста"
 actions.lock_vault: "Заблокировать хранилище"
+actions.demo_agent_requests: "Демо: запросы агента"
 
 agent_mode.title: "Режим агента"
 agent_mode.hidden: "Скрыт"

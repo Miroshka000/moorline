@@ -98,6 +98,11 @@ fn action_entries() -> Vec<PaletteEntry> {
             Box::new(ToggleContextPanel),
         ),
         action(t!("actions.lock_vault"), Box::new(LockVault)),
+        #[cfg(feature = "fake")]
+        action(
+            t!("actions.demo_agent_requests"),
+            Box::new(crate::workspace::DemoAgentRequests),
+        ),
     ]
 }
 

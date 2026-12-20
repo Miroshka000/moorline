@@ -115,3 +115,12 @@ const TAB_NUMBER_KEYS: [&str; 9] = [
     "secondary-8",
     "secondary-9",
 ];
+
+#[cfg(feature = "fake")]
+actions!(
+    moorline_demo,
+    [
+        /// Fake builds: two agent requests (one with a grant, one Dangerous) to see the feed.
+        DemoAgentRequests,
+    ]
+);

@@ -8,6 +8,7 @@ use crate::settings_ui::SettingsView;
 use crate::terminal::{TerminalPane, TerminalTarget};
 use gpui::{
     AppContext as _, Context, Div, Focusable as _, InteractiveElement as _, Stateful, Window,
+    prelude::FluentBuilder as _,
 };
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{HostId, SnippetId};
@@ -104,6 +105,7 @@ impl Workspace {
         .on_action(cx.listener(|this, action: &InsertSnippet, window, cx| {
             this.insert_snippet(action.snippet, window, cx);
         }))
+        .map(|root| bind_demo(root, cx))
     }
 
     /// Opens a terminal to a saved host in a new tab (all tabs of a host share its session).
@@ -335,5 +337,48 @@ impl Workspace {
             }
         })
         .detach();
+    }
+}
+
+/// Fake builds: the demo action sends two requests to the fake agent service.
+#[cfg(feature = "fake")]
+fn bind_demo(root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    root.on_action(cx.listener(|_, _: &DemoAgentRequests, _, cx| demo_agent_requests(cx)))
+}
+
+#[cfg(not(feature = "fake"))]
+fn bind_demo(root: Stateful<Div>, _: &mut Context<Workspace>) -> Stateful<Div> {
+    root
+}
+
+/// A command with a grant on offer (with a bidi override and a newline to escape) and a
+/// Dangerous one without: what the approval feed looks like with both kinds.
+#[cfg(feature = "fake")]
+fn demo_agent_requests(cx: &mut gpui::App) {
+    use moorline_api::agent::{CallContext, ExecReq};
+    let exec = |host: &str, command: &str, sudo: bool| ExecReq {
+        host: host.to_owned(),
+        command: command.to_owned(),
+        cwd: None,
+        timeout_secs: 30,
+        background_after_secs: 30,
+        sudo,
+        stdin: None,
+    };
+    let requests = [
+        exec("web-2", "echo safe\u{202e}fdsa\nls /srv", false),
+        exec("web-1", "systemctl restart nginx", true),
+    ];
+    let agent = Services::core(cx).agent;
+    for request in requests {
+        let agent = agent.clone();
+        Services::spawn(cx, async move {
+            let client = CallContext {
+                client: "claude-code".to_owned(),
+            };
+            if let Err(error) = agent.exec(&client, request).await {
+                tracing::info!(%error, "demo agent request ended");
+            }
+        });
     }
 }

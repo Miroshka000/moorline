@@ -10,6 +10,7 @@ actions.open_settings: "Settings"
 actions.toggle_sidebar: "Show or hide hosts"
 actions.toggle_context_panel: "Show or hide the host panel"
 actions.lock_vault: "Lock the vault"
+actions.demo_agent_requests: "Demo: agent requests"
 
 agent_mode.title: "Agent mode"
 agent_mode.hidden: "Hidden"

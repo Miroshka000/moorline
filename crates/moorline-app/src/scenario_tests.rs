@@ -643,3 +643,29 @@ fn a_double_click_does_not_approve_the_request_that_slides_up(cx: &mut TestAppCo
         );
     }
 }
+
+#[cfg(feature = "fake")]
+#[gpui::test]
+fn the_demo_command_shows_both_kinds_of_requests(cx: &mut TestAppContext) {
+    let Some((scenario, shell, cx)) = open_app(cx, VaultStart::Unlocked) else {
+        panic!("the test app did not open");
+    };
+    let _entered = scenario.runtime.enter();
+    let feed = cx.read(|cx| shell.read(cx).feed().clone());
+    cx.dispatch_action(crate::workspace::DemoAgentRequests);
+    assert!(settle(cx, |cx| cx.read(|cx| feed.read(cx).pending_count() == 2)));
+    let grantable: Vec<bool> = cx.read(|cx| {
+        feed.read(cx)
+            .pending()
+            .iter()
+            .map(|request| request.grantable)
+            .collect()
+    });
+    assert!(
+        grantable.contains(&true) && grantable.contains(&false),
+        "{grantable:?}"
+    );
+    assert!(click(cx, "approval-deny"));
+    assert!(click(cx, "approval-deny"));
+    assert!(settle(cx, |cx| cx.read(|cx| feed.read(cx).pending_count() == 0)));
+}
