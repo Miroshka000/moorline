@@ -2,6 +2,7 @@
 //! read by everyone. Secrets are NOT in here: identities reference secret material
 //! that only the vault can decrypt (see [`crate::store::CredentialStore`]).
 
+use crate::agent::AgentMode;
 use crate::ids::*;
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
@@ -30,8 +31,9 @@ pub struct Host {
     pub startup_command: Option<String>,
     /// Snippets pinned to this host in the UI.
     pub pinned_snippets: Vec<SnippetId>,
-    /// What AI agents may do on this host. Default: `ReadOnly`.
-    pub agent_policy: AgentPolicy,
+    /// What AI agents may do on this host. Default: `ReadOnly`; only the user changes it.
+    #[serde(default)]
+    pub agent_mode: AgentMode,
     pub appearance: HostAppearance,
     pub notes: String,
     pub created_at: DateTime<Utc>,
@@ -63,21 +65,6 @@ pub struct HostAppearance {
     pub icon: Option<String>,
     /// Terminal theme override by name.
     pub terminal_theme: Option<String>,
-}
-
-/// Per-host permission for AI agents. Enforced by `moorline-agent`, configured in the UI.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentPolicy {
-    /// Agents cannot see this host at all.
-    Hidden,
-    /// Read tools only (list, stat, read, status, logs, ps).
-    #[default]
-    ReadOnly,
-    /// Write tools allowed after a human approves each call in the app.
-    Ask,
-    /// Write tools allowed without asking; `Dangerous` tools still ask.
-    Allow,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

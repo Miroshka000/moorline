@@ -1,91 +1,14 @@
-//! The AI-agent tool surface. `moorline-agent` implements [`AgentService`] on top of the
-//! core traits; `moorline-mcp` exposes each method 1:1 as an MCP tool (tool name =
-//! [`ToolName`] in snake_case, input schema = the request type's JsonSchema).
-//!
-//! Design rules (keep tool results small and predictable for the model):
-//! - Hosts are referenced by `host` (id **or** exact label). Agents never see keys or passwords.
-//! - Every list result is bounded and carries `next_cursor` when there is more.
-//! - Long work returns a `JobId`/`TransferId`; poll with `job_status` / `transfer_status`.
-//! - Every call is classified ([`ToolClass`]), checked against the host's [`AgentPolicy`],
-//!   possibly approved by a human in the app, and appended to the audit log.
+//! Request and result types of the agent tools (one MCP tool per [`super::ToolName`]).
 
-use crate::KResult;
+use super::policy::AgentMode;
 use crate::ids::*;
-use crate::model::{AgentPolicy, AuditEntry};
-use crate::sftp::{ConflictPolicy, FileEntry, TransferProgress};
+use crate::sftp::{ConflictPolicy, FileEntry};
 use crate::ssh::ExecOutput;
-use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Host reference accepted from agents: UUID or exact label.
 pub type HostRef = String;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolClass {
-    /// No side effects.
-    Read,
-    /// Changes state but is routine (write a file, restart a service, pull an image).
-    Write,
-    /// Destructive or wide-impact (rm -r, docker rm/prune, reboot, raw `exec` with sudo).
-    /// Always asks a human, even under `AgentPolicy::Allow`.
-    Dangerous,
-}
-
-/// Decision table (implemented in `moorline-agent::policy`, tested exhaustively):
-/// Hidden → host invisible, every call `PolicyDenied`
-/// ReadOnly → Read ok; Write/Dangerous `PolicyDenied`
-/// Ask → Read ok; Write/Dangerous need approval
-/// Allow → Read/Write ok; Dangerous needs approval
-pub fn needs_approval(policy: AgentPolicy, class: ToolClass) -> Option<bool> {
-    use AgentPolicy::*;
-    use ToolClass::*;
-    match (policy, class) {
-        (Hidden, _) => None,
-        (ReadOnly, Read) => Some(false),
-        (ReadOnly, _) => None,
-        (Ask, Read) => Some(false),
-        (Ask, _) => Some(true),
-        (Allow, Dangerous) => Some(true),
-        (Allow, _) => Some(false),
-    }
-}
-
-// ---------- approvals ----------
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct ApprovalRequest {
-    pub id: ApprovalId,
-    pub client: String,
-    pub tool: String,
-    pub host: Option<HostId>,
-    pub host_label: Option<String>,
-    pub class: ToolClass,
-    /// One-line human summary, e.g. "restart nginx.service on prod-1".
-    pub summary: String,
-    /// Exact command / path / payload preview shown in the dialog.
-    pub detail: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ApprovalDecision {
-    Deny,
-    AllowOnce,
-    /// Allow the same tool on the same host for N minutes (UI offers 10/60).
-    AllowFor {
-        minutes: u32,
-    },
-}
-
-/// The app implements this with its approval bar; headless mode denies everything that needs approval.
-#[async_trait]
-pub trait Approver: Send + Sync + 'static {
-    async fn request(&self, req: ApprovalRequest) -> ApprovalDecision;
-}
-
-// ---------- tool requests / results ----------
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct HostsListReq {
@@ -100,7 +23,7 @@ pub struct HostSummary {
     pub address: String,
     pub username: String,
     pub tags: Vec<String>,
-    pub policy: AgentPolicy,
+    pub mode: AgentMode,
     pub connected: bool,
 }
 
@@ -444,92 +367,4 @@ pub struct ForwardCloseReq {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AuditTailReq {
     pub limit: Option<u32>,
-}
-
-/// Context of one tool call (who is calling). Filled by the IPC server from the bridge handshake.
-#[derive(Debug, Clone)]
-pub struct CallContext {
-    pub client: String,
-}
-
-/// Stable tool names. The MCP tool list is emitted in exactly this order (prompt-cache friendly).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolName {
-    HostsList,
-    HostStatus,
-    Exec,
-    JobStatus,
-    JobCancel,
-    FsList,
-    FsRead,
-    FsWrite,
-    FsOp,
-    Transfer,
-    TransferStatus,
-    DockerPs,
-    DockerLogs,
-    DockerContainer,
-    DockerImages,
-    DockerImage,
-    DockerCompose,
-    DockerImageTransfer,
-    ServiceStatus,
-    ServiceAction,
-    Logs,
-    ForwardOpen,
-    ForwardList,
-    ForwardClose,
-    AuditTail,
-}
-
-#[async_trait]
-pub trait AgentService: Send + Sync + 'static {
-    async fn hosts_list(&self, cx: &CallContext, req: HostsListReq) -> KResult<Vec<HostSummary>>;
-    async fn host_status(&self, cx: &CallContext, req: HostReq) -> KResult<HostStatus>;
-
-    async fn exec(&self, cx: &CallContext, req: ExecReq) -> KResult<ExecResult>;
-    async fn job_status(&self, cx: &CallContext, req: JobReq) -> KResult<JobStatus>;
-    async fn job_cancel(&self, cx: &CallContext, req: JobReq) -> KResult<()>;
-
-    async fn fs_list(&self, cx: &CallContext, req: FsListReq) -> KResult<FsListResult>;
-    async fn fs_read(&self, cx: &CallContext, req: FsReadReq) -> KResult<FsReadResult>;
-    async fn fs_write(&self, cx: &CallContext, req: FsWriteReq) -> KResult<()>;
-    async fn fs_op(&self, cx: &CallContext, req: FsOpReq) -> KResult<()>;
-    async fn transfer(&self, cx: &CallContext, req: TransferReq) -> KResult<TransferId>;
-    async fn transfer_status(
-        &self,
-        cx: &CallContext,
-        req: TransferStatusReq,
-    ) -> KResult<TransferProgress>;
-
-    async fn docker_ps(&self, cx: &CallContext, req: DockerPsReq) -> KResult<Vec<Container>>;
-    async fn docker_logs(&self, cx: &CallContext, req: DockerLogsReq) -> KResult<TextResult>;
-    async fn docker_container(
-        &self,
-        cx: &CallContext,
-        req: DockerContainerReq,
-    ) -> KResult<TextResult>;
-    async fn docker_images(&self, cx: &CallContext, req: HostReq) -> KResult<Vec<DockerImage>>;
-    async fn docker_image(&self, cx: &CallContext, req: DockerImageReq) -> KResult<ExecResult>;
-    async fn docker_compose(&self, cx: &CallContext, req: DockerComposeReq) -> KResult<ExecResult>;
-    async fn docker_image_transfer(
-        &self,
-        cx: &CallContext,
-        req: DockerImageTransferReq,
-    ) -> KResult<JobId>;
-
-    async fn service_status(&self, cx: &CallContext, req: ServiceReq) -> KResult<ServiceStatus>;
-    async fn service_action(
-        &self,
-        cx: &CallContext,
-        req: ServiceActionReq,
-    ) -> KResult<ServiceStatus>;
-    async fn logs(&self, cx: &CallContext, req: LogsReq) -> KResult<TextResult>;
-
-    async fn forward_open(&self, cx: &CallContext, req: ForwardOpenReq) -> KResult<ForwardId>;
-    async fn forward_list(&self, cx: &CallContext) -> KResult<Vec<crate::forward::ForwardInfo>>;
-    async fn forward_close(&self, cx: &CallContext, req: ForwardCloseReq) -> KResult<()>;
-
-    async fn audit_tail(&self, cx: &CallContext, req: AuditTailReq) -> KResult<Vec<AuditEntry>>;
 }

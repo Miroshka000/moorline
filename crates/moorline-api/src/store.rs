@@ -1,6 +1,7 @@
 //! Persistence. Implemented by `moorline-vault` (SQLite + Argon2id + XChaCha20-Poly1305 + OS keyring).
 
 use crate::KResult;
+use crate::agent::AgentSettings;
 use crate::ids::*;
 use crate::model::*;
 use crate::secret::{Secret, SecretBytes};
@@ -42,6 +43,10 @@ pub trait HostStore: Send + Sync + 'static {
     async fn upsert_forward(&self, id: ForwardId, spec: crate::forward::ForwardSpec)
     -> KResult<()>;
     async fn delete_forward(&self, id: ForwardId) -> KResult<()>;
+    /// Agent permissions (default mode, rules, sensitive paths). Encrypted like every record,
+    /// so only an unlocked vault — never an agent tool — can change them.
+    async fn agent_settings(&self) -> KResult<AgentSettings>;
+    async fn set_agent_settings(&self, settings: AgentSettings) -> KResult<()>;
 }
 
 /// Secret material. Only `moorline-ssh` should call the getters.

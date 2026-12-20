@@ -29,12 +29,14 @@ pub enum CoreEvent {
     ApprovalRequested(crate::agent::ApprovalRequest),
     ApprovalResolved {
         id: ApprovalId,
-        approved: bool,
+        outcome: crate::agent::ApprovalOutcome,
     },
     AuditAppended(AuditEntry),
     VaultLocked,
     VaultUnlocked,
     HostsChanged,
+    /// Agent modes default, rules or other `AgentSettings` changed (always by the user).
+    AgentSettingsChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

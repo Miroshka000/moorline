@@ -3,6 +3,7 @@
 use crate::KResult;
 use crate::ids::*;
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -31,9 +32,15 @@ pub enum ForwardKind {
 pub struct ForwardSpec {
     pub host: HostId,
     pub kind: ForwardKind,
-    /// Saved forwards start automatically when the host connects.
+    /// Saved forwards start automatically when the host connects (done by the `ForwardManager`).
     pub auto_start: bool,
     pub label: Option<String>,
+    /// MCP client that opened the forward; `None` = the user. Agents may close only their own.
+    #[serde(default)]
+    pub created_by: Option<String>,
+    /// The manager closes the forward at this moment (agent forwards always have one).
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
