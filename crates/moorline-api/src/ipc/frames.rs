@@ -1,3 +1,4 @@
+use crate::agent::ToolInfo;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,15 +20,35 @@ pub enum ClientFrame {
     Cancel {
         id: u64,
     },
+    /// Ask for the tool catalog; answered by [`ServerFrame::Tools`] with the same `id`.
+    ListTools {
+        id: u64,
+    },
+    /// Sent by a starting GUI to a headless instance: finish the calls in flight, release the
+    /// socket, exit. Answered by [`ServerFrame::HandoverAccepted`].
+    Handover,
 }
 
 /// Frames from the app to the bridge.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerFrame {
-    HelloOk { app_version: String, headless: bool },
-    HelloErr { message: String },
+    HelloOk {
+        app_version: String,
+        headless: bool,
+    },
+    HelloErr {
+        message: String,
+    },
     Response(Response),
+    Tools {
+        id: u64,
+        tools: Vec<ToolInfo>,
+    },
+    /// The socket is released after `in_flight` calls finish.
+    HandoverAccepted {
+        in_flight: u32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,5 +133,27 @@ mod tests {
             headless: true,
         };
         assert_eq!(round_trip(&hello_ok)["type"], "hello_ok");
+    }
+
+    #[test]
+    fn tool_catalog_and_handover_frames_round_trip() {
+        assert_eq!(
+            round_trip(&ClientFrame::ListTools { id: 3 }),
+            json!({"type": "list_tools", "id": 3})
+        );
+        let tools = ServerFrame::Tools {
+            id: 3,
+            tools: crate::agent::tool_catalog(),
+        };
+        let wire = round_trip(&tools);
+        assert_eq!(wire["tools"][0]["name"], "hosts_list");
+        assert_eq!(wire["tools"].as_array().map(Vec::len), Some(25));
+
+        assert_eq!(
+            round_trip(&ClientFrame::Handover),
+            json!({"type": "handover"})
+        );
+        let accepted = ServerFrame::HandoverAccepted { in_flight: 2 };
+        assert_eq!(round_trip(&accepted)["in_flight"], 2);
     }
 }

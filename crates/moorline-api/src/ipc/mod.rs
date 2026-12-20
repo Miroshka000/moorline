@@ -13,9 +13,15 @@
 //! in Settings → Agents); the app compares it in constant time. After `HelloOk` the bridge sends
 //! [`ClientFrame::Request`]s; responses may arrive out of order. [`ClientFrame::Cancel`] withdraws
 //! the call's pending approval and stops its work (MCP `notifications/cancelled`).
+//! [`ClientFrame::ListTools`] returns the app's tool catalog, which the bridge serves to the MCP
+//! client as is, so a bridge and an app of different versions never disagree on a schema.
 //!
-//! If no app is running the bridge starts `moorline --headless-agent` (same binary, no window),
-//! which serves the same socket with an Approver that denies everything needing approval.
+//! One instance owns the socket. If no app is running the bridge starts
+//! `moorline --headless-agent` (same binary, no window; its path is in
+//! `<config_dir>/moorline/app_path`, written by the app at every start); it serves the same
+//! socket with an Approver that denies everything needing approval. A GUI that finds the socket
+//! taken by a headless instance sends [`ClientFrame::Handover`]: the headless instance finishes
+//! its calls in flight, releases the socket and exits, then the GUI binds it.
 
 mod frames;
 
@@ -30,3 +36,5 @@ pub const SOCKET_FILE_NAME: &str = "agent.sock";
 pub const PIPE_NAME_PREFIX: &str = r"\\.\pipe\moorline-agent-";
 /// Token file name inside `<config_dir>/moorline/`.
 pub const TOKEN_FILE_NAME: &str = "agent.token";
+/// File inside `<config_dir>/moorline/` with the absolute path of the `moorline` binary.
+pub const APP_PATH_FILE_NAME: &str = "app_path";

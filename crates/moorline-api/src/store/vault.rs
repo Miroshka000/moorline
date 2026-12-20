@@ -10,6 +10,10 @@ pub enum VaultStatus {
     Unlocked,
 }
 
+/// The encrypted store. A random DEK encrypts **every** record (XChaCha20-Poly1305, own nonce,
+/// AAD = table ‖ id ‖ schema version); only `id`, `updated_at` and `deleted` stay readable. The
+/// DEK is wrapped by a KEK = Argon2id(master); the Argon2 parameters are kept in `meta`, so they
+/// can be raised later without breaking old vaults.
 #[async_trait]
 pub trait Vault: Send + Sync + 'static {
     fn status(&self) -> VaultStatus;
