@@ -46,6 +46,8 @@ pub struct PermissionRule {
     #[serde(default)]
     pub scope: RuleScope,
     /// Only calls from this MCP client (temporary grants are bound to the client that asked).
+    /// The name is what the client reports about itself: it narrows a grant, it does not
+    /// authenticate anyone.
     pub client: Option<String>,
     /// A temporary grant stops matching at this moment.
     pub expires_at: Option<DateTime<Utc>>,

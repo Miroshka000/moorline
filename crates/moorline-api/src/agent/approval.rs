@@ -2,7 +2,7 @@
 //! answers [`ApprovalDecision::Deny`] to everything.
 
 use super::ToolName;
-use super::policy::{AgentMode, ToolClass};
+use super::policy::{AgentMode, AskReason, ToolClass};
 use crate::ids::{ApprovalId, HostId};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -30,8 +30,12 @@ pub struct ApprovalRequest {
     pub class: ToolClass,
     /// One-line human summary, e.g. "restart nginx.service on prod-1".
     pub summary: String,
-    /// Exact command / path / payload preview shown in the bar.
+    /// Exact command / path / payload preview shown in the bar. The bar shows it whole (scrolling,
+    /// never cut short) with control, bidi and zero-width characters escaped (`\n`, `\u{202e}`),
+    /// so what the user approves is what runs.
     pub detail: String,
+    /// Why it asks beyond the mode, from [`super::Decision::Ask`]: shown as a list.
+    pub reasons: Vec<AskReason>,
     /// Offer "for 10 minutes" and "always" (see [`super::Decision::Ask`]).
     pub grantable: bool,
     /// Withdrawn at this moment if nobody answered (`AgentSettings::approval_timeout_secs`).

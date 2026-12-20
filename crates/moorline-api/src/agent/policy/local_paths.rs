@@ -1,7 +1,8 @@
 //! Built-in lists of local paths, matched without case against canonical paths with `/`
 //! separators, like local deny rules.
 
-/// Moorline's own secrets: agents can never read or write them.
+/// Moorline's own secrets: agents can never read or write them. A second line of defence behind
+/// `LocalPathKind::Moorline`, which `moorline-agent` sets from the real folders.
 pub const MOORLINE_SECRET_PATHS: &[&str] = &["*/moorline/vault.sqlite*", "*/moorline/agent.token"];
 
 /// Paths that always ask, whatever the mode and the rules say. Users add their own in
@@ -17,7 +18,6 @@ pub const BUILTIN_SENSITIVE_PATHS: &[&str] = &[
     "*/.claude/*",
     "*/.claude.json",
     "*/claude_desktop_config.json",
-    "*/moorline/*",
     "*/.bashrc",
     "*/.bash_profile",
     "*/.zshrc",
@@ -27,6 +27,9 @@ pub const BUILTIN_SENSITIVE_PATHS: &[&str] = &[
     "*/Start Menu/Programs/Startup/*",
     "*/.config/autostart/*",
     "*/LaunchAgents/*",
+    "*/.config/systemd/*",
+    "*/.git/hooks/*",
+    "*/.git/config",
     "*/.env",
     "*/.env.*",
     "*/.netrc",
@@ -42,7 +45,7 @@ mod tests {
     use crate::paths::{APP_DIR_NAME, TOKEN_FILE_NAME, VAULT_FILE_NAME};
 
     fn any_matches(patterns: &[&str], path: &str) -> bool {
-        let subject = RuleSubject::local_path(path);
+        let subject = RuleSubject::path(path);
         patterns.iter().any(|p| subject.matches_loosely(p))
     }
 
@@ -74,9 +77,8 @@ mod tests {
         ] {
             assert!(any_matches(BUILTIN_SENSITIVE_PATHS, path), "{path}");
         }
-        assert!(!any_matches(
-            BUILTIN_SENSITIVE_PATHS,
-            "C:/Users/me/report.txt"
-        ));
+        for path in ["C:/Users/me/report.txt", "E:/Projects/moorline/src/main.rs"] {
+            assert!(!any_matches(BUILTIN_SENSITIVE_PATHS, path), "{path}");
+        }
     }
 }

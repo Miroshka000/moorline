@@ -39,7 +39,8 @@ pub enum KError {
     /// The target changed since it was read (e.g. `expect_sha256` did not match): read it again.
     #[error("conflict: {0}")]
     Conflict(String),
-    /// A reference (e.g. a host label) matched several objects: pick one by id.
+    /// A reference (e.g. a host label) matched several objects: pick one by id. Only objects the
+    /// caller may see are candidates (never a hidden host).
     #[error("ambiguous {what}: {} candidates", .candidates.len())]
     Ambiguous {
         what: String,

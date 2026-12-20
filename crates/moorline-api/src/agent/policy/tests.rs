@@ -29,7 +29,7 @@ enum Outcome {
 fn outcome(decision: Decision) -> Outcome {
     match decision {
         Decision::Allow => Outcome::Allow,
-        Decision::Ask { grants } if grants.is_empty() => Outcome::AskOnly,
+        Decision::Ask { grants, .. } if grants.is_empty() => Outcome::AskOnly,
         Decision::Ask { .. } => Outcome::Ask,
         Decision::Deny(reason) => Outcome::Deny(reason),
     }
@@ -43,7 +43,16 @@ fn remote_part(host: HostFacts, class: ToolClass, subject: RemoteSubject) -> Cal
         host,
         class,
         subject,
+        entries: vec![],
     }
+}
+
+fn remote_path(mode: AgentMode, class: ToolClass, path: &str) -> CallPart {
+    remote_part(
+        host_facts(mode, &[]),
+        class,
+        RemoteSubject::Path(path.into()),
+    )
 }
 
 fn call(tool: ToolName, parts: Vec<CallPart>) -> PolicyCall {
@@ -67,6 +76,7 @@ fn local(kind: LocalPathKind, path: &str) -> CallPart {
     CallPart::Local {
         path: path.into(),
         kind,
+        entries: vec![],
     }
 }
 
@@ -149,7 +159,13 @@ fn allow_rules_do_not_lift_read_only_hidden_or_dangerous() {
 #[test]
 fn deny_rules_apply_in_bypass_to_reads_and_to_dotted_paths() {
     let s = with_rules(&[("fs_read(/etc/shadow)", RuleAction::Deny)]);
-    for path in ["/etc/shadow", "/etc/ssh/../shadow", "/etc/./shadow"] {
+    for path in [
+        "/etc/shadow",
+        "/etc/ssh/../shadow",
+        "/etc/./shadow",
+        "/../etc/shadow",
+        "//etc/shadow",
+    ] {
         let part = remote_part(
             host_facts(AgentMode::Bypass, &[]),
             ToolClass::Read,
@@ -190,7 +206,7 @@ fn a_grant_from_a_question_lets_the_same_call_through_until_it_expires() {
             vec![remote_part(host.clone(), ToolClass::Exec, subject)],
         )
     };
-    let Decision::Ask { grants } = evaluate(&AgentSettings::default(), &make(), now) else {
+    let Decision::Ask { grants, .. } = evaluate(&AgentSettings::default(), &make(), now) else {
         panic!("Ask mode must ask");
     };
     assert_eq!(grants.len(), 1);
@@ -216,17 +232,24 @@ fn a_grant_from_a_question_lets_the_same_call_through_until_it_expires() {
 }
 
 #[test]
-fn a_path_above_its_root_is_never_offered_a_grant() {
-    let part = remote_part(
-        host_facts(AgentMode::Ask, &[]),
-        ToolClass::Write,
-        RemoteSubject::Path("/../etc/passwd".into()),
-    );
-    let decision = decide(
-        &AgentSettings::default(),
-        &call(ToolName::FsWrite, vec![part]),
-    );
-    assert_eq!(decision, Outcome::AskOnly);
+fn a_path_above_its_root_is_the_path_from_the_root() {
+    let write = || {
+        call(
+            ToolName::FsWrite,
+            vec![remote_path(
+                AgentMode::Ask,
+                ToolClass::Write,
+                "/../etc/motd",
+            )],
+        )
+    };
+    let Decision::Ask { grants, .. } = evaluate(&AgentSettings::default(), &write(), Utc::now())
+    else {
+        panic!("Ask mode must ask");
+    };
+    assert_eq!(grants[0].pattern, "/etc/motd");
+    let s = with_rules(&[("fs_write(/etc/motd)", RuleAction::Deny)]);
+    assert!(matches!(decide(&s, &write()), Outcome::Deny(_)));
 }
 
 #[test]
@@ -255,7 +278,17 @@ fn local_paths_follow_access_mode_lists_and_kind() {
     let token = "C:/Users/me/AppData/Roaming/moorline/agent.token";
     assert_eq!(
         decide(&s, &copy(token, LocalPathKind::Regular)),
-        Outcome::Deny(DenyReason::MoorlineSecret)
+        Outcome::Deny(DenyReason::MoorlineFiles)
+    );
+    let profile = "C:/Users/me/AppData/Roaming/moorline/profiles/vim.toml";
+    assert_eq!(
+        decide(&s, &copy(profile, LocalPathKind::Moorline)),
+        Outcome::Deny(DenyReason::MoorlineFiles)
+    );
+    let repo_file = "E:/Projects/moorline/src/main.rs";
+    assert_eq!(
+        decide(&s, &copy(repo_file, LocalPathKind::Regular)),
+        Outcome::Allow
     );
     s.sensitive_paths.push("*/Secrets/*".into());
     let secret_note = "C:/Users/me/secrets/note.txt";
@@ -338,7 +371,7 @@ fn grants_of_two_asking_parts_are_combined() {
         )
     };
     let transfer = call(ToolName::Transfer, vec![ask("/srv/a"), ask("/srv/b")]);
-    let Decision::Ask { grants } = evaluate(&AgentSettings::default(), &transfer, Utc::now())
+    let Decision::Ask { grants, .. } = evaluate(&AgentSettings::default(), &transfer, Utc::now())
     else {
         panic!("both parts ask");
     };
@@ -350,4 +383,217 @@ fn grants_of_two_asking_parts_are_combined() {
 fn call_without_parts_is_allowed() {
     let listing = call(ToolName::HostsList, vec![]);
     assert_eq!(decide(&AgentSettings::default(), &listing), Outcome::Allow);
+}
+
+#[test]
+fn fs_read_and_fs_write_deny_rules_cover_other_file_tools() {
+    let s = with_rules(&[
+        ("fs_read(/etc/shadow)", RuleAction::Deny),
+        ("fs_write(/etc/*)", RuleAction::Deny),
+    ]);
+    let bypass = |class, path: &str| remote_path(AgentMode::Bypass, class, path);
+    let denied = |tool, part| matches!(decide(&s, &call(tool, vec![part])), Outcome::Deny(_));
+    assert!(denied(
+        ToolName::Transfer,
+        bypass(ToolClass::Read, "/etc/shadow")
+    ));
+    assert!(denied(
+        ToolName::Logs,
+        bypass(ToolClass::Read, "/etc/shadow")
+    ));
+    assert!(denied(
+        ToolName::Transfer,
+        bypass(ToolClass::Write, "/etc/hosts")
+    ));
+    assert!(denied(
+        ToolName::FsOp,
+        bypass(ToolClass::Write, "/etc/hosts")
+    ));
+    assert!(!denied(
+        ToolName::Transfer,
+        bypass(ToolClass::Read, "/etc/hosts")
+    ));
+    let unit = remote_part(
+        host_facts(AgentMode::Bypass, &[]),
+        ToolClass::Read,
+        RemoteSubject::Name("shadow".into()),
+    );
+    let whole_tool = with_rules(&[("fs_read", RuleAction::Deny)]);
+    assert_eq!(
+        decide(&whole_tool, &call(ToolName::Logs, vec![unit])),
+        Outcome::Allow
+    );
+}
+
+#[test]
+fn file_tool_allow_rules_cover_only_their_own_tool() {
+    let s = with_rules(&[("fs_write(/srv/*)", RuleAction::Allow)]);
+    let part = || remote_path(AgentMode::Ask, ToolClass::Write, "/srv/a");
+    assert_eq!(
+        decide(&s, &call(ToolName::FsWrite, vec![part()])),
+        Outcome::Allow
+    );
+    assert_eq!(
+        decide(&s, &call(ToolName::FsOp, vec![part()])),
+        Outcome::Ask
+    );
+}
+
+#[test]
+fn writes_to_code_paths_count_as_exec() {
+    let s = AgentSettings::default();
+    let write = |mode, path: &str| {
+        evaluate(
+            &s,
+            &call(
+                ToolName::FsWrite,
+                vec![remote_path(mode, ToolClass::Write, path)],
+            ),
+            Utc::now(),
+        )
+    };
+    let cron = write(AgentMode::AutoEdits, "/etc/cron.d/backup");
+    assert!(cron.grantable(), "{cron:?}");
+    let Decision::Ask { reasons, .. } = cron else {
+        panic!("a cron file asks in AutoEdits");
+    };
+    assert_eq!(reasons, [AskReason::CodePath("/etc/cron.d/backup".into())]);
+    for path in [
+        "/root/.ssh/authorized_keys",
+        "/home/u/.bashrc",
+        "/etc/Sudoers.d/x",
+    ] {
+        assert!(write(AgentMode::AutoEdits, path).grantable(), "{path}");
+    }
+    assert_eq!(
+        write(AgentMode::AutoEdits, "/srv/app/index.html"),
+        Decision::Allow
+    );
+    assert_eq!(
+        write(AgentMode::Bypass, "/etc/cron.d/backup"),
+        Decision::Allow
+    );
+    let read = call(
+        ToolName::FsRead,
+        vec![remote_path(
+            AgentMode::AutoEdits,
+            ToolClass::Read,
+            "/etc/cron.d/backup",
+        )],
+    );
+    assert_eq!(decide(&s, &read), Outcome::Allow);
+}
+
+fn local_folder(path: &str, entries: &[(&str, LocalPathKind)]) -> CallPart {
+    CallPart::Local {
+        path: path.into(),
+        kind: LocalPathKind::Regular,
+        entries: entries
+            .iter()
+            .map(|(path, kind)| LocalEntry {
+                path: (*path).into(),
+                kind: *kind,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn entries_of_a_local_folder_only_make_it_stricter() {
+    let auto = AgentSettings {
+        local_access: LocalAccessMode::Auto,
+        ..AgentSettings::default()
+    };
+    let upload = |entries: &[(&str, LocalPathKind)]| {
+        call(
+            ToolName::Transfer,
+            vec![local_folder("C:/Users/me/proj", entries)],
+        )
+    };
+    let code = ("C:/Users/me/proj/src/main.rs", LocalPathKind::Regular);
+    assert_eq!(decide(&auto, &upload(&[code])), Outcome::Allow);
+
+    let env = ("C:/Users/me/proj/.env", LocalPathKind::Regular);
+    assert_eq!(
+        evaluate(&auto, &upload(&[code, env]), Utc::now()),
+        Decision::ask(AskReason::SensitivePath("C:/Users/me/proj/.env".into()))
+    );
+    let vault = ("C:/Users/me/proj/link-to-vault", LocalPathKind::Moorline);
+    assert_eq!(
+        decide(&auto, &upload(&[code, vault])),
+        Outcome::Deny(DenyReason::MoorlineFiles)
+    );
+    // In Ask mode the folder itself asks and stays grantable while nothing inside objects.
+    let ask = AgentSettings::default();
+    assert_eq!(decide(&ask, &upload(&[code])), Outcome::Ask);
+    assert_eq!(decide(&ask, &upload(&[code, env])), Outcome::AskOnly);
+}
+
+#[test]
+fn entries_of_a_remote_folder_meet_deny_rules_and_code_paths() {
+    let folder = |mode, class, path: &str, entries: &[&str]| CallPart::Remote {
+        host: host_facts(mode, &[]),
+        class,
+        subject: RemoteSubject::Path(path.into()),
+        entries: entries.iter().map(|e| (*e).to_owned()).collect(),
+    };
+    let s = with_rules(&[("fs_read(/etc/shadow)", RuleAction::Deny)]);
+    let download = folder(
+        AgentMode::Bypass,
+        ToolClass::Read,
+        "/etc",
+        &["/etc/hosts", "/etc/shadow"],
+    );
+    assert!(matches!(
+        decide(&s, &call(ToolName::Transfer, vec![download])),
+        Outcome::Deny(DenyReason::Rule(_))
+    ));
+
+    let deploy = |entries: &[&str]| {
+        call(
+            ToolName::Transfer,
+            vec![folder(
+                AgentMode::AutoEdits,
+                ToolClass::Write,
+                "/home/u",
+                entries,
+            )],
+        )
+    };
+    let plain = AgentSettings::default();
+    assert_eq!(
+        decide(&plain, &deploy(&["/home/u/site/index.html"])),
+        Outcome::Allow
+    );
+    assert_eq!(
+        evaluate(
+            &plain,
+            &deploy(&["/home/u/site/index.html", "/home/u/.bashrc"]),
+            Utc::now()
+        ),
+        Decision::ask(AskReason::CodePath("/home/u/.bashrc".into()))
+    );
+}
+
+#[test]
+fn questions_from_several_parts_keep_every_reason() {
+    let s = AgentSettings::default();
+    let transfer = call(
+        ToolName::Transfer,
+        vec![
+            remote_path(AgentMode::AutoEdits, ToolClass::Dangerous, "/srv/old"),
+            local(LocalPathKind::Special, "//server/share/x"),
+        ],
+    );
+    let Decision::Ask { grants, reasons } = evaluate(&s, &transfer, Utc::now()) else {
+        panic!("both parts ask");
+    };
+    assert!(grants.is_empty());
+    assert_eq!(
+        reasons,
+        [
+            AskReason::Dangerous,
+            AskReason::SensitivePath("//server/share/x".into())
+        ]
+    );
 }

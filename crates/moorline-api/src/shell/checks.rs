@@ -11,12 +11,26 @@ const MAX_PATH_LEN: usize = 4096;
 /// Longest relative age, e.g. `9999999m`.
 const MAX_RELATIVE_AGE_LEN: usize = 8;
 
-/// Letters, digits and `:-_.\@`, starting with a letter or digit (so the root units `-.mount`
-/// and `-.slice` are not accepted).
+/// Letters, digits and `:-_.@`, plus `\xNN` escapes as `systemd-escape` writes them, starting
+/// with a letter or digit (so the root units `-.mount` and `-.slice` are not accepted).
 pub(super) fn systemd_unit(unit: &str) -> KResult<()> {
     identifier(unit, "systemd unit", char::is_ascii_alphanumeric, |c| {
         c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.' | '\\' | '@')
-    })
+    })?;
+    let escapes_ok = unit.split('\\').skip(1).all(|after| {
+        after.starts_with('x')
+            && after
+                .get(1..3)
+                .is_some_and(|hex| hex.chars().all(|c| c.is_ascii_hexdigit()))
+    });
+    if escapes_ok {
+        Ok(())
+    } else {
+        Err(invalid(
+            "systemd unit",
+            "has a `\\` that is not a `\\xNN` escape",
+        ))
+    }
 }
 
 /// `[a-zA-Z0-9][a-zA-Z0-9_.-]*`: container names and ids, compose service names.
@@ -145,6 +159,9 @@ mod tests {
         assert!(env_name("1X").is_err());
         assert!(env_name("A-B").is_err());
         assert!(systemd_unit("-.mount").is_err());
+        for unit in [r"a\x2", r"a\y2d", r"a\"] {
+            assert!(systemd_unit(unit).is_err(), "{unit}");
+        }
     }
 
     #[test]

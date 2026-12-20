@@ -37,20 +37,29 @@ fn exec_deny_pattern_sees_normalized_text() {
 #[test]
 fn paths_are_normalized_for_every_rule() {
     let deny = rule("fs_read(/etc/shadow)", RuleAction::Deny, RuleScope::All);
-    assert!(deny.matches(&RuleSubject::remote_path("/etc/x/../shadow")));
+    for path in [
+        "/etc/x/../shadow",
+        "/../etc/shadow",
+        "//etc/shadow",
+        r"/etc\shadow",
+    ] {
+        assert!(deny.matches(&RuleSubject::path(path)), "{path}");
+    }
     let allow = rule("fs_write(/etc/nginx/*)", RuleAction::Allow, RuleScope::All);
-    assert!(allow.matches(&RuleSubject::remote_path("/etc/nginx/nginx.conf")));
-    assert!(!allow.matches(&RuleSubject::remote_path("/etc/nginx/../shadow")));
-    assert!(!allow.matches(&RuleSubject::remote_path("/../etc/nginx/x")));
+    assert!(allow.matches(&RuleSubject::path("/etc/nginx/nginx.conf")));
+    assert!(allow.matches(&RuleSubject::path("/../etc/nginx/x")));
+    assert!(!allow.matches(&RuleSubject::path("/etc/nginx/../shadow")));
+    assert!(!allow.matches(&RuleSubject::path(r"/etc/nginx/..\..\shadow")));
 }
 
 #[test]
-fn local_deny_ignores_case_but_allow_does_not() {
-    let deny = rule("transfer(*/.ssh/*)", RuleAction::Deny, RuleScope::Local);
-    assert!(deny.matches(&RuleSubject::local_path("C:/Users/me/.SSH/id_ed25519")));
+fn path_deny_ignores_case_but_allow_does_not() {
+    let deny = rule("transfer(*/.ssh/*)", RuleAction::Deny, RuleScope::All);
+    assert!(deny.matches(&RuleSubject::path("C:/Users/me/.SSH/id_ed25519")));
+    assert!(deny.matches(&RuleSubject::path("/Users/me/.Ssh/id_rsa")));
     let allow = rule(SHARE_RULE, RuleAction::Allow, RuleScope::Local);
-    assert!(allow.matches(&RuleSubject::local_path("C:/Users/me/share/a.txt")));
-    assert!(!allow.matches(&RuleSubject::local_path("C:/Users/me/SHARE/a.txt")));
+    assert!(allow.matches(&RuleSubject::path("C:/Users/me/share/a.txt")));
+    assert!(!allow.matches(&RuleSubject::path("C:/Users/me/SHARE/a.txt")));
 }
 
 #[test]
@@ -93,20 +102,25 @@ fn exact_patterns_match_only_that_subject() {
     assert!(!grant.matches(&RuleSubject::command("du -sh /var/log/x")));
 
     let compound = exact(&RuleSubject::command("ls | wc -l"));
-    assert!(compound.matches(&RuleSubject::command("ls  |  wc -l")));
+    assert!(compound.matches(&RuleSubject::command("ls | wc -l")));
+    assert!(!compound.matches(&RuleSubject::command("ls  |  wc -l")));
     assert!(!compound.matches(&RuleSubject::command("ls | wc -l; rm -rf ~")));
 
     let one_command = exact(&RuleSubject::command("ls rm -rf ~"));
     assert!(!one_command.matches(&RuleSubject::command("ls\nrm -rf ~")));
 
-    let file = RuleSubject::remote_path("/srv/a*b?.txt");
+    // With `<<-` a tab before EOF ends the heredoc and runs the next line; a space does not.
+    let heredoc = exact(&RuleSubject::command("cat <<-EOF\nx\n EOF\nreboot\nEOF"));
+    assert!(!heredoc.matches(&RuleSubject::command("cat <<-EOF\nx\n\tEOF\nreboot\nEOF")));
+
+    let file = RuleSubject::path("/srv/a*b?.txt");
     let path_grant = rule(
         &format!("fs_write({})", file.exact_pattern().unwrap()),
         RuleAction::Allow,
         RuleScope::All,
     );
     assert!(path_grant.matches(&file));
-    assert!(!path_grant.matches(&RuleSubject::remote_path("/srv/aXbY.txt")));
+    assert!(!path_grant.matches(&RuleSubject::path("/srv/aXbY.txt")));
 }
 
 #[test]

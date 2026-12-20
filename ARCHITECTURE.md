@@ -21,7 +21,8 @@ Moorline — нативный SSH/SFTP-клиент на Rust (аналог Term
 6. **Ввод агента не попадает в шелл как есть.** Unit, контейнер, образ, путь, `since` и имена переменных
    приходят проверенными типами (`SystemdUnit`, `DockerName`, `ImageRef`, `RemotePath`, `Since`, `EnvName`):
    запрос с синтаксисом шелла не проходит даже десериализацию. Каждое слово команды — через `quote_posix`
-   из `moorline_api::shell`. Файлы и логи читаются через SFTP.
+   из `moorline_api::shell` (одинаково читается sh, bash, zsh, fish и csh); скрипты login-шелл не читает вовсе:
+   они уходят в `/bin/sh` в base64. Файлы и логи читаются через SFTP.
 
 ## 2. Стек (проверено: `cargo check --workspace` проходит на Linux и Windows, Rust 1.100.1; на Windows `aws-lc-sys` нужен NASM или `AWS_LC_SYS_PREBUILT_NASM=1`)
 
@@ -126,9 +127,10 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
         └─ AgentService (moorline-agent)
              0. agent::dispatch(service, tool, params): разбор запроса (проверенные типы) и вызов метода
              1. resolve HostRef: id → уникальный label → иначе KError::Ambiguous; Hidden → NotFound
-             2. classify(tool, args) → PolicyCall { parts: Remote{host, class, subject: RemoteSubject} | Local{path, kind} };
-                классы структурных действий — их методы class() из moorline-api, P6 классифицирует только текст exec
-             3. evaluate(agent_settings, call) → Allow | Ask{grants} | Deny
+             2. classify(tool, args) → PolicyCall { parts: Remote{host, class, subject, entries} | Local{path, kind, entries} };
+                классы структурных действий — их методы class() из moorline-api, P6 классифицирует только текст exec;
+                удалённые пути — после realpath на сервере, у копируемой папки — всё содержимое (entries)
+             3. evaluate(agent_settings, call) → Allow | Ask{grants, reasons} | Deny
              4. Ask: Approver.request() ≤ approval_timeout_secs, потом withdraw(); Cancel от моста снимает сразу;
                 AllowFor/AllowAlways → Grant::into_rule (точное правило с областью того хоста, что спросил)
              5. выполнить через Core; ввод в команды только через moorline_api::shell
@@ -156,7 +158,7 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 | `Hidden` | Скрыт | ничего, хост для агента не существует (`NotFound`) |
 | `ReadOnly` | Только чтение | только Read |
 | `Ask` | Спрашивать | Read; всё остальное — с подтверждением |
-| `AutoEdits` | Авто-изменения | Read и Write без вопроса; Exec и Dangerous — с подтверждением |
+| `AutoEdits` | Авто-изменения | Read и Write без вопроса; Exec и Dangerous — с подтверждением. Запись туда, откуда запускается код или где решается вход (`REMOTE_CODE_PATHS`: sudoers, cron, systemd, `~/.ssh`, профили шеллов, каталоги PATH, git-хуки), считается Exec |
 | `Bypass` | Без вопросов | всё без вопроса, кроме ask/deny-правил; Dangerous спрашивает, пока включена галка «Опасное спрашивать и в Без вопросов» |
 
 **Классы вызовов** (назначает `moorline-agent`):
@@ -167,8 +169,8 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 | Команды | `exec` | Read — команда из встроенного read-only allowlist; Dangerous — `sudo` или опасный шаблон; иначе Exec |
 | | `job_status`, `job_cancel` | Read (только свои job'ы) |
 | Файлы | `fs_list`, `fs_read`, `transfer_status` | Read |
-| | `fs_write`, `fs_op` (mkdir, rename, chmod, нерекурсивный remove) | Write; рекурсивный remove — Dangerous |
-| | `transfer` | источник — Read, приёмник — Write; локальная сторона — по `LocalAccessMode` |
+| | `fs_write`, `fs_op` (mkdir, rename, chmod, нерекурсивный remove) | Write; рекурсивный remove и setuid/setgid — Dangerous; переименование папки — Exec |
+| | `transfer` | источник — Read, приёмник — Write; локальная сторона — по `LocalAccessMode`; у папки проверяется всё содержимое |
 | Docker | `docker_ps`, `docker_logs`, `docker_images` | Read |
 | | `docker_container_action` | start/restart/pause/unpause — Write; stop/remove — Dangerous |
 | | `docker_image_action` | pull/tag — Write; build — Exec; push/remove/prune — Dangerous |
@@ -182,10 +184,15 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 
 **Правила** — как в Claude Code: `tool` или `tool(pattern)`, действие allow/ask/deny, область
 (все, локальные файлы, хост, группа, тег), клиент и срок. Порядок проверки — в доке
-`moorline_api::agent::policy`. Allow-паттерн с `*` на `exec` срабатывает только на простой команде
-(без `SHELL_METACHARACTERS` и переводов строк). Пути сравниваются после удаления `.` и `..`, поэтому
-`/etc/x/../shadow` попадает под правило на `/etc/shadow`. «На 10 мин» и «Всегда для этого» сохраняют
-точное allow-правило, которое `evaluate` выдаёт вместе с вопросом (`Decision::Ask { grants }`).
+`moorline_api::agent::policy`, сравнение — в доке `agent::rules`:
+- deny и ask смотрят широко: в путях `\` — разделитель, `.` и `..` убраны (`..` в корне остаётся в корне,
+  как у ОС: `/../etc/shadow` — это `/etc/shadow`), регистр не важен; deny и ask на `fs_read`/`fs_write`
+  действуют на все файловые инструменты (`fs_list`, `fs_op`, обе стороны `transfer`, `logs` файла);
+- allow смотрят узко: только свой инструмент; паттерн с `*` срабатывает только на простой команде
+  (без `SHELL_METACHARACTERS` и переводов строк) и на пути без `\`;
+- «На 10 мин» и «Всегда для этого» сохраняют точное allow-правило из вопроса (`Decision::Ask { grants }`):
+  команда с синтаксисом шелла сравнивается побайтно (в heredoc `<<-` таб и пробел меняют смысл).
+- Клиент в правиле — имя, которое MCP-клиент назвал сам: оно сужает грант, но не аутентифицирует.
 
 - Встроенный read-only allowlist (`df -h`, `free -m`, `uptime`, `systemctl status <unit>`, `ss -tlnp`,
   `ps aux`, `journalctl -u <unit> -n <N>`…, с проверкой аргументов) и опасные шаблоны
@@ -195,11 +202,17 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 - `sudo: true` — только `sudo -n` (без пароля), класс Dangerous.
 - **Локальные файлы** (стороны `transfer` на этой машине): `LocalAccessMode` «Спрашивать» (по умолчанию)
   или «Авто». Чувствительные пути спрашивают всегда: `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`,
-  `~/.docker/config.json`, `~/.claude`, конфиг Claude Desktop, конфиг и данные Moorline, rc-файлы шеллов
-  и профиль PowerShell, папки автозагрузки, `.env` (`BUILTIN_SENSITIVE_PATHS` плюс `sensitive_paths`
-  пользователя); UNC- и device-пути и ADS — `LocalPathKind::Special`. `vault.sqlite` и `agent.token`
-  (`MOORLINE_SECRET_PATHS`) недоступны агенту никогда. Списки проверяет `evaluate`, `moorline-agent` только
-  канонизирует путь.
+  `~/.docker/config.json`, `~/.claude`, конфиг Claude Desktop, rc-файлы шеллов и профиль PowerShell,
+  папки автозагрузки, git-хуки, `.env` (`BUILTIN_SENSITIVE_PATHS` плюс `sensitive_paths` пользователя);
+  UNC- и device-пути и ADS — `LocalPathKind::Special`. Папки Moorline (конфиг, данные, runtime) и его
+  исполняемый файл — `LocalPathKind::Moorline`, агенту недоступны никогда; `vault.sqlite` и `agent.token`
+  дополнительно ловит `MOORLINE_SECRET_PATHS`. Списки проверяет `evaluate`, `moorline-agent` только
+  канонизирует путь и определяет вид.
+- **Копирование папок:** `moorline-agent` заранее обходит дерево и передаёт всё содержимое (`entries`).
+  Содержимое может только ужесточить решение: deny/ask-правила, файлы Moorline, чувствительные и код-пути
+  проверяются для каждого файла, режим и гранты — по самой папке. Симлинки внутри дерева не разыменовываются.
+- Вопрос объясняет себя: `Decision::Ask { reasons }` — опасное действие, ask-правило, чувствительный путь
+  (в том числе внутри папки), код-путь.
 - Бюджет ответа: 16 КиБ по умолчанию, не больше 48 КиБ (≈12k токенов; лимит MCP-вывода Claude Code
   по умолчанию 25k). `fs_read` читает по строкам (`offset_line`, `max_lines`, по умолчанию 400) и продолжает
   по `next_cursor` без перечитывания файла с начала, `exec` отдаёт голову и хвост вывода, `job_status` — с
@@ -217,8 +230,12 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
 |---|---|
 | Агент читает ключи | Агенту доступны только `HostRef`; `Secret` не реализует `Serialize`/`Display` (compile-time тест); `SecretSource` только у ssh |
 | Prompt injection из логов и файлов, которые читает агент | Режимы по хостам (по умолчанию «Только чтение»); свободный `exec` спрашивает везде, кроме «Без вопросов»; Dangerous спрашивает и там (по умолчанию); deny/ask-правила |
-| Shell-инъекция через поля инструментов | Валидаторы и `quote_posix` из `moorline_api::shell`; файлы и логи через SFTP; grep/tail на нашей стороне |
-| Агент читает или пишет файлы ПК | `LocalAccessMode`, чувствительные пути — всегда вопрос, секреты Moorline — запрет, канонизация путей (симлинки, junction, регистр, UNC, ADS) |
+| Shell-инъекция через поля инструментов | Проверенные типы и `quote_posix` из `moorline_api::shell` (внутри кавычек нет `'` и `\`, поэтому fish и csh читают так же, как sh); скрипты — в `/bin/sh` через base64; на Windows-хостах команды не собираются; файлы и логи через SFTP; grep/tail на нашей стороне |
+| Обход правила другим инструментом или путём | deny/ask на `fs_read`/`fs_write` покрывают все файловые инструменты; пути сравниваются после realpath на сервере и лексической нормализации, без регистра и с `\` как разделителем |
+| Запись, которая равна запуску кода (cron, sudoers, `authorized_keys`, systemd, профили) | `REMOTE_CODE_PATHS`: в «Авто-изменения» такая запись спрашивает, как команда; setuid/setgid — Dangerous; переименование папки — Exec |
+| Ключи или `.env` внутри копируемой папки, автозагрузка из скачанной папки | Проверка всего содержимого дерева (`entries`), симлинки внутри не разыменовываются |
+| Подмена команды в окне подтверждения | Окно показывает команду целиком, управляющие, bidi- и zero-width-символы — экранированными; точный грант на команду с синтаксисом шелла — побайтный |
+| Агент читает или пишет файлы ПК | `LocalAccessMode`, чувствительные пути — всегда вопрос, файлы Moorline (vault, токен, `app_path`, профили) — запрет, канонизация путей (симлинки, junction, регистр, UNC, ADS) |
 | Чужие ключи через agent forwarding | Moorline сам обслуживает проброшенный агент: каждая подпись подтверждается в окне (можно «на N минут»); exec/subsystem-каналы forwarding не запрашивают |
 | Пробросы как дыра в сеть | Агентские пробросы: loopback — Write, иначе и любой `-R` — Dangerous; TTL; закрыть можно только свои |
 | Подмена подтверждения моделью | Подтверждение только в UI приложения, не через MCP elicitation; модель не может нажать кнопку |
@@ -251,7 +268,8 @@ Claude Desktop ─stdio/MCP─► moorline-mcp (rmcp; список инстру�
   через проброшенный агент. Настройки и редактор хоста открываются вкладкой.
 - **Низ:** одна строка статуса: сессии, передачи (с прогрессом) и лента действий агента
   с кнопками «Разрешить», «На 10 мин», «Всегда для этого», «Отклонить» (две средние — только если
-  `Decision::grantable()`). Если окно свёрнуто, запрос дублируется системным уведомлением.
+  `Decision::grantable()`). Под командой — причины вопроса (`reasons`). Если окно свёрнуто, запрос
+  дублируется системным уведомлением.
 - **Передачи:** очередь внизу показывает активные файлы и общую скорость; «Настройки → Передачи»:
   файлов одновременно (4, до 10) и соединений на хост (2, до 8).
 - **Вид:** системный шрифт интерфейса, моноширинный в терминале (по умолчанию JetBrains Mono, лигатуры вкл.),

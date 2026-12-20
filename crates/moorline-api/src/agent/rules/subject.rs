@@ -1,64 +1,86 @@
 use super::glob::{glob_match_chars, has_wildcards};
 use super::{glob_escape, is_simple_command, normalize_command};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubjectKind {
+    Command,
+    Path,
+    Name,
+}
+
 /// Which allow patterns may match a subject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AllowGuard {
     Any,
-    /// Only patterns without wildcards: a command with shell syntax.
+    /// Only patterns without wildcards, compared with the exact text: a command with shell syntax
+    /// (blanks can change its meaning, e.g. in a `<<-` heredoc) or a path with a backslash (a
+    /// separator on Windows hosts).
     ExactOnly,
-    /// None: a path that climbs above its root with `..`.
+    /// None: a relative path that climbs above its start.
     Never,
 }
 
 /// What rule patterns are compared with: one call part's subject, prepared once.
 ///
-/// Commands collapse runs of blanks, paths drop `.` and `..` segments (a path that climbs above
-/// its root keeps its raw text and never matches an allow rule), local paths are compared
-/// without case by deny and ask rules.
+/// Deny and ask rules and the built-in path lists see the loose form: commands with runs of
+/// blanks collapsed; paths with `\` read as `/`, `.` and `..` resolved (`..` stops at the root,
+/// as the OS does) and letters compared without case. Allow rules and grants see the exact
+/// form: a command with shell syntax as written, a path with only `.` and `..` resolved.
 #[derive(Debug, Clone)]
 pub struct RuleSubject {
+    kind: SubjectKind,
     text: String,
-    chars: Vec<char>,
+    loose: Vec<char>,
+    exact: Vec<char>,
     allow: AllowGuard,
-    fold_case: bool,
 }
 
 impl RuleSubject {
     /// A free-form command (`exec`).
     pub fn command(raw: &str) -> Self {
-        let allow = if is_simple_command(raw) {
-            AllowGuard::Any
-        } else {
-            AllowGuard::ExactOnly
-        };
-        Self::new(normalize_command(raw), allow, false)
+        let text = normalize_command(raw);
+        if is_simple_command(raw) {
+            let exact = text.clone();
+            return Self::new(SubjectKind::Command, text, &exact, AllowGuard::Any);
+        }
+        Self::new(SubjectKind::Command, text, raw, AllowGuard::ExactOnly)
     }
 
-    /// An absolute path on a host.
-    pub fn remote_path(raw: &str) -> Self {
-        Self::path(raw, false)
-    }
-
-    /// A canonical path on this machine with `/` separators.
-    pub fn local_path(raw: &str) -> Self {
-        Self::path(raw, true)
+    /// An absolute path on a host, or a canonical path on this machine with `/` separators.
+    pub fn path(raw: &str) -> Self {
+        let slashed = raw.replace('\\', "/");
+        match (normalize_path(&slashed), normalize_path(raw)) {
+            (Some(loose), Some(exact)) => {
+                let allow = if raw.contains('\\') {
+                    AllowGuard::ExactOnly
+                } else {
+                    AllowGuard::Any
+                };
+                Self::new(SubjectKind::Path, loose, &exact, allow)
+            }
+            _ => Self::new(SubjectKind::Path, slashed, raw, AllowGuard::Never),
+        }
     }
 
     /// A unit, container, image, forward spec or other name, compared as is.
     pub fn name(raw: &str) -> Self {
-        Self::new(raw.to_owned(), AllowGuard::Any, false)
+        Self::new(SubjectKind::Name, raw.to_owned(), raw, AllowGuard::Any)
     }
 
-    /// The normalized text rules see.
+    /// The loose text deny and ask rules see; shown to the user.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn is_path(&self) -> bool {
+        self.kind == SubjectKind::Path
     }
 
     /// A pattern matching exactly this subject (what grants save), or `None` when no allow
     /// rule could ever match it.
     pub fn exact_pattern(&self) -> Option<String> {
-        (self.allow != AllowGuard::Never).then(|| glob_escape(&self.text))
+        let exact: String = self.exact.iter().collect();
+        (self.allow != AllowGuard::Never).then(|| glob_escape(&exact))
     }
 
     pub(super) fn admits_allow(&self, pattern: &str) -> bool {
@@ -69,43 +91,36 @@ impl RuleSubject {
         }
     }
 
-    /// Deny and ask rules, sensitive and secret path lists: case-insensitive on local paths.
+    /// Deny and ask rules, the built-in path lists: paths compare letters without case.
     pub(crate) fn matches_loosely(&self, pattern: &str) -> bool {
-        glob_match_chars(pattern, &self.chars, self.fold_case)
+        glob_match_chars(pattern, &self.loose, self.is_path())
     }
 
     pub(super) fn matches_exactly(&self, pattern: &str) -> bool {
-        glob_match_chars(pattern, &self.chars, false)
+        glob_match_chars(pattern, &self.exact, false)
     }
 
-    fn path(raw: &str, fold_case: bool) -> Self {
-        match normalize_path(raw) {
-            Some(text) => Self::new(text, AllowGuard::Any, fold_case),
-            None => Self::new(raw.to_owned(), AllowGuard::Never, fold_case),
-        }
-    }
-
-    fn new(text: String, allow: AllowGuard, fold_case: bool) -> Self {
-        let chars = text.chars().collect();
+    fn new(kind: SubjectKind, text: String, exact: &str, allow: AllowGuard) -> Self {
         Self {
+            kind,
+            loose: text.chars().collect(),
             text,
-            chars,
+            exact: exact.chars().collect(),
             allow,
-            fold_case,
         }
     }
 }
 
-/// `/a/./b/../c` → `/a/c`, `C:/x/../y` → `C:/y`. `None` when `..` climbs above the root.
+/// `/a/./b/../c` → `/a/c`, `C:/x/../y` → `C:/y`, `/../etc` → `/etc` (`..` at the root stays
+/// there). `None` when a relative path climbs above its start.
 fn normalize_path(path: &str) -> Option<String> {
     let (root, rest) = split_root(path);
     let mut parts: Vec<&str> = Vec::new();
     for part in rest.split('/') {
         match part {
             "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
+            ".." if parts.pop().is_some() || !root.is_empty() => {}
+            ".." => return None,
             name => parts.push(name),
         }
     }
@@ -136,6 +151,7 @@ mod tests {
         for (raw, normal) in [
             ("/etc/x/../shadow", "/etc/shadow"),
             ("/srv/./a//b/", "/srv/a/b"),
+            ("//etc/shadow", "/etc/shadow"),
             ("/", "/"),
             ("C:/Users/me/../me/share/a.txt", "C:/Users/me/share/a.txt"),
             ("relative/./x", "relative/x"),
@@ -145,23 +161,44 @@ mod tests {
     }
 
     #[test]
-    fn climbing_above_the_root_is_not_normalized() {
-        for raw in ["/../etc/shadow", "/a/../../b", "C:/../Windows"] {
-            assert_eq!(normalize_path(raw), None, "{raw}");
-            let subject = RuleSubject::remote_path(raw);
-            assert_eq!(subject.text(), raw);
-            assert_eq!(subject.exact_pattern(), None);
-            assert!(!subject.admits_allow("*"));
+    fn climbing_above_the_root_stops_at_the_root() {
+        for (raw, normal) in [
+            ("/../etc/shadow", "/etc/shadow"),
+            ("/a/../../b", "/b"),
+            ("C:/../Windows", "C:/Windows"),
+        ] {
+            let subject = RuleSubject::path(raw);
+            assert_eq!(subject.text(), normal, "{raw}");
+            assert_eq!(subject.exact_pattern().as_deref(), Some(normal), "{raw}");
         }
+        let relative = RuleSubject::path("../x");
+        assert_eq!(relative.exact_pattern(), None);
+        assert!(!relative.admits_allow("*"));
     }
 
     #[test]
-    fn commands_with_shell_syntax_admit_only_exact_patterns() {
+    fn paths_compare_loosely_without_case_and_with_backslashes_as_separators() {
+        let mac = RuleSubject::path("/Users/Me/.SSH/id_ed25519");
+        assert!(mac.matches_loosely("*/.ssh/*"));
+        assert!(!mac.matches_exactly("*/.ssh/*"));
+
+        let windows = RuleSubject::path(r"/C:/Users/me\.ssh\id_ed25519");
+        assert!(windows.matches_loosely("*/.ssh/*"));
+        assert!(!windows.admits_allow("/C:/Users/me/*"));
+        let grant = windows.exact_pattern().unwrap();
+        assert!(windows.admits_allow(&grant) && windows.matches_exactly(&grant));
+    }
+
+    #[test]
+    fn commands_with_shell_syntax_admit_only_their_exact_text() {
         let simple = RuleSubject::command("du  -sh /var");
         assert_eq!(simple.text(), "du -sh /var");
         assert!(simple.admits_allow("du *"));
-        let compound = RuleSubject::command("ls | wc -l");
+        assert_eq!(simple.exact_pattern().as_deref(), Some("du -sh /var"));
+
+        let compound = RuleSubject::command("ls  | wc -l");
+        assert_eq!(compound.text(), "ls | wc -l");
         assert!(!compound.admits_allow("ls *"));
-        assert!(compound.admits_allow(&compound.exact_pattern().unwrap()));
+        assert_eq!(compound.exact_pattern().as_deref(), Some("ls  | wc -l"));
     }
 }

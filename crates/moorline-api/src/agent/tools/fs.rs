@@ -64,6 +64,7 @@ pub struct FsWriteReq {
     pub content: String,
     #[serde(default)]
     pub is_base64: bool,
+    /// Permission bits for a new file; setuid or setgid makes the write Dangerous.
     pub mode: Option<u32>,
     /// Optimistic lock: fail with `KError::Conflict` if the file changed since you read it.
     pub expect_sha256: Option<String>,
@@ -101,13 +102,30 @@ pub struct FsOpReq {
     pub op: FsOp,
 }
 
+/// setuid and setgid: a program that runs with its owner's or group's rights.
+const SET_ID_BITS: u32 = 0o6000;
+
+impl FsWriteReq {
+    /// A targeted change, Dangerous when it sets setuid or setgid.
+    pub fn class(&self) -> ToolClass {
+        if self.mode.is_some_and(|mode| mode & SET_ID_BITS != 0) {
+            ToolClass::Dangerous
+        } else {
+            ToolClass::Write
+        }
+    }
+}
+
 impl FsOp {
-    /// Recursive removal is Dangerous; everything else is a targeted change.
+    /// Recursive removal and setting setuid or setgid are Dangerous; the rest are targeted
+    /// changes. `moorline-agent` raises the rename of a folder to Exec (it stats `from` first):
+    /// a folder prepared elsewhere could otherwise be moved in place of a home or config folder.
     pub fn class(&self) -> ToolClass {
         match self {
             FsOp::Remove {
                 recursive: true, ..
             } => ToolClass::Dangerous,
+            FsOp::Chmod { mode, .. } if mode & SET_ID_BITS != 0 => ToolClass::Dangerous,
             FsOp::Mkdir { .. } | FsOp::Remove { .. } | FsOp::Rename { .. } | FsOp::Chmod { .. } => {
                 ToolClass::Write
             }
@@ -133,5 +151,28 @@ mod tests {
             recursive: true,
         };
         assert_eq!(mkdir.class(), ToolClass::Write);
+    }
+
+    #[test]
+    fn setuid_and_setgid_are_dangerous() {
+        let chmod = |mode| FsOp::Chmod {
+            path: RemotePath::new("/srv/x").unwrap(),
+            mode,
+        };
+        assert_eq!(chmod(0o755).class(), ToolClass::Write);
+        assert_eq!(chmod(0o4755).class(), ToolClass::Dangerous);
+        assert_eq!(chmod(0o2755).class(), ToolClass::Dangerous);
+        let write = |mode| FsWriteReq {
+            host: "prod".into(),
+            path: RemotePath::new("/srv/x").unwrap(),
+            content: String::new(),
+            is_base64: false,
+            mode,
+            expect_sha256: None,
+            create_dirs: false,
+        };
+        assert_eq!(write(None).class(), ToolClass::Write);
+        assert_eq!(write(Some(0o644)).class(), ToolClass::Write);
+        assert_eq!(write(Some(0o4755)).class(), ToolClass::Dangerous);
     }
 }

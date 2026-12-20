@@ -22,6 +22,9 @@ pub(crate) const SHELL_SYNTAX: &[&str] = &[
     "rm -rf {a,b}",
     "rm *",
     r"ls \; rm",
+    // Break out of fish quoting, where `\'` and `\\` are escapes inside quotes too.
+    r"end\",
+    r"\'; reboot; \'",
 ];
 
 /// Plain words that would be read as options or split into several arguments.
