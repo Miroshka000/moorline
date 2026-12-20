@@ -21,7 +21,7 @@ pub enum CoreEvent {
     },
     ShellClosed {
         shell: ShellId,
-        exit_status: Option<u32>,
+        exit_status: Option<i32>,
     },
     Transfer(crate::sftp::TransferProgress),
     ForwardState {

@@ -76,11 +76,12 @@ pub trait SecretSource: Send + Sync + 'static {
     async fn secret(&self, id: IdentityId) -> KResult<Option<Secret>>;
 }
 
+/// Trusted host keys: by `HostId` for saved hosts, by endpoint for the rest (see [`KnownHost`]).
 #[async_trait]
 pub trait KnownHosts: Send + Sync + 'static {
-    async fn lookup(&self, endpoint: &str) -> KResult<Vec<KnownHost>>;
+    async fn lookup(&self, host: Option<HostId>, endpoint: &str) -> KResult<Vec<KnownHost>>;
     async fn save(&self, entry: KnownHost) -> KResult<()>;
-    async fn remove(&self, endpoint: &str) -> KResult<()>;
+    async fn remove(&self, host: Option<HostId>, endpoint: &str) -> KResult<()>;
 }
 
 /// Append-only, hash-chained audit log for agent actions.

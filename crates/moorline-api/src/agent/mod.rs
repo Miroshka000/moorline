@@ -11,12 +11,14 @@
 //!   app ([`Approver`]) or is refused. Every call, refusals included, is appended to the audit log.
 
 mod approval;
+mod catalog;
 mod policy;
 mod rules;
 mod service;
 mod tools;
 
 pub use approval::*;
+pub use catalog::*;
 pub use policy::*;
 pub use rules::*;
 pub use service::*;

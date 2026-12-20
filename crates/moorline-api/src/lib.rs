@@ -40,7 +40,7 @@ pub mod ssh;
 pub mod store;
 pub mod term;
 
-pub use error::{KError, KResult};
+pub use error::{Candidate, KError, KResult};
 
 /// Bumped by the integrator whenever anything in this crate changes shape.
 pub const API_VERSION: u32 = 1;

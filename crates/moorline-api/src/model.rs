@@ -1,6 +1,6 @@
-//! Persisted domain objects. Owned by the vault (`moorline-vault` stores them),
-//! read by everyone. Secrets are NOT in here: identities reference secret material
-//! that only the vault can decrypt (see [`crate::store::CredentialStore`]).
+//! Persisted domain objects. Owned by the vault (`moorline-vault` stores them, every record
+//! encrypted), read by everyone. Secrets are NOT in here: identities reference secret material
+//! that only the vault can decrypt (see [`crate::store::SecretSource`]).
 
 use crate::agent::AgentMode;
 use crate::ids::*;
@@ -9,10 +9,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Longest jump chain after expanding the jump hosts' own chains.
+pub const MAX_JUMP_DEPTH: usize = 8;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Host {
     pub id: HostId,
-    /// Display name, unique per group is not required.
+    /// Display name. Not unique: an agent naming an ambiguous label gets `KError::Ambiguous`.
     pub label: String,
     pub address: String,
     pub port: u16,
@@ -21,7 +24,8 @@ pub struct Host {
     pub tags: Vec<String>,
     /// Preferred identity; `None` = try agent, then default keys, then ask.
     pub identity: Option<IdentityId>,
-    /// Jump chain, outermost first (`ProxyJump a,b` → `[a, b]`).
+    /// Jump chain, outermost first (`ProxyJump a,b` → `[a, b]`). Each jump host's own chain is
+    /// expanded before it; a cycle or a chain longer than [`MAX_JUMP_DEPTH`] is `KError::Invalid`.
     pub jump_hosts: Vec<HostId>,
     pub proxy: Option<ProxySpec>,
     pub agent_forwarding: bool,
@@ -47,11 +51,17 @@ pub enum ProxySpec {
         address: String,
         port: u16,
         username: Option<String>,
+        /// `Password` identity holding the proxy password.
+        #[serde(default)]
+        identity: Option<IdentityId>,
     },
     Http {
         address: String,
         port: u16,
         username: Option<String>,
+        /// `Password` identity holding the proxy password.
+        #[serde(default)]
+        identity: Option<IdentityId>,
     },
     /// `ProxyCommand` — executed locally, stdio becomes the transport.
     Command { command: String },
@@ -115,9 +125,13 @@ pub struct Snippet {
     pub tags: Vec<String>,
 }
 
+/// A trusted host key. Keys of saved hosts are keyed by `host`, so two `10.0.0.5:22` behind
+/// different bastions never collide; `endpoint` alone keys quick connections and imported entries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KnownHost {
-    /// `host:port` as seen on the wire (after jump resolution).
+    #[serde(default)]
+    pub host: Option<HostId>,
+    /// `host:port` as seen on the wire (after jump resolution); shown to the user.
     pub endpoint: String,
     pub key_type: String,
     /// `SHA256:...`

@@ -42,7 +42,7 @@ pub trait RemoteFs: Send + Sync + 'static {
     async fn stat(&self, path: &str) -> KResult<FileEntry>;
     async fn read_range(&self, path: &str, offset: u64, len: u64) -> KResult<Bytes>;
     /// Atomic replace: write to `path.moorline-tmp-<rand>` then rename.
-    /// `expect_sha256`: fail with `KError::Invalid` if the current file hash differs (optimistic lock).
+    /// `expect_sha256`: fail with `KError::Conflict` if the current file hash differs (optimistic lock).
     async fn write_file(
         &self,
         path: &str,
@@ -51,6 +51,7 @@ pub trait RemoteFs: Send + Sync + 'static {
         expect_sha256: Option<String>,
     ) -> KResult<()>;
     async fn mkdir(&self, path: &str, recursive: bool) -> KResult<()>;
+    /// Recursive removal never follows symlinks: a link is removed, not what it points to.
     async fn remove(&self, path: &str, recursive: bool) -> KResult<()>;
     async fn rename(&self, from: &str, to: &str) -> KResult<()>;
     async fn chmod(&self, path: &str, mode: u32) -> KResult<()>;
@@ -59,7 +60,8 @@ pub trait RemoteFs: Send + Sync + 'static {
 
 #[async_trait]
 pub trait RemoteFsFactory: Send + Sync + 'static {
-    /// Opens (or reuses) the SFTP channel for a session.
+    /// Opens (or reuses) the SFTP channel for a session. A channel that died with its connection
+    /// (reconnect) is reopened here, so callers just ask again.
     async fn fs(&self, session: SessionId) -> KResult<std::sync::Arc<dyn RemoteFs>>;
 }
 
@@ -77,13 +79,15 @@ pub enum Endpoint {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConflictPolicy {
     Overwrite,
     Skip,
+    /// Continue a partial copy (`<name>.moorline-part`) by size and mtime.
     Resume,
     Rename,
+    #[default]
     Fail,
 }
 
