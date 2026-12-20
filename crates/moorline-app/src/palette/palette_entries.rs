@@ -1,0 +1,161 @@
+use crate::workspace::{
+    ConnectHost, FocusApprovals, InsertSnippet, LockVault, NewLocalTerminal, NextAgentMode,
+    OpenSettings, SplitDown, SplitRight, ToggleContextPanel, ToggleSidebar,
+};
+use gpui::Action;
+use moorline_api::model::{Host, Snippet};
+use rust_i18n::t;
+
+/// What the palette lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteScope {
+    /// Ctrl/Cmd+K: hosts, actions, snippets.
+    Everything,
+    /// Ctrl/Cmd+T: hosts only.
+    Hosts,
+}
+
+/// A heading in the palette, in display order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PaletteGroup {
+    Hosts,
+    Actions,
+    Snippets,
+}
+
+impl PaletteGroup {
+    pub fn title(self) -> String {
+        match self {
+            Self::Hosts => t!("palette.hosts"),
+            Self::Actions => t!("palette.actions"),
+            Self::Snippets => t!("palette.snippets"),
+        }
+        .into_owned()
+    }
+}
+
+/// One palette row: what it shows and searches, and the action it dispatches.
+pub struct PaletteEntry {
+    pub group: PaletteGroup,
+    pub label: String,
+    pub keywords: Vec<String>,
+    pub action: Box<dyn Action>,
+}
+
+/// Rows in display order: hosts by label, then actions, then snippets by name.
+pub fn palette_entries(hosts: &[Host], snippets: &[Snippet], scope: PaletteScope) -> Vec<PaletteEntry> {
+    let mut entries = host_entries(hosts);
+    if scope == PaletteScope::Everything {
+        entries.extend(action_entries());
+        entries.extend(snippet_entries(snippets));
+    }
+    entries
+}
+
+fn host_entries(hosts: &[Host]) -> Vec<PaletteEntry> {
+    let mut sorted: Vec<&Host> = hosts.iter().collect();
+    sorted.sort_by_key(|host| (host.label.to_lowercase(), host.id));
+    sorted
+        .into_iter()
+        .map(|host| {
+            let mut keywords = vec![
+                host.address.clone(),
+                host.username.clone(),
+                format!("{}@{}", host.username, host.address),
+            ];
+            keywords.extend(host.tags.iter().cloned());
+            PaletteEntry {
+                group: PaletteGroup::Hosts,
+                label: host.label.clone(),
+                keywords,
+                action: Box::new(ConnectHost { host: host.id }),
+            }
+        })
+        .collect()
+}
+
+fn action_entries() -> Vec<PaletteEntry> {
+    let action = |label: std::borrow::Cow<'_, str>, action: Box<dyn Action>| PaletteEntry {
+        group: PaletteGroup::Actions,
+        label: label.into_owned(),
+        keywords: Vec::new(),
+        action,
+    };
+    vec![
+        action(t!("actions.new_local_terminal"), Box::new(NewLocalTerminal)),
+        action(t!("actions.split_right"), Box::new(SplitRight)),
+        action(t!("actions.split_down"), Box::new(SplitDown)),
+        action(t!("actions.next_agent_mode"), Box::new(NextAgentMode)),
+        action(t!("actions.focus_approvals"), Box::new(FocusApprovals)),
+        action(t!("actions.open_settings"), Box::new(OpenSettings)),
+        action(t!("actions.toggle_sidebar"), Box::new(ToggleSidebar)),
+        action(t!("actions.toggle_context_panel"), Box::new(ToggleContextPanel)),
+        action(t!("actions.lock_vault"), Box::new(LockVault)),
+    ]
+}
+
+fn snippet_entries(snippets: &[Snippet]) -> Vec<PaletteEntry> {
+    let mut sorted: Vec<&Snippet> = snippets.iter().collect();
+    sorted.sort_by_key(|snippet| (snippet.name.to_lowercase(), snippet.id));
+    sorted
+        .into_iter()
+        .map(|snippet| {
+            let mut keywords = vec![snippet.description.clone(), snippet.body.clone()];
+            keywords.extend(snippet.tags.iter().cloned());
+            PaletteEntry {
+                group: PaletteGroup::Snippets,
+                label: snippet.name.clone(),
+                keywords,
+                action: Box::new(InsertSnippet {
+                    snippet: snippet.id,
+                }),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moorline_testkit::fixtures::Fixtures;
+
+    fn groups(entries: &[PaletteEntry]) -> Vec<PaletteGroup> {
+        let mut groups: Vec<PaletteGroup> = entries.iter().map(|e| e.group).collect();
+        groups.dedup();
+        groups
+    }
+
+    #[test]
+    fn everything_lists_hosts_then_actions_then_snippets() {
+        let fixtures = Fixtures::demo();
+        let entries = palette_entries(&fixtures.hosts, &fixtures.snippets, PaletteScope::Everything);
+        assert_eq!(
+            groups(&entries),
+            [PaletteGroup::Hosts, PaletteGroup::Actions, PaletteGroup::Snippets]
+        );
+        let hosts: Vec<&str> = entries
+            .iter()
+            .filter(|e| e.group == PaletteGroup::Hosts)
+            .map(|e| e.label.as_str())
+            .collect();
+        assert_eq!(hosts, ["backup", "bastion", "db-1", "staging", "web-1", "web-2"]);
+    }
+
+    #[test]
+    fn quick_connect_lists_only_hosts() {
+        let fixtures = Fixtures::demo();
+        let entries = palette_entries(&fixtures.hosts, &fixtures.snippets, PaletteScope::Hosts);
+        assert_eq!(groups(&entries), [PaletteGroup::Hosts]);
+        assert!(entries.iter().all(|e| e.action.as_any().is::<ConnectHost>()));
+    }
+
+    #[test]
+    fn hosts_are_found_by_address_and_user() {
+        let fixtures = Fixtures::demo();
+        let entries = palette_entries(&fixtures.hosts, &[], PaletteScope::Hosts);
+        let web = entries.iter().find(|e| e.label == "web-1");
+        let keywords = web.map(|e| e.keywords.clone()).unwrap_or_default();
+        assert!(keywords.contains(&"10.0.1.11".to_owned()));
+        assert!(keywords.contains(&"deploy@10.0.1.11".to_owned()));
+    }
+}

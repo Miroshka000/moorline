@@ -1,2 +1,5 @@
-//! moorline (bin): the desktop app. Owner: P9 app-shell.
-fn main() {}
+//! moorline (bin): the desktop app, or `--headless-agent` for the agent bridge. Owner: P9.
+
+fn main() -> anyhow::Result<()> {
+    moorline_app::run()
+}

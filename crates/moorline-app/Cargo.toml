@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+name = "moorline_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "moorline"
 path = "src/main.rs"
@@ -20,10 +24,39 @@ moorline-core = { path = "../moorline-core" }
 moorline-testkit = { path = "../moorline-testkit", optional = true }
 gpui.workspace = true
 gpui-component.workspace = true
+# The window backend for this OS (gpui 0.3 keeps platforms in their own crates).
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"] }
+# Icons the gpui-component widgets draw (Lucide, ISC).
+gpui-kit-assets = "1.0.0"
+rust-i18n.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+rand.workspace = true
+hex.workspace = true
+# The OS language, for "system" in Settings -> Appearance.
+sys-locale = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+gpui = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+serde_json.workspace = true
 
 [features]
 # Run the app on in-memory fakes: round 1, screenshots, UI work without servers.
