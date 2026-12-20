@@ -131,7 +131,10 @@ impl AppShell {
 impl Render for AppShell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let screen = div().size_full().bg(theme.background).text_color(theme.foreground);
+        let screen = div()
+            .size_full()
+            .bg(theme.background)
+            .text_color(theme.foreground);
         match (&self.unlock, &self.workspace) {
             (Some(unlock), _) => screen.child(unlock.clone()),
             (None, Some(workspace)) => screen.child(workspace.clone()),

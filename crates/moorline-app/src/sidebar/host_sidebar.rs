@@ -3,9 +3,8 @@ use crate::agent_modes::{MODES, mode_label};
 use crate::hosts::{DirectoryChanged, HostDirectory, host_color};
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, InteractiveElement,
-    IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    WeakEntity, Window, div, px,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -42,10 +41,13 @@ pub struct HostSidebar {
 impl EventEmitter<SidebarEvent> for HostSidebar {}
 
 impl HostSidebar {
-    pub fn new(directory: Entity<HostDirectory>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("sidebar.search").into_owned())
-        });
+    pub fn new(
+        directory: Entity<HostDirectory>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("sidebar.search").into_owned()));
         let subscriptions = vec![
             cx.subscribe(&directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
@@ -75,7 +77,8 @@ impl HostSidebar {
 
     /// Focuses the search field (the palette is faster, but the column has its own).
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.search.update(cx, |search, cx| search.focus(window, cx));
+        self.search
+            .update(cx, |search, cx| search.focus(window, cx));
     }
 
     fn filter(&self, cx: &App) -> HostFilter {
@@ -102,7 +105,11 @@ impl HostSidebar {
         h_flex()
             .gap_1()
             .p_2()
-            .child(div().flex_1().child(Input::new(&self.search).small().cleanable(true)))
+            .child(
+                div()
+                    .flex_1()
+                    .child(Input::new(&self.search).small().cleanable(true)),
+            )
             .child(self.render_tag_menu(cx))
             .child(collapse)
     }
@@ -111,7 +118,9 @@ impl HostSidebar {
         let tags = all_tags(self.directory.read(cx).hosts());
         let current = self.tag.clone();
         let sidebar = cx.weak_entity();
-        let label = current.clone().unwrap_or_else(|| t!("sidebar.all_tags").into_owned());
+        let label = current
+            .clone()
+            .unwrap_or_else(|| t!("sidebar.all_tags").into_owned());
         Button::new("sidebar-tags")
             .label(label)
             .ghost()
@@ -146,7 +155,12 @@ impl HostSidebar {
             .collect()
     }
 
-    fn render_section(&self, section: HostSection, filtering: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_section(
+        &self,
+        section: HostSection,
+        filtering: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let folded = !filtering && self.folded.contains(&section.group);
         let group = section.group;
         let title = if section.title.is_empty() {
@@ -205,10 +219,10 @@ impl HostSidebar {
             .rounded(theme.radius)
             .cursor_pointer()
             .hover(|style| style.bg(theme.list_hover))
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::Connect(id))))
-            ;
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::Connect(id))));
         let row = if self.collapsed {
-            row.justify_center().child(initial_badge(&host.label, color, cx))
+            row.justify_center()
+                .child(initial_badge(&host.label, color, cx))
         } else {
             row.child(div().size(px(8.)).rounded_full().bg(color).flex_none())
                 .child(
@@ -289,7 +303,12 @@ fn tag_menu(
     })
 }
 
-fn host_menu(menu: PopupMenu, host: HostId, current: AgentMode, sidebar: &WeakEntity<HostSidebar>) -> PopupMenu {
+fn host_menu(
+    menu: PopupMenu,
+    host: HostId,
+    current: AgentMode,
+    sidebar: &WeakEntity<HostSidebar>,
+) -> PopupMenu {
     let emit = |event: SidebarEvent| {
         let sidebar = sidebar.clone();
         move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
@@ -313,7 +332,11 @@ fn host_menu(menu: PopupMenu, host: HostId, current: AgentMode, sidebar: &WeakEn
 
 /// The collapsed column's marker: the label's first letter on the host color.
 fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
-    let initial: String = label.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    let initial: String = label
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
     div()
         .size(px(26.))
         .flex()

@@ -185,13 +185,22 @@ mod tests {
         let mut list = tabs(&["a", "b", "c", "d"]);
         list.select(1);
         assert!(list.move_tab(1, 3));
-        assert_eq!(list.iter().copied().collect::<Vec<_>>(), ["a", "c", "d", "b"]);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["a", "c", "d", "b"]
+        );
         assert_eq!(list.active(), Some(&"b"));
         assert!(list.move_tab(0, 3));
-        assert_eq!(list.iter().copied().collect::<Vec<_>>(), ["c", "d", "b", "a"]);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["c", "d", "b", "a"]
+        );
         assert_eq!(list.active(), Some(&"b"));
         assert!(list.move_tab(3, 0));
-        assert_eq!(list.iter().copied().collect::<Vec<_>>(), ["a", "c", "d", "b"]);
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            ["a", "c", "d", "b"]
+        );
         assert_eq!(list.active(), Some(&"b"));
         assert!(!list.move_tab(0, 9));
     }

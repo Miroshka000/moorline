@@ -30,7 +30,9 @@ const MIN_WINDOW_SIZE: (f32, f32) = (720., 480.);
 pub fn run_gui(dirs: AppDirs, runtime: Runtime) -> anyhow::Result<()> {
     match record_app_path(&dirs.config_dir) {
         Ok(exe) => tracing::debug!(path = %exe.display(), "app_path recorded"),
-        Err(error) => tracing::warn!(%error, "could not record app_path; the bridge cannot start this app"),
+        Err(error) => {
+            tracing::warn!(%error, "could not record app_path; the bridge cannot start this app")
+        }
     }
     let token = AgentTokenFile::new(&dirs.config_dir);
     if let Err(error) = token.ensure() {
@@ -102,7 +104,12 @@ fn open_main_window(
 }
 
 /// Takes the socket over from a headless instance if one holds it, then serves agents.
-fn serve_bridge(runtime: &Runtime, bridge: Arc<dyn AgentBridge>, core: &Core, token: &AgentTokenFile) {
+fn serve_bridge(
+    runtime: &Runtime,
+    bridge: Arc<dyn AgentBridge>,
+    core: &Core,
+    token: &AgentTokenFile,
+) {
     let agent = core.agent.clone();
     let token = token.path().to_owned();
     runtime.spawn(async move {

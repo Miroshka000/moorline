@@ -28,14 +28,28 @@ pub struct AgentsParts {
 pub fn agents_page(parts: &AgentsParts) -> SettingPage {
     SettingPage::new(t!("settings.agents").into_owned())
         .group(permissions_group())
-        .group(custom_group(t!("settings.rules").into_owned(), parts.rules.clone()))
-        .group(custom_group(t!("settings.sensitive_paths").into_owned(), parts.paths.clone()))
-        .group(custom_group(t!("settings.token").into_owned(), parts.token.clone()))
-        .group(custom_group(t!("settings.audit").into_owned(), parts.audit.clone()))
+        .group(custom_group(
+            t!("settings.rules").into_owned(),
+            parts.rules.clone(),
+        ))
+        .group(custom_group(
+            t!("settings.sensitive_paths").into_owned(),
+            parts.paths.clone(),
+        ))
+        .group(custom_group(
+            t!("settings.token").into_owned(),
+            parts.token.clone(),
+        ))
+        .group(custom_group(
+            t!("settings.audit").into_owned(),
+            parts.audit.clone(),
+        ))
 }
 
 fn custom_group<V: gpui::Render>(title: String, view: Entity<V>) -> SettingGroup {
-    SettingGroup::new().title(title).item(SettingItem::render(move |_, _, _| view.clone()))
+    SettingGroup::new()
+        .title(title)
+        .item(SettingItem::render(move |_, _, _| view.clone()))
 }
 
 fn permissions_group() -> SettingGroup {
@@ -76,7 +90,8 @@ fn permissions_group() -> SettingGroup {
                 SettingField::switch(
                     |cx| Prefs::agent(cx).is_none_or(|a| a.dangerous_asks_in_bypass),
                     |on, cx| {
-                        let confirm = weakening(t!("settings.dangerous_off_title").into_owned(), !on);
+                        let confirm =
+                            weakening(t!("settings.dangerous_off_title").into_owned(), !on);
                         set_flag(cx, "dangerous_asks_in_bypass", on, confirm, |a, on| {
                             a.dangerous_asks_in_bypass = on;
                         });
@@ -91,7 +106,8 @@ fn permissions_group() -> SettingGroup {
                 SettingField::switch(
                     |cx| Prefs::agent(cx).is_none_or(|a| a.confirm_all_agent_signatures),
                     |on, cx| {
-                        let confirm = weakening(t!("settings.signatures_off_title").into_owned(), !on);
+                        let confirm =
+                            weakening(t!("settings.signatures_off_title").into_owned(), !on);
                         set_flag(cx, "confirm_all_agent_signatures", on, confirm, |a, on| {
                             a.confirm_all_agent_signatures = on;
                         });
@@ -175,7 +191,11 @@ fn set_default_mode(mode: AgentMode, cx: &mut App) {
     if needs_confirmation(before, mode) {
         let confirmation = Confirmation {
             title: t!("settings.default_bypass_title", mode = mode_label(mode)).into_owned(),
-            description: format!("{} {}", mode_description(mode), t!("settings.weakening_hint")),
+            description: format!(
+                "{} {}",
+                mode_description(mode),
+                t!("settings.weakening_hint")
+            ),
             confirm_label: t!("settings.weakening_confirm").into_owned(),
         };
         confirm_in_active_window(confirmation, cx, save);

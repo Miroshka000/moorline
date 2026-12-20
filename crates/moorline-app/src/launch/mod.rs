@@ -42,8 +42,9 @@ fn backend_runtime() -> std::io::Result<Runtime> {
 
 /// Logs to stderr; `RUST_LOG` picks the level (default: info for moorline crates).
 fn init_tracing() {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn,moorline=info,moorline_app=info"));
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new("warn,moorline=info,moorline_app=info")
+    });
     let _already_set = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

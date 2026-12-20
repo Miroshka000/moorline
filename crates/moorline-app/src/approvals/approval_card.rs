@@ -3,9 +3,8 @@ use crate::agent_modes::mode_label;
 use chrono::Utc;
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, HighlightStyle, InteractiveElement, IntoElement,
-    StatefulInteractiveElement,
-    ParentElement,
-    SharedString, StyledText, Styled, WeakEntity, div, prelude::FluentBuilder as _, px,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, WeakEntity, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -37,8 +36,12 @@ pub fn approval_card(
         .child(header(request, cx))
         .child(div().text_sm().child(escape_hidden(&request.summary)))
         .child(detail_box(&request.detail, index, cx))
-        .when(!request.local_paths.is_empty(), |card| card.child(local_paths(request, cx)))
-        .when(!request.reasons.is_empty(), |card| card.child(reasons(&request.reasons, cx)))
+        .when(!request.local_paths.is_empty(), |card| {
+            card.child(local_paths(request, cx))
+        })
+        .when(!request.reasons.is_empty(), |card| {
+            card.child(reasons(&request.reasons, cx))
+        })
         .child(buttons(request, index, first_button, feed))
         .into_any_element()
 }
@@ -60,10 +63,24 @@ fn header(request: &ApprovalRequest, cx: &App) -> impl IntoElement {
     h_flex()
         .gap_3()
         .text_xs()
-        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(escape_hidden(&request.client)))
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(escape_hidden(&request.client)),
+        )
         .child(div().child(request.tool.as_str()))
-        .child(div().text_color(class_color).child(class_label(request.class)))
-        .child(div().flex_1().min_w_0().text_color(theme.muted_foreground).child(hosts))
+        .child(
+            div()
+                .text_color(class_color)
+                .child(class_label(request.class)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(theme.muted_foreground)
+                .child(hosts),
+        )
         .child(
             div()
                 .text_color(theme.muted_foreground)
@@ -87,7 +104,10 @@ fn detail_box(detail: &str, index: usize, cx: &App) -> impl IntoElement {
             .child(StyledText::new(text).with_highlights(highlights))
     });
     v_flex()
-        .id(ElementId::NamedInteger("approval-detail".into(), index as u64))
+        .id(ElementId::NamedInteger(
+            "approval-detail".into(),
+            index as u64,
+        ))
         .max_h(px(DETAIL_MAX_HEIGHT))
         .overflow_y_scroll()
         .p_2()
@@ -99,7 +119,10 @@ fn detail_box(detail: &str, index: usize, cx: &App) -> impl IntoElement {
 }
 
 /// One display line as text plus the ranges of its escapes.
-pub fn styled_line(pieces: &[DisplayPiece], escape: HighlightStyle) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
+pub fn styled_line(
+    pieces: &[DisplayPiece],
+    escape: HighlightStyle,
+) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
     let mut text = String::new();
     let mut highlights = Vec::new();
     for piece in pieces {
@@ -136,7 +159,11 @@ fn reasons(reasons: &[AskReason], cx: &App) -> impl IntoElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(t!("approvals.why").into_owned()),
         )
-        .children(reasons.iter().map(|reason| div().pl_2().child(reason_text(reason))))
+        .children(
+            reasons
+                .iter()
+                .map(|reason| div().pl_2().child(reason_text(reason))),
+        )
 }
 
 pub fn reason_text(reason: &AskReason) -> String {
@@ -171,12 +198,13 @@ fn buttons(
     let button = |name: &'static str, label: String, decision: ApprovalDecision| {
         let feed = feed.clone();
         let element_id = ElementId::NamedInteger(SharedString::new_static(name), index as u64);
-        let button = Button::new(element_id)
-            .label(label)
-            .small()
-            .on_click(move |_, _, cx: &mut App| {
-                let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, cx));
-            });
+        let button =
+            Button::new(element_id)
+                .label(label)
+                .small()
+                .on_click(move |_, _, cx: &mut App| {
+                    let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, cx));
+                });
         // Tests find the oldest request's buttons by these names.
         if index == 0 {
             button.debug_selector(|| name.to_owned())

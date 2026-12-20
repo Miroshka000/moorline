@@ -1,6 +1,4 @@
-use gpui::{
-    App, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
-};
+use gpui::{App, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
 use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::{ActiveTheme as _, Selectable as _, Sizable as _, v_flex};
 use rust_i18n::t;
@@ -64,7 +62,10 @@ pub fn context_panel(
             },
         )
         .on_click(move |selected: &Vec<usize>, window, cx| {
-            if let Some(kind) = selected.first().and_then(|index| PanelKind::ALL.get(*index)) {
+            if let Some(kind) = selected
+                .first()
+                .and_then(|index| PanelKind::ALL.get(*index))
+            {
                 on_pick(*kind, window, cx);
             }
         });

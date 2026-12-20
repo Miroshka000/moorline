@@ -86,7 +86,10 @@ impl Prefs {
         prefs.agent = Some(next.clone());
         prefs.last_error = None;
         let core = Services::core(cx);
-        let save = Services::call(cx, async move { save_agent_settings(&core, next, what).await });
+        let save = Services::call(
+            cx,
+            async move { save_agent_settings(&core, next, what).await },
+        );
         cx.spawn(async move |cx| {
             if let Err(error) = save.await {
                 tracing::warn!(%error, "saving agent settings failed");

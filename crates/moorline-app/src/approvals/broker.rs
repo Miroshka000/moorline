@@ -130,7 +130,10 @@ mod tests {
         );
         assert!(matches!(
             feed.recv().await,
-            Some(FeedUpdate::Removed { outcome: ApprovalOutcome::Approved, .. })
+            Some(FeedUpdate::Removed {
+                outcome: ApprovalOutcome::Approved,
+                ..
+            })
         ));
         assert_eq!(broker.pending_count(), 0);
     }
@@ -159,7 +162,10 @@ mod tests {
         assert_eq!(waiting.await.ok(), Some(ApprovalDecision::Deny));
         assert!(matches!(
             feed.recv().await,
-            Some(FeedUpdate::Removed { outcome: ApprovalOutcome::TimedOut, .. })
+            Some(FeedUpdate::Removed {
+                outcome: ApprovalOutcome::TimedOut,
+                ..
+            })
         ));
         assert!(!broker.answer(shown.id, ApprovalDecision::AllowOnce));
         broker.withdraw(shown.id, ApprovalOutcome::Cancelled);
@@ -178,7 +184,10 @@ mod tests {
         assert_eq!(waiting.await.ok(), Some(ApprovalDecision::Deny));
         assert!(matches!(
             feed.recv().await,
-            Some(FeedUpdate::Removed { outcome: ApprovalOutcome::Denied, .. })
+            Some(FeedUpdate::Removed {
+                outcome: ApprovalOutcome::Denied,
+                ..
+            })
         ));
     }
 }

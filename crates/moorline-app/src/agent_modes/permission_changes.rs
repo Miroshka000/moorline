@@ -1,10 +1,10 @@
 use super::mode_key;
 use chrono::Utc;
+use moorline_api::KResult;
 use moorline_api::agent::{AgentMode, AgentSettings};
 use moorline_api::core::Core;
 use moorline_api::ids::HostId;
 use moorline_api::model::{AuditOutcome, NewAuditEntry};
-use moorline_api::KResult;
 
 /// Who made a permission change in the audit log: the person at the keyboard.
 pub const USER_CLIENT: &str = "user";
@@ -19,7 +19,12 @@ pub async fn set_host_mode(core: &Core, host: HostId, mode: AgentMode) -> KResul
     if stored.agent_mode == mode {
         return Ok(());
     }
-    let summary = format!("{}: {} -> {}", stored.label, mode_key(stored.agent_mode), mode_key(mode));
+    let summary = format!(
+        "{}: {} -> {}",
+        stored.label,
+        mode_key(stored.agent_mode),
+        mode_key(mode)
+    );
     stored.agent_mode = mode;
     stored.updated_at = Utc::now();
     core.hosts.upsert_host(stored).await?;
@@ -30,7 +35,11 @@ pub async fn set_host_mode(core: &Core, host: HostId, mode: AgentMode) -> KResul
 }
 
 /// Saves the agent settings and records what changed in one line.
-pub async fn save_agent_settings(core: &Core, settings: AgentSettings, what: String) -> KResult<()> {
+pub async fn save_agent_settings(
+    core: &Core,
+    settings: AgentSettings,
+    what: String,
+) -> KResult<()> {
     core.hosts.set_agent_settings(settings).await?;
     core.audit
         .append(user_change(AGENT_SETTINGS_TOOL, Vec::new(), what))
@@ -61,7 +70,12 @@ mod tests {
         set_host_mode(&core, WEB_2, AgentMode::Bypass).await.ok();
         let host = core.hosts.host(WEB_2).await.ok();
         assert_eq!(host.map(|h| h.agent_mode), Some(AgentMode::Bypass));
-        let last = core.audit.tail(1, None).await.ok().and_then(|mut t| t.pop());
+        let last = core
+            .audit
+            .tail(1, None)
+            .await
+            .ok()
+            .and_then(|mut t| t.pop());
         let last = last.map(|entry| entry.record);
         assert_eq!(last.as_ref().map(|r| r.client.as_str()), Some(USER_CLIENT));
         assert_eq!(last.as_ref().map(|r| r.tool.as_str()), Some(HOST_MODE_TOOL));

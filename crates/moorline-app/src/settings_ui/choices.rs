@@ -13,7 +13,10 @@ pub type Options = Vec<(SharedString, SharedString)>;
 pub const SYSTEM_LANGUAGE: &str = "system";
 
 fn option(key: &'static str, label: impl Into<String>) -> (SharedString, SharedString) {
-    (SharedString::new_static(key), SharedString::from(label.into()))
+    (
+        SharedString::new_static(key),
+        SharedString::from(label.into()),
+    )
 }
 
 pub fn theme_options() -> Options {

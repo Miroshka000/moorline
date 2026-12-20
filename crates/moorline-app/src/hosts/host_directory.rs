@@ -31,14 +31,16 @@ struct Contents {
 impl HostDirectory {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let hub = Services::global(cx).events.clone();
-        let events = cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
-            match event {
-                HubEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked)
-                | HubEvent::Resync => this.reload(cx),
-                HubEvent::Core(CoreEvent::VaultLocked) => this.clear(cx),
-                HubEvent::Core(_) => {}
-            }
-        });
+        let events =
+            cx.subscribe(
+                &hub,
+                |this, _: Entity<EventHub>, event: &HubEvent, cx| match event {
+                    HubEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked)
+                    | HubEvent::Resync => this.reload(cx),
+                    HubEvent::Core(CoreEvent::VaultLocked) => this.clear(cx),
+                    HubEvent::Core(_) => {}
+                },
+            );
         let mut directory = Self {
             hosts: Vec::new(),
             groups: Vec::new(),

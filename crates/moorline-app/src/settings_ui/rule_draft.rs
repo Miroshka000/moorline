@@ -101,7 +101,10 @@ mod tests {
         let mut settings = AgentSettings::default();
         draft("exec", RuleAction::Ask).add_to(&mut settings).ok();
         assert!(remove_rule(&mut settings, 3).is_none());
-        assert_eq!(remove_rule(&mut settings, 0).map(|r| r.tool), Some(ToolName::Exec));
+        assert_eq!(
+            remove_rule(&mut settings, 0).map(|r| r.tool),
+            Some(ToolName::Exec)
+        );
         assert!(settings.rules.is_empty());
     }
 }

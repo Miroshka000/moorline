@@ -43,7 +43,11 @@ pub struct PaletteEntry {
 }
 
 /// Rows in display order: hosts by label, then actions, then snippets by name.
-pub fn palette_entries(hosts: &[Host], snippets: &[Snippet], scope: PaletteScope) -> Vec<PaletteEntry> {
+pub fn palette_entries(
+    hosts: &[Host],
+    snippets: &[Snippet],
+    scope: PaletteScope,
+) -> Vec<PaletteEntry> {
     let mut entries = host_entries(hosts);
     if scope == PaletteScope::Everything {
         entries.extend(action_entries());
@@ -89,7 +93,10 @@ fn action_entries() -> Vec<PaletteEntry> {
         action(t!("actions.focus_approvals"), Box::new(FocusApprovals)),
         action(t!("actions.open_settings"), Box::new(OpenSettings)),
         action(t!("actions.toggle_sidebar"), Box::new(ToggleSidebar)),
-        action(t!("actions.toggle_context_panel"), Box::new(ToggleContextPanel)),
+        action(
+            t!("actions.toggle_context_panel"),
+            Box::new(ToggleContextPanel),
+        ),
         action(t!("actions.lock_vault"), Box::new(LockVault)),
     ]
 }
@@ -128,17 +135,28 @@ mod tests {
     #[test]
     fn everything_lists_hosts_then_actions_then_snippets() {
         let fixtures = Fixtures::demo();
-        let entries = palette_entries(&fixtures.hosts, &fixtures.snippets, PaletteScope::Everything);
+        let entries = palette_entries(
+            &fixtures.hosts,
+            &fixtures.snippets,
+            PaletteScope::Everything,
+        );
         assert_eq!(
             groups(&entries),
-            [PaletteGroup::Hosts, PaletteGroup::Actions, PaletteGroup::Snippets]
+            [
+                PaletteGroup::Hosts,
+                PaletteGroup::Actions,
+                PaletteGroup::Snippets
+            ]
         );
         let hosts: Vec<&str> = entries
             .iter()
             .filter(|e| e.group == PaletteGroup::Hosts)
             .map(|e| e.label.as_str())
             .collect();
-        assert_eq!(hosts, ["backup", "bastion", "db-1", "staging", "web-1", "web-2"]);
+        assert_eq!(
+            hosts,
+            ["backup", "bastion", "db-1", "staging", "web-1", "web-2"]
+        );
     }
 
     #[test]
@@ -146,7 +164,11 @@ mod tests {
         let fixtures = Fixtures::demo();
         let entries = palette_entries(&fixtures.hosts, &fixtures.snippets, PaletteScope::Hosts);
         assert_eq!(groups(&entries), [PaletteGroup::Hosts]);
-        assert!(entries.iter().all(|e| e.action.as_any().is::<ConnectHost>()));
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.action.as_any().is::<ConnectHost>())
+        );
     }
 
     #[test]

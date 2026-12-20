@@ -55,7 +55,10 @@ mod tests {
         assert!(choices.contains(&RuleScope::Host(WEB_1)));
         assert!(choices.contains(&RuleScope::Group(PRODUCTION)));
         assert!(choices.contains(&RuleScope::Tag("prod".to_owned())));
-        let tags = choices.iter().filter(|c| matches!(c, RuleScope::Tag(_))).count();
+        let tags = choices
+            .iter()
+            .filter(|c| matches!(c, RuleScope::Tag(_)))
+            .count();
         assert_eq!(tags, 5, "db, infra, prod, staging, web: each once");
     }
 
@@ -64,7 +67,11 @@ mod tests {
         let fixtures = Fixtures::demo();
         let label = scope_label(&RuleScope::Host(WEB_1), &fixtures.hosts, &fixtures.groups);
         assert!(label.contains("web-1"), "{label}");
-        let label = scope_label(&RuleScope::Group(PRODUCTION), &fixtures.hosts, &fixtures.groups);
+        let label = scope_label(
+            &RuleScope::Group(PRODUCTION),
+            &fixtures.hosts,
+            &fixtures.groups,
+        );
         assert!(label.contains("Production"), "{label}");
     }
 }

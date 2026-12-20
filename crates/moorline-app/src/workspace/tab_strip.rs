@@ -2,8 +2,8 @@ use super::{TabInfo, Workspace};
 use crate::agent_modes::{MODES, mode_label};
 use gpui::{
     AnyElement, App, AppContext as _, Context, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -78,7 +78,12 @@ pub fn render_tab_strip(workspace: &Workspace, cx: &mut Context<Workspace>) -> i
         )
 }
 
-fn render_tab(index: usize, info: TabInfo, active: bool, cx: &mut Context<Workspace>) -> AnyElement {
+fn render_tab(
+    index: usize,
+    info: TabInfo,
+    active: bool,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let theme = cx.theme();
     let liveness = info.liveness_color(cx);
     let stripe = info.color.unwrap_or(theme.transparent);
@@ -87,7 +92,10 @@ fn render_tab(index: usize, info: TabInfo, active: bool, cx: &mut Context<Worksp
         index,
         title: title.clone(),
     };
-    let mode = info.mode.zip(info.host).map(|(mode, host)| mode_button(index, host, mode, cx));
+    let mode = info
+        .mode
+        .zip(info.host)
+        .map(|(mode, host)| mode_button(index, host, mode, cx));
     h_flex()
         .id(("tab", index))
         .h_full()
@@ -99,18 +107,38 @@ fn render_tab(index: usize, info: TabInfo, active: bool, cx: &mut Context<Worksp
         .border_color(theme.border)
         .text_sm()
         .cursor_pointer()
-        .when(active, |tab| tab.bg(theme.tab_active).text_color(theme.tab_active_foreground))
-        .when(!active, |tab| tab.bg(theme.tab).text_color(theme.tab_foreground))
-        .child(div().w(px(3.)).h(px(16.)).flex_none().rounded_sm().bg(stripe))
+        .when(active, |tab| {
+            tab.bg(theme.tab_active)
+                .text_color(theme.tab_active_foreground)
+        })
+        .when(!active, |tab| {
+            tab.bg(theme.tab).text_color(theme.tab_foreground)
+        })
+        .child(
+            div()
+                .w(px(3.))
+                .h(px(16.))
+                .flex_none()
+                .rounded_sm()
+                .bg(stripe),
+        )
         .child(div().size(px(7.)).flex_none().rounded_full().bg(liveness))
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(title))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(title),
+        )
         .children(mode)
         .child(
             Button::new(("tab-close", index))
                 .icon(IconName::Close)
                 .ghost()
                 .xsmall()
-                .on_click(cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx))),
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.close_tab(index, window, cx)),
+                ),
         )
         .on_click(cx.listener(move |this, _, window, cx| {
             this.tabs.select(index);

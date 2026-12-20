@@ -74,9 +74,15 @@ mod tests {
         assert_eq!(colors.button_primary, accent);
         assert_eq!(colors.ring, accent);
         assert_eq!(colors.link, accent);
-        assert!(colors.primary_hover.l < accent.l, "darker on hover in light mode");
+        assert!(
+            colors.primary_hover.l < accent.l,
+            "darker on hover in light mode"
+        );
         let mut dark = ThemeColor::default();
         apply_accent(&mut dark, accent, true);
-        assert!(dark.primary_hover.l > accent.l, "lighter on hover in dark mode");
+        assert!(
+            dark.primary_hover.l > accent.l,
+            "lighter on hover in dark mode"
+        );
     }
 }

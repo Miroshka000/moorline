@@ -1,6 +1,6 @@
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, actions};
-use std::rc::Rc;
 use moorline_api::ids::{HostId, SnippetId};
+use std::rc::Rc;
 
 /// Key context of the workspace: its shortcuts work wherever focus is inside it.
 pub const WORKSPACE_CONTEXT: &str = "Workspace";

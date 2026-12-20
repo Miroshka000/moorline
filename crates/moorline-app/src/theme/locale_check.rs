@@ -63,19 +63,24 @@ fn english_and_russian_have_the_same_keys() {
 #[test]
 fn every_key_in_the_code_is_translated() {
     let mut used = BTreeSet::new();
-    used_keys(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut used);
+    used_keys(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut used,
+    );
     assert!(used.len() > 100, "the scan found the keys");
     let known = keys(EN);
     let missing: Vec<_> = used.difference(&known).collect();
-    assert!(missing.is_empty(), "missing in the locale files: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "missing in the locale files: {missing:?}"
+    );
 }
 
 #[test]
-fn texts_follow_the_language() {
-    rust_i18n::set_locale("ru");
-    let russian = rust_i18n::t!("unlock.unlock").into_owned();
-    rust_i18n::set_locale("en");
-    let english = rust_i18n::t!("unlock.unlock").into_owned();
+fn both_languages_are_built_in() {
+    // An explicit locale: the global one belongs to the test that switches it.
+    let russian = rust_i18n::t!("unlock.unlock", locale = "ru").into_owned();
+    let english = rust_i18n::t!("unlock.unlock", locale = "en").into_owned();
     assert_eq!(russian, "Разблокировать");
     assert_eq!(english, "Unlock");
 }

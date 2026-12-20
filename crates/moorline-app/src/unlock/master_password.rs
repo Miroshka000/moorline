@@ -37,8 +37,14 @@ mod tests {
 
     #[test]
     fn a_new_master_must_be_long_and_repeated() {
-        assert_eq!(check_new_master("short", "short"), Err(MasterProblem::TooShort));
-        assert_eq!(check_new_master("moorline", "moorlinx"), Err(MasterProblem::Mismatch));
+        assert_eq!(
+            check_new_master("short", "short"),
+            Err(MasterProblem::TooShort)
+        );
+        assert_eq!(
+            check_new_master("moorline", "moorlinx"),
+            Err(MasterProblem::Mismatch)
+        );
         assert_eq!(check_new_master("moorline", "moorline"), Ok(()));
         assert_eq!(
             check_new_master("пароль12", "пароль12"),

@@ -1,8 +1,8 @@
 use super::{ApprovalBroker, FeedUpdate, approval_card, escape_hidden};
 use crate::agent_modes::mode_label;
 use gpui::{
-    App, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, SystemNotification, Task, Window, px,
+    App, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, SystemNotification, Task, Window, px,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 use moorline_api::agent::{ApprovalDecision, ApprovalRequest};
@@ -91,7 +91,8 @@ impl ApprovalFeed {
         let before = self.requests.len();
         self.requests.retain(|request| request.id != id);
         if self.requests.len() != before {
-            cx.dismiss_system_notification(&notification_tag(id)).detach();
+            cx.dismiss_system_notification(&notification_tag(id))
+                .detach();
         }
         if self.requests.is_empty() {
             self.ticker = None;
@@ -183,6 +184,9 @@ mod tests {
         let note = system_notification(&asked);
         assert!(note.title.contains("\\u{202e}"), "{}", note.title);
         assert!(note.body.contains("run\\nrm"), "{}", note.body);
-        assert!(note.actions.is_empty(), "answers are given in the window only");
+        assert!(
+            note.actions.is_empty(),
+            "answers are given in the window only"
+        );
     }
 }

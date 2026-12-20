@@ -21,7 +21,12 @@ pub enum HandoverOutcome {
 pub trait AgentBridge: Send + Sync {
     /// Serves the bridge socket with `agent` until the process ends or, in headless mode, a GUI
     /// takes the socket over.
-    async fn serve(&self, agent: Arc<dyn AgentService>, token_file: PathBuf, headless: bool) -> KResult<()>;
+    async fn serve(
+        &self,
+        agent: Arc<dyn AgentService>,
+        token_file: PathBuf,
+        headless: bool,
+    ) -> KResult<()>;
     /// Sent by a starting GUI: asks a headless instance on the socket to hand it over.
     async fn request_handover(&self, token_file: PathBuf) -> KResult<HandoverOutcome>;
 }
@@ -34,7 +39,12 @@ const UNWIRED: &str = "the agent bridge (moorline-mcp) is wired into the app in 
 
 #[async_trait]
 impl AgentBridge for UnwiredBridge {
-    async fn serve(&self, _agent: Arc<dyn AgentService>, _token_file: PathBuf, _headless: bool) -> KResult<()> {
+    async fn serve(
+        &self,
+        _agent: Arc<dyn AgentService>,
+        _token_file: PathBuf,
+        _headless: bool,
+    ) -> KResult<()> {
         Err(KError::Unsupported(UNWIRED.to_owned()))
     }
 

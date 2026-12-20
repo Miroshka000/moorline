@@ -117,10 +117,19 @@ impl Workspace {
         }
     }
 
-    pub(super) fn watch_palette(&mut self, palette: &Entity<CommandPalette>, window: &mut Window, cx: &mut Context<Self>) {
-        let subscription = cx.subscribe_in(palette, window, |this, _, _: &PaletteDismissed, window, cx| {
-            this.close_palette(window, cx);
-        });
+    pub(super) fn watch_palette(
+        &mut self,
+        palette: &Entity<CommandPalette>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription = cx.subscribe_in(
+            palette,
+            window,
+            |this, _, _: &PaletteDismissed, window, cx| {
+                this.close_palette(window, cx);
+            },
+        );
         self.subscriptions.push(subscription);
     }
 
@@ -164,10 +173,16 @@ impl Workspace {
                             .min_h_0()
                             .overflow_hidden()
                             .border_1()
-                            .border_color(if several && pane_id == focused { ring } else { border })
+                            .border_color(if several && pane_id == focused {
+                                ring
+                            } else {
+                                border
+                            })
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| this.focus_pane(pane_id, window, cx)),
+                                cx.listener(move |this, _, window, cx| {
+                                    this.focus_pane(pane_id, window, cx)
+                                }),
                             )
                             .child(content.view()),
                     )

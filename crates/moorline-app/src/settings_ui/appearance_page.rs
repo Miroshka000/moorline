@@ -25,7 +25,12 @@ impl AppearanceFields {
     pub fn new<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Self {
         Self {
             accent: cx.new(|cx| {
-                CommitField::new("#2563eb".to_owned(), |value, _, cx| set_accent(value, cx), window, cx)
+                CommitField::new(
+                    "#2563eb".to_owned(),
+                    |value, _, cx| set_accent(value, cx),
+                    window,
+                    cx,
+                )
             }),
             ui_font: cx.new(|cx| {
                 CommitField::new(

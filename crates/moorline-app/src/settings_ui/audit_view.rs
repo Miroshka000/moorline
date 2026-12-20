@@ -31,7 +31,10 @@ impl AuditView {
     pub fn new(directory: Entity<HostDirectory>, cx: &mut Context<Self>) -> Self {
         let hub = Services::global(cx).events.clone();
         let events = cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
-            if matches!(event, HubEvent::Core(CoreEvent::AuditAppended(_)) | HubEvent::Resync) {
+            if matches!(
+                event,
+                HubEvent::Core(CoreEvent::AuditAppended(_)) | HubEvent::Resync
+            ) {
                 this.load(None, cx);
             }
         });
@@ -100,7 +103,10 @@ impl AuditView {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let refused = !matches!(record.outcome, AuditOutcome::Ok | AuditOutcome::ApprovedByUser);
+        let refused = !matches!(
+            record.outcome,
+            AuditOutcome::Ok | AuditOutcome::ApprovedByUser
+        );
         h_flex()
             .gap_3()
             .py_1()
@@ -113,7 +119,12 @@ impl AuditView {
             )
             .child(div().flex_none().child(escape_hidden(&record.client)))
             .child(div().flex_none().child(escape_hidden(&record.tool)))
-            .child(div().flex_none().text_color(theme.muted_foreground).child(hosts))
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(theme.muted_foreground)
+                    .child(hosts),
+            )
             .child(
                 div()
                     .flex_1()
@@ -160,7 +171,12 @@ impl Render for AuditView {
                     }),
             )
             .when(rows.is_empty(), |list| {
-                list.child(div().text_sm().text_color(muted).child(t!("audit.empty").into_owned()))
+                list.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(t!("audit.empty").into_owned()),
+                )
             })
             .children(rows)
             .when(self.has_more, |list| {

@@ -200,7 +200,11 @@ mod tests {
         assert!(grid.move_focus(Direction::Down));
         assert_eq!(grid.focused(), PaneId(1));
         assert!(grid.move_focus(Direction::Right));
-        assert_eq!(grid.focused(), PaneId(2), "the last row of a shorter column");
+        assert_eq!(
+            grid.focused(),
+            PaneId(2),
+            "the last row of a shorter column"
+        );
         assert!(!grid.move_focus(Direction::Right));
         grid.focus(PaneId(1));
         assert!(grid.move_focus(Direction::Up));

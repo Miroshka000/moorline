@@ -6,8 +6,7 @@ use crate::hosts::HostDirectory;
 use crate::prefs::Prefs;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render,
-    Styled, Window, div, prelude::FluentBuilder as _,
+    ParentElement, Render, Styled, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_component::setting::{SettingGroup, SettingItem, SettingPage, Settings, SettingsState};
 use gpui_component::{ActiveTheme as _, v_flex};
@@ -29,7 +28,11 @@ impl Focusable for SettingsView {
 }
 
 impl SettingsView {
-    pub fn new(directory: Entity<HostDirectory>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        directory: Entity<HostDirectory>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let agents = AgentsParts {
             rules: cx.new(|cx| RulesEditor::new(directory.clone(), window, cx)),
             paths: cx.new(|cx| SensitivePaths::new(window, cx)),

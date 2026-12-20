@@ -156,7 +156,10 @@ mod tests {
     #[test]
     fn reconnecting_sessions_look_busy_and_dropped_ones_down() {
         let live = PaneState::Live;
-        assert_eq!(liveness(&live, Some(&SessionState::Connected)), Liveness::Live);
+        assert_eq!(
+            liveness(&live, Some(&SessionState::Connected)),
+            Liveness::Live
+        );
         assert_eq!(
             liveness(&live, Some(&SessionState::Reconnecting { attempt: 1 })),
             Liveness::Busy
@@ -165,7 +168,11 @@ mod tests {
             liveness(&live, Some(&SessionState::Disconnected { reason: None })),
             Liveness::Down
         );
-        assert_eq!(liveness(&live, None), Liveness::None, "a local shell has no session");
+        assert_eq!(
+            liveness(&live, None),
+            Liveness::None,
+            "a local shell has no session"
+        );
         assert_eq!(liveness(&PaneState::Opening, None), Liveness::Busy);
         assert_eq!(liveness(&PaneState::Ended(Some(0)), None), Liveness::Down);
     }

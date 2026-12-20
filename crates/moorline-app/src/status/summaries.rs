@@ -17,7 +17,9 @@ pub fn count_sessions(sessions: &[SessionInfo]) -> SessionCounts {
     for session in sessions {
         match session.state {
             SessionState::Connected => counts.connected += 1,
-            SessionState::Connecting { .. } | SessionState::Authenticating => counts.connecting += 1,
+            SessionState::Connecting { .. } | SessionState::Authenticating => {
+                counts.connecting += 1
+            }
             SessionState::Reconnecting { .. } => counts.reconnecting += 1,
             SessionState::Disconnected { .. } => counts.disconnected += 1,
         }
@@ -39,7 +41,8 @@ pub struct TransferTotals {
 impl TransferTotals {
     /// Whole percent done, `None` while the size is unknown.
     pub fn percent(&self) -> Option<u64> {
-        (self.bytes_total > 0).then(|| self.bytes_done.min(self.bytes_total) * 100 / self.bytes_total)
+        (self.bytes_total > 0)
+            .then(|| self.bytes_done.min(self.bytes_total) * 100 / self.bytes_total)
     }
 }
 

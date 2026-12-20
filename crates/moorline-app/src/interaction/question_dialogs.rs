@@ -2,8 +2,7 @@ use super::{Question, QuestionDesk};
 use crate::approvals::escape_hidden;
 use gpui::{
     App, AppContext as _, ClickEvent, Entity, InteractiveElement as _, IntoElement, ParentElement,
-    Styled, WeakEntity, Window,
-    div,
+    Styled, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dialog::{DialogFooter, DialogId};
@@ -77,13 +76,31 @@ pub fn open_question_dialog(
 ) {
     match question {
         Question::HostKey { question, reply } => {
-            host_key_dialog(question, host_label, ReplySlot::new(reply, desk), window, cx);
+            host_key_dialog(
+                question,
+                host_label,
+                ReplySlot::new(reply, desk),
+                window,
+                cx,
+            );
         }
         Question::Prompt { question, reply } => {
-            prompt_dialog(question, host_label, ReplySlot::new(reply, desk), window, cx);
+            prompt_dialog(
+                question,
+                host_label,
+                ReplySlot::new(reply, desk),
+                window,
+                cx,
+            );
         }
         Question::AgentSignature { question, reply } => {
-            signature_dialog(question, host_label, ReplySlot::new(reply, desk), window, cx);
+            signature_dialog(
+                question,
+                host_label,
+                ReplySlot::new(reply, desk),
+                window,
+                cx,
+            );
         }
     }
 }
@@ -119,78 +136,81 @@ fn host_key_dialog(
     let id = window.open_dialog(cx, {
         let slot = Rc::clone(&slot);
         move |dialog, _, cx| {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let mut body = v_flex()
-            .gap_2()
-            .text_sm()
-            .child(field(
-                t!("host_key.endpoint").into_owned(),
-                escape_hidden(&question.endpoint),
-                muted,
-            ))
-            .child(field(
-                t!("host_key.key_type").into_owned(),
-                escape_hidden(&question.key_type),
-                muted,
-            ))
-            .child(field(
-                t!("host_key.fingerprint").into_owned(),
-                escape_hidden(&question.fingerprint),
-                muted,
-            ));
-        if let Some(old) = &question.changed_from {
-            body = body
-                .child(field(t!("host_key.previous").into_owned(), escape_hidden(old), muted))
-                .child(
-                    div()
-                        .text_color(theme.danger)
-                        .child(t!("host_key.changed_warning").into_owned()),
-                );
-        }
-        if let Some(client) = &question.initiator {
-            body = body.child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(t!("questions.asked_by_agent", client = escape_hidden(client)).into_owned()),
+            let theme = cx.theme();
+            let muted = theme.muted_foreground;
+            let mut body = v_flex()
+                .gap_2()
+                .text_sm()
+                .child(field(
+                    t!("host_key.endpoint").into_owned(),
+                    escape_hidden(&question.endpoint),
+                    muted,
+                ))
+                .child(field(
+                    t!("host_key.key_type").into_owned(),
+                    escape_hidden(&question.key_type),
+                    muted,
+                ))
+                .child(field(
+                    t!("host_key.fingerprint").into_owned(),
+                    escape_hidden(&question.fingerprint),
+                    muted,
+                ));
+            if let Some(old) = &question.changed_from {
+                body = body
+                    .child(field(
+                        t!("host_key.previous").into_owned(),
+                        escape_hidden(old),
+                        muted,
+                    ))
+                    .child(
+                        div()
+                            .text_color(theme.danger)
+                            .child(t!("host_key.changed_warning").into_owned()),
+                    );
+            }
+            if let Some(client) = &question.initiator {
+                body = body.child(div().text_color(theme.muted_foreground).child(
+                    t!("questions.asked_by_agent", client = escape_hidden(client)).into_owned(),
+                ));
+            }
+            let trust = button(
+                "host-key-trust",
+                t!("host_key.trust").into_owned(),
+                HostKeyDecision::TrustAndSave,
+                &slot,
             );
+            let once = button(
+                "host-key-once",
+                t!("host_key.once").into_owned(),
+                HostKeyDecision::TrustOnce,
+                &slot,
+            );
+            let reject = button(
+                "host-key-reject",
+                t!("host_key.reject").into_owned(),
+                HostKeyDecision::Reject,
+                &slot,
+            );
+            // A changed key is the dangerous case: rejecting is the prominent answer.
+            let (trust, reject) = if changed {
+                (trust.danger(), reject.primary())
+            } else {
+                (trust.primary(), reject)
+            };
+            dialog
+                .title(title.clone())
+                .w(gpui::px(DIALOG_WIDTH))
+                .keyboard(true)
+                .overlay_closable(false)
+                .child(body)
+                .footer(DialogFooter::new().child(reject).child(once).child(trust))
+                .on_close({
+                    let slot = Rc::clone(&close_slot);
+                    move |_, window, cx| slot.finish(window, cx)
+                })
         }
-        let trust = button(
-            "host-key-trust",
-            t!("host_key.trust").into_owned(),
-            HostKeyDecision::TrustAndSave,
-            &slot,
-        );
-        let once = button(
-            "host-key-once",
-            t!("host_key.once").into_owned(),
-            HostKeyDecision::TrustOnce,
-            &slot,
-        );
-        let reject = button(
-            "host-key-reject",
-            t!("host_key.reject").into_owned(),
-            HostKeyDecision::Reject,
-            &slot,
-        );
-        // A changed key is the dangerous case: rejecting is the prominent answer.
-        let (trust, reject) = if changed {
-            (trust.danger(), reject.primary())
-        } else {
-            (trust.primary(), reject)
-        };
-        dialog
-            .title(title.clone())
-            .w(gpui::px(DIALOG_WIDTH))
-            .keyboard(true)
-            .overlay_closable(false)
-            .child(body)
-            .footer(DialogFooter::new().child(reject).child(once).child(trust))
-            .on_close({
-                let slot = Rc::clone(&close_slot);
-                move |_, window, cx| slot.finish(window, cx)
-            })
-    }});
+    });
     slot.dialog.set(Some(id));
 }
 
@@ -222,60 +242,63 @@ fn prompt_dialog(
     let id = window.open_dialog(cx, {
         let slot = Rc::clone(&slot);
         move |dialog, _, cx| {
-        let theme = cx.theme();
-        let mut body = v_flex().gap_2().text_sm();
-        if !instructions.is_empty() {
-            body = body.child(div().child(instructions.clone()));
-        }
-        for (label, input) in &inputs {
-            body = body.child(
-                v_flex()
-                    .gap_1()
-                    .child(div().text_color(theme.muted_foreground).child(label.clone()))
-                    .child(Input::new(input)),
-            );
-        }
-        if let Some(client) = &initiator {
-            body = body.child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(t!("questions.asked_by_agent", client = escape_hidden(client)).into_owned()),
-            );
-        }
-        let submit = {
-            let slot = Rc::clone(&slot);
-            let inputs = submit_inputs.clone();
-            Button::new("prompt-submit")
-                .debug_selector(|| "prompt-submit".to_owned())
-                .label(t!("prompt.submit").into_owned())
-                .primary()
-                .on_click(move |_, window, cx| {
-                    let answers = take_answers(&inputs, window, cx);
-                    slot.answer(Some(answers), window, cx);
+            let theme = cx.theme();
+            let mut body = v_flex().gap_2().text_sm();
+            if !instructions.is_empty() {
+                body = body.child(div().child(instructions.clone()));
+            }
+            for (label, input) in &inputs {
+                body = body.child(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child(label.clone()),
+                        )
+                        .child(Input::new(input)),
+                );
+            }
+            if let Some(client) = &initiator {
+                body = body.child(div().text_color(theme.muted_foreground).child(
+                    t!("questions.asked_by_agent", client = escape_hidden(client)).into_owned(),
+                ));
+            }
+            let submit = {
+                let slot = Rc::clone(&slot);
+                let inputs = submit_inputs.clone();
+                Button::new("prompt-submit")
+                    .debug_selector(|| "prompt-submit".to_owned())
+                    .label(t!("prompt.submit").into_owned())
+                    .primary()
+                    .on_click(move |_, window, cx| {
+                        let answers = take_answers(&inputs, window, cx);
+                        slot.answer(Some(answers), window, cx);
+                    })
+            };
+            let cancel = {
+                let slot = Rc::clone(&slot);
+                let inputs = submit_inputs.clone();
+                Button::new("prompt-cancel")
+                    .debug_selector(|| "prompt-cancel".to_owned())
+                    .label(t!("prompt.cancel").into_owned())
+                    .on_click(move |_, window, cx| {
+                        drop(take_answers(&inputs, window, cx));
+                        slot.answer(None, window, cx);
+                    })
+            };
+            dialog
+                .title(title.clone())
+                .w(gpui::px(DIALOG_WIDTH))
+                .overlay_closable(false)
+                .child(body)
+                .footer(DialogFooter::new().child(cancel).child(submit))
+                .on_close({
+                    let slot = Rc::clone(&close_slot);
+                    move |_, window, cx| slot.finish(window, cx)
                 })
-        };
-        let cancel = {
-            let slot = Rc::clone(&slot);
-            let inputs = submit_inputs.clone();
-            Button::new("prompt-cancel")
-                .debug_selector(|| "prompt-cancel".to_owned())
-                .label(t!("prompt.cancel").into_owned())
-                .on_click(move |_, window, cx| {
-                    drop(take_answers(&inputs, window, cx));
-                    slot.answer(None, window, cx);
-                })
-        };
-        dialog
-            .title(title.clone())
-            .w(gpui::px(DIALOG_WIDTH))
-            .overlay_closable(false)
-            .child(body)
-            .footer(DialogFooter::new().child(cancel).child(submit))
-            .on_close({
-                let slot = Rc::clone(&close_slot);
-                move |_, window, cx| slot.finish(window, cx)
-            })
-    }});
+        }
+    });
     slot.dialog.set(Some(id));
     if let Some(input) = first {
         input.update(cx, |input, cx| input.focus(window, cx));
@@ -308,67 +331,73 @@ fn signature_dialog(
     let id = window.open_dialog(cx, {
         let slot = Rc::clone(&slot);
         move |dialog, _, cx| {
-        let theme = cx.theme();
-        let destination = question
-            .destination
-            .as_deref()
-            .map_or_else(|| t!("signature.unknown_destination").into_owned(), escape_hidden);
-        let mut body = v_flex()
-            .gap_2()
-            .text_sm()
-            .child(field(
-                t!("signature.key").into_owned(),
-                format!(
-                    "{} ({})",
-                    escape_hidden(&question.key_label),
-                    escape_hidden(&question.key_fingerprint)
-                ),
-                theme.muted_foreground,
-            ))
-            .child(field(
-                t!("signature.destination").into_owned(),
-                destination,
-                theme.muted_foreground,
-            ));
-        if question.agent_can_exec {
-            body = body.child(
-                div()
-                    .text_color(theme.warning)
-                    .child(t!("signature.agents_on_host").into_owned()),
+            let theme = cx.theme();
+            let destination = question.destination.as_deref().map_or_else(
+                || t!("signature.unknown_destination").into_owned(),
+                escape_hidden,
             );
+            let mut body = v_flex()
+                .gap_2()
+                .text_sm()
+                .child(field(
+                    t!("signature.key").into_owned(),
+                    format!(
+                        "{} ({})",
+                        escape_hidden(&question.key_label),
+                        escape_hidden(&question.key_fingerprint)
+                    ),
+                    theme.muted_foreground,
+                ))
+                .child(field(
+                    t!("signature.destination").into_owned(),
+                    destination,
+                    theme.muted_foreground,
+                ));
+            if question.agent_can_exec {
+                body = body.child(
+                    div()
+                        .text_color(theme.warning)
+                        .child(t!("signature.agents_on_host").into_owned()),
+                );
+            }
+            let allow = button(
+                "signature-allow",
+                t!("signature.allow").into_owned(),
+                AgentSignDecision::Allow,
+                &slot,
+            )
+            .primary();
+            let allow_for = button(
+                "signature-allow-for",
+                t!("signature.allow_for", minutes = SIGNATURE_GRANT_MINUTES).into_owned(),
+                AgentSignDecision::AllowFor {
+                    minutes: SIGNATURE_GRANT_MINUTES,
+                },
+                &slot,
+            );
+            let deny = button(
+                "signature-deny",
+                t!("signature.deny").into_owned(),
+                AgentSignDecision::Deny,
+                &slot,
+            );
+            dialog
+                .title(title.clone())
+                .w(gpui::px(DIALOG_WIDTH))
+                .overlay_closable(false)
+                .child(body)
+                .footer(
+                    DialogFooter::new()
+                        .child(deny)
+                        .child(allow_for)
+                        .child(allow),
+                )
+                .on_close({
+                    let slot = Rc::clone(&close_slot);
+                    move |_, window, cx| slot.finish(window, cx)
+                })
         }
-        let allow = button(
-            "signature-allow",
-            t!("signature.allow").into_owned(),
-            AgentSignDecision::Allow,
-            &slot,
-        )
-        .primary();
-        let allow_for = button(
-            "signature-allow-for",
-            t!("signature.allow_for", minutes = SIGNATURE_GRANT_MINUTES).into_owned(),
-            AgentSignDecision::AllowFor {
-                minutes: SIGNATURE_GRANT_MINUTES,
-            },
-            &slot,
-        );
-        let deny = button(
-            "signature-deny",
-            t!("signature.deny").into_owned(),
-            AgentSignDecision::Deny,
-            &slot,
-        );
-        dialog
-            .title(title.clone())
-            .w(gpui::px(DIALOG_WIDTH))
-            .overlay_closable(false)
-            .child(body)
-            .footer(DialogFooter::new().child(deny).child(allow_for).child(allow))
-            .on_close({
-                let slot = Rc::clone(&close_slot);
-                move |_, window, cx| slot.finish(window, cx)
-            })
-    }});
+    });
     slot.dialog.set(Some(id));
 }
 

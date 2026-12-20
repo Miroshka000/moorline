@@ -13,9 +13,7 @@ use crate::services::Services;
 use crate::shell::AppShell;
 use crate::terminal::PaneState;
 use crate::workspace::{ConnectHost, OpenSettings, PaneContent, Workspace};
-use gpui::{
-    AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext,
-};
+use gpui::{AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::{Root, WindowExt as _};
 use moorline_api::agent::{AgentMode, CallContext, ExecReq, ExecResult, RuleAction, RuleScope};
 use moorline_api::ids::HostId;
@@ -31,7 +29,10 @@ const FRAME_TIME: Duration = Duration::from_millis(50);
 
 /// Lets gpui tasks and the backend runtime run, drawing frames as the real window does, until
 /// `done` holds.
-fn settle(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) -> bool {
+fn settle(
+    cx: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) -> bool {
     let started = std::time::Instant::now();
     while started.elapsed() < STEP_TIMEOUT {
         cx.run_until_parked();
@@ -70,14 +71,21 @@ fn workspace(shell: &Entity<AppShell>, cx: &mut VisualTestContext) -> Option<Ent
     cx.read(|cx| shell.read(cx).workspace().cloned())
 }
 
-fn host_mode(workspace: &Entity<Workspace>, host: HostId, cx: &mut VisualTestContext) -> Option<AgentMode> {
+fn host_mode(
+    workspace: &Entity<Workspace>,
+    host: HostId,
+    cx: &mut VisualTestContext,
+) -> Option<AgentMode> {
     cx.read(|cx| {
         let directory = workspace.read(cx).directory().read(cx);
         directory.host(host).map(|h| h.agent_mode)
     })
 }
 
-fn active_pane_state(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<PaneState> {
+fn active_pane_state(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<PaneState> {
     cx.read(|cx| {
         let workspace = workspace.read(cx);
         let tab = workspace.tabs().active()?;
@@ -169,10 +177,15 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     };
     assert!(cx.read(|cx| unlock.read(cx).is_creating()));
     cx.update(|window, cx| {
-        unlock.update(cx, |view, cx| view.type_password(FAKE_MASTER_PASSWORD, window, cx));
+        unlock.update(cx, |view, cx| {
+            view.type_password(FAKE_MASTER_PASSWORD, window, cx)
+        });
     });
     assert!(click(cx, "unlock-submit"), "the create button is drawn");
-    assert!(settle(cx, |cx| workspace(&shell, cx).is_some()), "the vault opens");
+    assert!(
+        settle(cx, |cx| workspace(&shell, cx).is_some()),
+        "the vault opens"
+    );
     assert_eq!(scenario.fake.core.vault.status(), VaultStatus::Unlocked);
     let Some(workspace) = workspace(&shell, cx) else {
         return;
@@ -180,28 +193,47 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
 
     // 2. The hosts appear in the sidebar's directory.
     assert!(
-        settle(cx, |cx| cx.read(|cx| workspace.read(cx).directory().read(cx).hosts().len() == 6)),
+        settle(cx, |cx| cx.read(|cx| workspace
+            .read(cx)
+            .directory()
+            .read(cx)
+            .hosts()
+            .len()
+            == 6)),
         "the fixture hosts load"
     );
 
     // 3. A terminal opens on web-1 (fake shell, demo screen).
     cx.dispatch_action(ConnectHost { host: WEB_1 });
-    let live = |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
+    let live =
+        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
     assert!(settle(cx, live), "the terminal connects");
 
     // 4. Ctrl/Cmd+D splits the pane: a second terminal to the same host.
     cx.simulate_keystrokes("secondary-d");
     let split = |cx: &mut VisualTestContext| {
-        cx.read(|cx| workspace.read(cx).tabs().active().is_some_and(|tab| tab.grid.len() == 2))
+        cx.read(|cx| {
+            workspace
+                .read(cx)
+                .tabs()
+                .active()
+                .is_some_and(|tab| tab.grid.len() == 2)
+        })
     };
     assert!(settle(cx, split), "the split adds a pane");
     assert!(settle(cx, live), "the new pane connects too");
 
     // 5. Ctrl/Cmd+K opens the palette, again closes it.
     cx.simulate_keystrokes("secondary-k");
-    assert!(cx.read(|cx| workspace.read(cx).palette().is_some()), "the palette opens");
+    assert!(
+        cx.read(|cx| workspace.read(cx).palette().is_some()),
+        "the palette opens"
+    );
     cx.simulate_keystrokes("secondary-k");
-    assert!(cx.read(|cx| workspace.read(cx).palette().is_none()), "the palette closes");
+    assert!(
+        cx.read(|cx| workspace.read(cx).palette().is_none()),
+        "the palette closes"
+    );
 
     // 6. Ctrl/Cmd+Shift+A on web-1 (auto edits) asks before "no questions".
     assert_eq!(host_mode(&workspace, WEB_1, cx), Some(AgentMode::AutoEdits));
@@ -214,7 +246,10 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     };
     assert!(settle(cx, pane_focused), "the terminal has the keyboard");
     cx.simulate_keystrokes("secondary-shift-a");
-    assert!(cx.update(|window, cx| window.has_active_dialog(cx)), "a confirmation opens");
+    assert!(
+        cx.update(|window, cx| window.has_active_dialog(cx)),
+        "a confirmation opens"
+    );
     assert_eq!(
         host_mode(&workspace, WEB_1, cx),
         Some(AgentMode::AutoEdits),
@@ -222,17 +257,31 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     );
     cx.dispatch_action(gpui_component::dialog::Confirm { secondary: false });
     assert!(
-        settle(cx, |cx| host_mode(&workspace, WEB_1, cx) == Some(AgentMode::Bypass)),
+        settle(cx, |cx| host_mode(&workspace, WEB_1, cx)
+            == Some(AgentMode::Bypass)),
         "confirmed: web-1 runs without questions"
     );
-    let audit = scenario.runtime.block_on(scenario.fake.core.audit.tail(1, None));
-    let last = audit.ok().and_then(|mut entries| entries.pop()).map(|entry| entry.record);
+    let audit = scenario
+        .runtime
+        .block_on(scenario.fake.core.audit.tail(1, None));
+    let last = audit
+        .ok()
+        .and_then(|mut entries| entries.pop())
+        .map(|entry| entry.record);
     assert_eq!(last.as_ref().map(|r| r.tool.as_str()), Some("host_mode"));
     assert_eq!(last.map(|r| r.client), Some("user".to_owned()));
     let focus_in_workspace = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| workspace.read(cx).focus_handle(cx).contains_focused(window, cx))
+        cx.update(|window, cx| {
+            workspace
+                .read(cx)
+                .focus_handle(cx)
+                .contains_focused(window, cx)
+        })
     };
-    assert!(settle(cx, focus_in_workspace), "the keyboard returns to the workspace");
+    assert!(
+        settle(cx, focus_in_workspace),
+        "the keyboard returns to the workspace"
+    );
 
     // 7. Settings → Agents → a new deny rule.
     cx.dispatch_action(OpenSettings);
@@ -243,16 +292,27 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     let Some(settings) = settings else {
         panic!("the settings tab opens");
     };
-    assert!(settle(cx, |cx| cx.read(|cx| Prefs::agent(cx).is_some())), "agent settings load");
+    assert!(
+        settle(cx, |cx| cx.read(|cx| Prefs::agent(cx).is_some())),
+        "agent settings load"
+    );
     let rules = cx.read(|cx| settings.read(cx).rules().clone());
     cx.update(|window, cx| {
         rules.update(cx, |editor, cx| {
-            editor.set_draft("exec(shutdown *)", RuleAction::Deny, RuleScope::All, window, cx);
+            editor.set_draft(
+                "exec(shutdown *)",
+                RuleAction::Deny,
+                RuleScope::All,
+                window,
+                cx,
+            );
             editor.add(window, cx);
         });
     });
     let saved = |cx: &mut VisualTestContext| {
-        let stored = scenario.runtime.block_on(scenario.fake.core.hosts.agent_settings());
+        let stored = scenario
+            .runtime
+            .block_on(scenario.fake.core.hosts.agent_settings());
         stored.is_ok_and(|s| s.rules.iter().any(|r| r.to_string() == "exec(shutdown *)"))
             && cx.read(|cx| rules.read(cx).error().is_none())
     };
@@ -270,14 +330,23 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     let one_waiting = |cx: &mut VisualTestContext| cx.read(|cx| feed.read(cx).pending().len() == 1);
     assert!(settle(cx, one_waiting), "the request shows");
     let shown = cx.read(|cx| feed.read(cx).pending()[0].clone());
-    assert!(shown.grantable, "a plain command on an ask host offers grants");
+    assert!(
+        shown.grantable,
+        "a plain command on an ask host offers grants"
+    );
     assert_eq!(shown.detail, command, "the exact command is in the request");
     let lines = display_lines(&shown.detail);
     assert!(lines[0].contains(&DisplayPiece::Escape("\\u{202e}".into())));
     assert!(lines[0].contains(&DisplayPiece::Escape("\\n".into())));
     assert_eq!(lines.len(), 2, "the newline starts a second line");
-    assert!(cx.debug_bounds("approval-always").is_some(), "\"always\" is offered");
-    assert!(click(cx, "approval-allow-for"), "\"for 10 minutes\" is drawn");
+    assert!(
+        cx.debug_bounds("approval-always").is_some(),
+        "\"always\" is offered"
+    );
+    assert!(
+        click(cx, "approval-allow-for"),
+        "\"for 10 minutes\" is drawn"
+    );
     let result = scenario.runtime.block_on(grantable).ok();
     assert!(
         matches!(result, Some(Ok(ExecResult::Done(_)))),
@@ -300,15 +369,23 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
     assert!(!shown.grantable, "a dangerous command offers no grant");
     assert!(shown.hosts.iter().any(|h| h.id == WEB_1));
     frame(cx);
-    assert!(cx.debug_bounds("approval-allow-for").is_none(), "no grant buttons");
+    assert!(
+        cx.debug_bounds("approval-allow-for").is_none(),
+        "no grant buttons"
+    );
     assert!(cx.debug_bounds("approval-always").is_none());
     assert!(click(cx, "approval-allow"), "\"allow\" is drawn");
     let result = scenario.runtime.block_on(dangerous).ok();
     assert!(matches!(result, Some(Ok(_))), "allowed once: {result:?}");
-    assert!(cx.read(|cx| feed.read(cx).pending().is_empty()), "answered requests leave the feed");
+    assert!(
+        cx.read(|cx| feed.read(cx).pending().is_empty()),
+        "answered requests leave the feed"
+    );
 
     // The grant from 8a lets the same command through without a question.
-    let again = scenario.runtime.block_on(agent.exec(&claude(), exec("web-2", command)));
+    let again = scenario
+        .runtime
+        .block_on(agent.exec(&claude(), exec("web-2", command)));
     assert!(again.is_ok(), "the 10-minute grant covers the same command");
     assert!(cx.read(|cx| feed.read(cx).pending().is_empty()));
     assert!(host_mode(&workspace, WEB_2, cx).is_some());
@@ -329,7 +406,8 @@ fn a_new_host_key_is_asked_and_trust_once_connects(cx: &mut TestAppContext) {
     assert!(settle(cx, asking), "the host key question opens");
     assert_eq!(active_pane_state(&workspace, cx), Some(PaneState::Opening));
     assert!(click(cx, "host-key-once"), "\"only this time\" is drawn");
-    let live = |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
+    let live =
+        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
     assert!(settle(cx, live), "trusted once: the shell opens");
     assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
 }
@@ -348,7 +426,10 @@ fn a_rejected_host_key_fails_the_connection(cx: &mut TestAppContext) {
     assert!(settle(cx, asking), "the host key question opens");
     assert!(click(cx, "host-key-reject"), "\"reject\" is drawn");
     let failed = |cx: &mut VisualTestContext| {
-        matches!(active_pane_state(&workspace, cx), Some(PaneState::Failed(_)))
+        matches!(
+            active_pane_state(&workspace, cx),
+            Some(PaneState::Failed(_))
+        )
     };
     assert!(settle(cx, failed), "a rejected key stops the connection");
 }
@@ -369,11 +450,143 @@ fn a_request_while_the_window_is_in_the_background_notifies_the_os(cx: &mut Test
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "one OS notification per request");
     assert!(shown[0].title.contains("claude-code"), "{}", shown[0].title);
-    assert!(shown[0].actions.is_empty(), "answers are given in the window only");
+    assert!(
+        shown[0].actions.is_empty(),
+        "answers are given in the window only"
+    );
     assert!(click(cx, "approval-deny"));
     let refused = scenario.runtime.block_on(waiting).ok();
     assert!(
         matches!(refused, Some(Err(moorline_api::KError::UserDenied))),
         "denied: {refused:?}"
     );
+}
+
+#[gpui::test]
+fn an_unanswered_request_leaves_the_feed_when_it_times_out(cx: &mut TestAppContext) {
+    let Some((scenario, shell, cx)) = open_app(cx, VaultStart::Unlocked) else {
+        panic!("the test app did not open");
+    };
+    let _entered = scenario.runtime.enter();
+    let hosts = scenario.fake.core.hosts.clone();
+    let shortened = scenario.runtime.block_on(async move {
+        let mut settings = hosts.agent_settings().await?;
+        settings.approval_timeout_secs = 1;
+        hosts.set_agent_settings(settings).await
+    });
+    assert!(shortened.is_ok());
+    let feed = cx.read(|cx| shell.read(cx).feed().clone());
+    let waiting = scenario.runtime.spawn({
+        let agent = scenario.fake.core.agent.clone();
+        async move { agent.exec(&claude(), exec("web-2", "date")).await }
+    });
+    assert!(settle(cx, |cx| cx.read(|cx| feed.read(cx).pending().len() == 1)));
+    assert!(
+        settle(cx, |cx| cx.read(|cx| feed.read(cx).pending().is_empty())),
+        "the timed-out request is withdrawn from the feed"
+    );
+    let result = scenario.runtime.block_on(waiting).ok();
+    assert!(
+        matches!(
+            result,
+            Some(Err(moorline_api::KError::ApprovalTimeout { .. }))
+        ),
+        "{result:?}"
+    );
+}
+
+#[gpui::test]
+fn locking_shows_the_unlock_screen_and_unlocking_brings_the_tabs_back(cx: &mut TestAppContext) {
+    let Some((scenario, shell, cx)) = open_app(cx, VaultStart::Unlocked) else {
+        panic!("the test app did not open");
+    };
+    let _entered = scenario.runtime.enter();
+    let Some(workspace) = workspace(&shell, cx) else {
+        panic!("an open vault starts on the workspace");
+    };
+    cx.dispatch_action(ConnectHost { host: WEB_1 });
+    let live =
+        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
+    assert!(settle(cx, live));
+    cx.simulate_keystrokes("secondary-shift-l");
+    let locked = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).unlock_view().is_some());
+    assert!(
+        settle(cx, locked),
+        "the unlock screen replaces the workspace"
+    );
+    assert_eq!(scenario.fake.core.vault.status(), VaultStatus::Locked);
+    assert!(
+        cx.read(|cx| Prefs::agent(cx).is_none()),
+        "agent permissions are forgotten"
+    );
+    let Some(unlock) = cx.read(|cx| shell.read(cx).unlock_view().cloned()) else {
+        return;
+    };
+    assert!(!cx.read(|cx| unlock.read(cx).is_creating()));
+    cx.update(|window, cx| {
+        unlock.update(cx, |view, cx| {
+            view.type_password("not the password", window, cx)
+        });
+    });
+    assert!(click(cx, "unlock-submit"));
+    let refused = |cx: &mut VisualTestContext| cx.read(|cx| unlock.read(cx).error().is_some());
+    assert!(settle(cx, refused), "a wrong password is refused");
+    assert_eq!(scenario.fake.core.vault.status(), VaultStatus::Locked);
+    cx.update(|window, cx| {
+        unlock.update(cx, |view, cx| {
+            view.type_password(FAKE_MASTER_PASSWORD, window, cx)
+        });
+    });
+    assert!(click(cx, "unlock-submit"));
+    let unlocked =
+        |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).unlock_view().is_none());
+    assert!(settle(cx, unlocked));
+    assert_eq!(
+        cx.read(|cx| workspace.read(cx).tabs().len()),
+        1,
+        "the open tab survived the lock"
+    );
+    assert!(settle(cx, live), "and its session too");
+}
+
+#[gpui::test]
+fn appearance_and_language_follow_the_settings(cx: &mut TestAppContext) {
+    let Some((scenario, _shell, cx)) = open_app(cx, VaultStart::Unlocked) else {
+        panic!("the test app did not open");
+    };
+    let _entered = scenario.runtime.enter();
+    cx.update(|_, cx| {
+        Prefs::update_settings(cx, |s| {
+            s.theme = moorline_api::settings::ThemeMode::Dark;
+            s.accent = Some("#16a34a".to_owned());
+            s.density = moorline_api::settings::Density::Compact;
+            s.language = Some("ru".to_owned());
+        });
+    });
+    frame(cx);
+    let (dark, primary, font_size) = cx.read(|cx| {
+        let theme = gpui_component::Theme::global(cx);
+        (theme.is_dark(), theme.primary, theme.font_size)
+    });
+    assert!(dark);
+    assert_eq!(Some(primary), crate::theme::parse_accent("#16a34a"));
+    assert_eq!(
+        font_size,
+        crate::theme::density_font_size(moorline_api::settings::Density::Compact)
+    );
+    assert_eq!(&*rust_i18n::locale(), "ru");
+    let stored = scenario.fake.core.settings.get();
+    assert!(
+        settle(cx, |_| scenario
+            .fake
+            .core
+            .settings
+            .get()
+            .language
+            .as_deref()
+            == Some("ru")),
+        "saved to settings.toml: {stored:?}"
+    );
+    cx.update(|_, cx| Prefs::update_settings(cx, |s| s.language = Some("en".to_owned())));
+    assert_eq!(&*rust_i18n::locale(), "en");
 }

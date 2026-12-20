@@ -2,8 +2,7 @@ use super::{PaletteGroup, PaletteScope, palette_entries};
 use crate::hosts::HostDirectory;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ParentElement, Render,
-    Styled, Window, div, px,
+    ParentElement, Render, Styled, Window, div, px,
 };
 use gpui_component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_component::{ActiveTheme as _, v_flex};

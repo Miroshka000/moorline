@@ -23,7 +23,11 @@ pub struct VaultView {
 impl VaultView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let masked = |placeholder: String, window: &mut Window, cx: &mut Context<Self>| {
-            cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(placeholder))
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder(placeholder)
+            })
         };
         Self {
             current: masked(t!("vault.current").into_owned(), window, cx),
@@ -92,7 +96,12 @@ impl Render for VaultView {
                             .small()
                             .on_click(cx.listener(|this, _, _, cx| this.lock(cx))),
                     )
-                    .child(div().text_xs().text_color(muted).child(t!("vault.lock_hint").into_owned())),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t!("vault.lock_hint").into_owned()),
+                    ),
             )
             .child(
                 v_flex()
@@ -107,7 +116,9 @@ impl Render for VaultView {
                             .label(t!("vault.change").into_owned())
                             .primary()
                             .small()
-                            .on_click(cx.listener(|this, _, window, cx| this.change_master(window, cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.change_master(window, cx)),
+                            ),
                     ),
             )
             .when_some(self.status.clone(), |column, (ok, text)| {

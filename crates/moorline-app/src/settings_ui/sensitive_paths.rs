@@ -35,11 +35,12 @@ impl SensitivePaths {
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t!("paths.placeholder").into_owned())
         });
-        let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.add(window, cx);
-            }
-        });
+        let subscription =
+            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.add(window, cx);
+                }
+            });
         Self {
             input,
             error: None,
@@ -55,7 +56,8 @@ impl SensitivePaths {
         match add_sensitive_path(&mut settings, &typed) {
             Ok(glob) => {
                 self.error = None;
-                self.input.update(cx, |input, cx| input.set_value("", window, cx));
+                self.input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
                 Prefs::update_agent(cx, format!("add sensitive path: {glob}"), move |stored| {
                     *stored = settings;
                 });
@@ -71,9 +73,13 @@ impl SensitivePaths {
         };
         if index < settings.sensitive_paths.len() {
             let glob = settings.sensitive_paths.remove(index);
-            Prefs::update_agent(cx, format!("remove sensitive path: {glob}"), move |stored| {
-                *stored = settings;
-            });
+            Prefs::update_agent(
+                cx,
+                format!("remove sensitive path: {glob}"),
+                move |stored| {
+                    *stored = settings;
+                },
+            );
         }
     }
 }
@@ -96,7 +102,12 @@ impl Render for SensitivePaths {
                 h_flex()
                     .gap_2()
                     .text_sm()
-                    .child(div().flex_1().font_family(mono.clone()).child(escape_hidden(glob)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_family(mono.clone())
+                            .child(escape_hidden(glob)),
+                    )
                     .child(
                         Button::new(("remove-path", index))
                             .label(t!("rules.remove").into_owned())
@@ -124,7 +135,12 @@ impl Render for SensitivePaths {
             .when_some(self.error.clone(), |list, error| {
                 list.child(div().text_sm().text_color(danger).child(error))
             })
-            .child(div().text_xs().text_color(muted).child(t!("paths.hint").into_owned()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("paths.hint").into_owned()),
+            )
     }
 }
 

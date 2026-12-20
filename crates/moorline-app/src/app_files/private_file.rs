@@ -95,7 +95,8 @@ mod platform {
         let sid = user.sid();
         // SAFETY: `sid` points into `user`, a TOKEN_USER filled by GetTokenInformation.
         let sid_len = unsafe { GetLengthSid(sid) } as usize;
-        let acl_len = size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>() + sid_len;
+        let acl_len =
+            size_of::<ACL>() + size_of::<ACCESS_ALLOWED_ACE>() - size_of::<u32>() + sid_len;
         // u64 storage keeps the ACL aligned as Windows expects.
         let mut acl_storage = vec![0u64; acl_len.div_ceil(size_of::<u64>())];
         let acl = acl_storage.as_mut_ptr().cast::<ACL>();
@@ -208,7 +209,9 @@ mod tests {
         let Some(dir) = dir else { return };
         let path = dir.path().join("app_path");
         write_private(&path, b"/usr/bin/moorline").ok();
-        let mode = fs::metadata(&path).map(|m| m.permissions().mode() & 0o777).ok();
+        let mode = fs::metadata(&path)
+            .map(|m| m.permissions().mode() & 0o777)
+            .ok();
         assert_eq!(mode, Some(0o600));
     }
 
@@ -230,9 +233,7 @@ mod tests {
         use std::path::Path;
         use std::ptr::null_mut;
         use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
-        use windows_sys::Win32::Security::Authorization::{
-            GetNamedSecurityInfoW, SE_FILE_OBJECT,
-        };
+        use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
         use windows_sys::Win32::Security::{
             ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
             PSECURITY_DESCRIPTOR,

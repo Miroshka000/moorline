@@ -44,7 +44,12 @@ pub struct ShellLink {
 impl ShellLink {
     /// Connects (sharing a live session to the same host), opens a shell and starts feeding the
     /// model. Runs on the backend runtime.
-    pub async fn open(core: Core, target: TerminalTarget, size: TermSize, scrollback: usize) -> KResult<Self> {
+    pub async fn open(
+        core: Core,
+        target: TerminalTarget,
+        size: TermSize,
+        scrollback: usize,
+    ) -> KResult<Self> {
         let pty = PtyRequest {
             term: TERM.to_owned(),
             cols: size.cols,
@@ -140,7 +145,12 @@ mod tests {
         lock_model(&link.model)
             .visible_lines()
             .iter()
-            .map(|line| line.runs.iter().map(|r| r.text.as_str()).collect::<String>())
+            .map(|line| {
+                line.runs
+                    .iter()
+                    .map(|r| r.text.as_str())
+                    .collect::<String>()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -166,19 +176,29 @@ mod tests {
         assert!(link.session.is_some());
         let typed = Bytes::from_static(b"echo moorline\r");
         assert!(link.input.send(ShellInput::Data(typed)).await.is_ok());
-        assert!(wait_for(&mut link, "echo moorline").await, "{}", screen_text(&link));
+        assert!(
+            wait_for(&mut link, "echo moorline").await,
+            "{}",
+            screen_text(&link)
+        );
     }
 
     #[tokio::test]
     async fn exit_is_reported() {
         let core = fake_core();
-        let Ok(mut link) = ShellLink::open(core.clone(), TerminalTarget::Local, SIZE, 1000).await else {
+        let Ok(mut link) = ShellLink::open(core.clone(), TerminalTarget::Local, SIZE, 1000).await
+        else {
             panic!("the fake local shell should start");
         };
         assert!(link.session.is_none());
         let exit = Bytes::from_static(b"exit 3\r");
         assert!(link.input.send(ShellInput::Data(exit)).await.is_ok());
-        let ended = tokio::time::timeout(Duration::from_secs(5), link.ended.wait_for(Option::is_some)).await;
-        assert_eq!(ended.ok().and_then(|e| e.ok().map(|v| *v)), Some(Some(Some(3))));
+        let ended =
+            tokio::time::timeout(Duration::from_secs(5), link.ended.wait_for(Option::is_some))
+                .await;
+        assert_eq!(
+            ended.ok().and_then(|e| e.ok().map(|v| *v)),
+            Some(Some(Some(3)))
+        );
     }
 }

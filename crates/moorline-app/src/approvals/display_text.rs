@@ -68,7 +68,10 @@ fn escape_of(ch: char) -> Option<String> {
 /// Controls, format characters (bidi, zero-width, tags), separators that break lines, invisible
 /// fillers and variation selectors, and spaces other than U+0020 (a shell does not split on them).
 fn is_hidden(ch: char) -> bool {
-    ch.is_control() || HIDDEN_RANGES.iter().any(|(from, to)| (*from..=*to).contains(&ch))
+    ch.is_control()
+        || HIDDEN_RANGES
+            .iter()
+            .any(|(from, to)| (*from..=*to).contains(&ch))
 }
 
 /// Unicode `Cf` (format) characters, `Zl`/`Zp`, non-ASCII spaces and invisible fillers.
@@ -116,7 +119,11 @@ mod tests {
 
     #[test]
     fn plain_commands_stay_as_they_are() {
-        for command in ["systemctl status nginx", "printf 'a\\nb'", "ls -la /srv/www"] {
+        for command in [
+            "systemctl status nginx",
+            "printf 'a\\nb'",
+            "ls -la /srv/www",
+        ] {
             assert_eq!(escape_hidden(command), command);
         }
     }
@@ -142,7 +149,10 @@ mod tests {
 
     #[test]
     fn letters_of_other_scripts_are_left_alone() {
-        assert_eq!(escape_hidden("перезапуск nginx 日本"), "перезапуск nginx 日本");
+        assert_eq!(
+            escape_hidden("перезапуск nginx 日本"),
+            "перезапуск nginx 日本"
+        );
     }
 
     #[test]
@@ -168,7 +178,10 @@ mod tests {
     #[test]
     fn literal_backslashes_stay_plain_text() {
         let lines = display_lines("printf 'a\\nb'");
-        assert_eq!(lines, vec![vec![DisplayPiece::Text("printf 'a\\nb'".into())]]);
+        assert_eq!(
+            lines,
+            vec![vec![DisplayPiece::Text("printf 'a\\nb'".into())]]
+        );
     }
 
     #[test]

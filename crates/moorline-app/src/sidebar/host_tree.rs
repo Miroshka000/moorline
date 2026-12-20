@@ -62,7 +62,9 @@ pub fn host_sections(hosts: &[Host], groups: &[Group], filter: &HostFilter) -> V
         }
     }
     let known: BTreeSet<GroupId> = groups.iter().map(|g| g.id).collect();
-    let loose = matching(hosts, filter, |h| h.group.is_none_or(|g| !known.contains(&g)));
+    let loose = matching(hosts, filter, |h| {
+        h.group.is_none_or(|g| !known.contains(&g))
+    });
     if !loose.is_empty() {
         sections.push(HostSection {
             group: None,

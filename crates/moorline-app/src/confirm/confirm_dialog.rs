@@ -52,5 +52,7 @@ pub fn confirm_in_active_window(
         tracing::debug!("no active window to confirm in");
         return;
     };
-    let _closed = window.update(cx, |_, window, cx| confirm_then(confirmation, window, cx, then));
+    let _closed = window.update(cx, |_, window, cx| {
+        confirm_then(confirmation, window, cx, then)
+    });
 }

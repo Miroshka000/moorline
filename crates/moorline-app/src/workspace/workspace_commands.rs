@@ -6,22 +6,34 @@ use crate::palette::{CommandPalette, PaletteScope};
 use crate::services::Services;
 use crate::settings_ui::SettingsView;
 use crate::terminal::{TerminalPane, TerminalTarget};
-use gpui::{AppContext as _, Context, Focusable as _, InteractiveElement as _, Stateful, Div, Window};
+use gpui::{
+    AppContext as _, Context, Div, Focusable as _, InteractiveElement as _, Stateful, Window,
+};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{HostId, SnippetId};
 use rust_i18n::t;
 
 impl Workspace {
     /// Registers every workspace action on the root element.
-    pub(super) fn bind_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn bind_actions(
+        &self,
+        root: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         root.on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
             this.toggle_palette(PaletteScope::Everything, window, cx);
         }))
         .on_action(cx.listener(|this, _: &QuickConnect, window, cx| {
             this.toggle_palette(PaletteScope::Hosts, window, cx);
         }))
-        .on_action(cx.listener(|this, _: &SplitRight, window, cx| this.split(SplitAxis::Right, window, cx)))
-        .on_action(cx.listener(|this, _: &SplitDown, window, cx| this.split(SplitAxis::Down, window, cx)))
+        .on_action(
+            cx.listener(|this, _: &SplitRight, window, cx| {
+                this.split(SplitAxis::Right, window, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &SplitDown, window, cx| this.split(SplitAxis::Down, window, cx)),
+        )
         .on_action(cx.listener(|this, _: &ClosePane, window, cx| this.close_pane(window, cx)))
         .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
             if let Some(index) = this.tabs.active_index() {
@@ -41,18 +53,34 @@ impl Workspace {
                 this.focus_active(window, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &FocusLeft, window, cx| this.move_focus(Direction::Left, window, cx)))
-        .on_action(cx.listener(|this, _: &FocusRight, window, cx| this.move_focus(Direction::Right, window, cx)))
-        .on_action(cx.listener(|this, _: &FocusUp, window, cx| this.move_focus(Direction::Up, window, cx)))
-        .on_action(cx.listener(|this, _: &FocusDown, window, cx| this.move_focus(Direction::Down, window, cx)))
-        .on_action(cx.listener(|this, _: &NextAgentMode, window, cx| this.next_agent_mode(window, cx)))
+        .on_action(cx.listener(|this, _: &FocusLeft, window, cx| {
+            this.move_focus(Direction::Left, window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &FocusRight, window, cx| {
+            this.move_focus(Direction::Right, window, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &FocusUp, window, cx| this.move_focus(Direction::Up, window, cx)),
+        )
+        .on_action(cx.listener(|this, _: &FocusDown, window, cx| {
+            this.move_focus(Direction::Down, window, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &NextAgentMode, window, cx| this.next_agent_mode(window, cx)),
+        )
         .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
         .on_action(cx.listener(|this, _: &NewLocalTerminal, window, cx| {
             this.close_palette(window, cx);
-            this.open_terminal(TerminalTarget::Local, t!("tabs.local").into_owned(), window, cx);
+            this.open_terminal(
+                TerminalTarget::Local,
+                t!("tabs.local").into_owned(),
+                window,
+                cx,
+            );
         }))
         .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-            this.sidebar.update(cx, |sidebar, cx| sidebar.toggle_collapsed(cx));
+            this.sidebar
+                .update(cx, |sidebar, cx| sidebar.toggle_collapsed(cx));
         }))
         .on_action(cx.listener(|this, _: &ToggleContextPanel, _, cx| {
             this.panel = match this.panel {
@@ -89,7 +117,13 @@ impl Workspace {
         self.open_terminal(TerminalTarget::Host(host), title, window, cx);
     }
 
-    fn open_terminal(&mut self, target: TerminalTarget, title: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_terminal(
+        &mut self,
+        target: TerminalTarget,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pane = cx.new(|cx| TerminalPane::new(target, title, window, cx));
         self.open_tab(PaneContent::Terminal(pane), window, cx);
     }
@@ -98,7 +132,8 @@ impl Workspace {
         let pane = self.next_pane_id();
         self.watch_pane(&content, cx);
         self.next_id += 1;
-        self.tabs.open(WorkspaceTab::new(self.next_id, pane, content));
+        self.tabs
+            .open(WorkspaceTab::new(self.next_id, pane, content));
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -212,14 +247,25 @@ impl Workspace {
         self.set_mode(host, next_mode(current), window, cx);
     }
 
-    pub fn set_mode(&mut self, host: HostId, mode: AgentMode, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_mode(
+        &mut self,
+        host: HostId,
+        mode: AgentMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(stored) = self.directory.read(cx).host(host).cloned() else {
             return;
         };
         request_host_mode(&stored, mode, window, cx);
     }
 
-    pub fn toggle_palette(&mut self, scope: PaletteScope, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_palette(
+        &mut self,
+        scope: PaletteScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let same = self
             .palette
             .as_ref()
@@ -231,7 +277,12 @@ impl Workspace {
         }
     }
 
-    pub fn open_palette(&mut self, scope: PaletteScope, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_palette(
+        &mut self,
+        scope: PaletteScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let directory = self.directory.clone();
         let palette = cx.new(|cx| CommandPalette::new(directory, scope, window, cx));
         self.watch_palette(&palette, window, cx);
@@ -248,7 +299,12 @@ impl Workspace {
 
     fn insert_snippet(&mut self, snippet: SnippetId, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
-        let Some(body) = self.directory.read(cx).snippet(snippet).map(|s| s.body.clone()) else {
+        let Some(body) = self
+            .directory
+            .read(cx)
+            .snippet(snippet)
+            .map(|s| s.body.clone())
+        else {
             return;
         };
         let pane = self

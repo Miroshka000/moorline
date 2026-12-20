@@ -1,10 +1,9 @@
 use super::check_new_master;
 use crate::services::Services;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement,
-    ParentElement, Render, Styled, Subscription, Task, Window, div, prelude::FluentBuilder as _,
-    px,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Subscription, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -165,15 +164,23 @@ impl UnlockView {
         cx.notify();
     }
 
-    fn finish(&mut self, opened: moorline_api::KResult<()>, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        opened: moorline_api::KResult<()>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.busy = false;
         match opened {
             Ok(()) => cx.emit(Unlocked),
-            Err(KError::AuthFailed(_)) => self.error = Some(t!("unlock.wrong_password").into_owned()),
+            Err(KError::AuthFailed(_)) => {
+                self.error = Some(t!("unlock.wrong_password").into_owned())
+            }
             Err(error) => self.error = Some(error.to_string()),
         }
         if self.error.is_some() {
-            self.password.update(cx, |input, cx| input.focus(window, cx));
+            self.password
+                .update(cx, |input, cx| input.focus(window, cx));
         }
         cx.notify();
     }
@@ -191,7 +198,11 @@ impl Render for UnlockView {
             .w(px(FORM_WIDTH))
             .gap_3()
             .child(div().text_xl().child(t!("app.name").into_owned()))
-            .child(div().text_color(theme.muted_foreground).child(title.into_owned()))
+            .child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(title.into_owned()),
+            )
             .when(self.creating, |form| {
                 form.child(
                     div()

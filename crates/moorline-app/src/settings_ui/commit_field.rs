@@ -45,7 +45,8 @@ impl CommitField {
 
     /// Empties the field (after an "add" went through).
     pub fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
     }
 
     pub fn value(&self, cx: &App) -> String {

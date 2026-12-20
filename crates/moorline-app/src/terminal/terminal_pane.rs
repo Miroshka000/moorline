@@ -3,9 +3,8 @@ use crate::prefs::Prefs;
 use crate::services::{EventHub, HubEvent, Services};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, StatefulInteractiveElement, StyledText, Styled,
-    Subscription, Task, Window, actions,
-    div, font, prelude::FluentBuilder as _, px,
+    KeyDownEvent, ParentElement, Render, StatefulInteractiveElement, Styled, StyledText,
+    Subscription, Task, Window, actions, div, font, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 use moorline_api::event::{CoreEvent, SessionState};
@@ -68,19 +67,31 @@ impl Focusable for TerminalPane {
 }
 
 impl TerminalPane {
-    pub fn new(target: TerminalTarget, title: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        target: TerminalTarget,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let core = Services::core(cx);
-        let scrollback = usize::try_from(Prefs::settings(cx).scrollback_lines).unwrap_or(usize::MAX);
+        let scrollback =
+            usize::try_from(Prefs::settings(cx).scrollback_lines).unwrap_or(usize::MAX);
         let opening_target = target.clone();
-        let open = Services::call(cx, ShellLink::open(core, opening_target, STAND_IN_SIZE, scrollback));
+        let open = Services::call(
+            cx,
+            ShellLink::open(core, opening_target, STAND_IN_SIZE, scrollback),
+        );
         let opening = cx.spawn_in(window, async move |this, cx| {
             let result = open.await;
             let _gone = this.update(cx, |this, cx| this.attach(result, cx));
         });
         let hub = Services::global(cx).events.clone();
-        let events = cx.subscribe(&hub, |this, _: gpui::Entity<EventHub>, event: &HubEvent, cx| {
-            this.on_core_event(event, cx);
-        });
+        let events = cx.subscribe(
+            &hub,
+            |this, _: gpui::Entity<EventHub>, event: &HubEvent, cx| {
+                this.on_core_event(event, cx);
+            },
+        );
         Self {
             target,
             title,
@@ -226,7 +237,9 @@ impl TerminalPane {
         match &self.state {
             PaneState::Opening => Some(t!("terminal.opening").into_owned()),
             PaneState::Live => None,
-            PaneState::Ended(Some(code)) => Some(t!("terminal.ended_with", code = code).into_owned()),
+            PaneState::Ended(Some(code)) => {
+                Some(t!("terminal.ended_with", code = code).into_owned())
+            }
             PaneState::Ended(None) => Some(t!("terminal.ended").into_owned()),
             PaneState::Failed(error) => Some(t!("terminal.failed", error = error).into_owned()),
         }
@@ -273,7 +286,12 @@ impl Render for TerminalPane {
             }))
             .children(self.render_screen(cx))
             .when_some(status, |pane, status| {
-                pane.child(div().pt_2().text_color(theme.muted_foreground).child(status))
+                pane.child(
+                    div()
+                        .pt_2()
+                        .text_color(theme.muted_foreground)
+                        .child(status),
+                )
             })
             .min_h(px(0.))
     }

@@ -16,7 +16,9 @@ pub fn request_host_mode(host: &Host, to: AgentMode, window: &mut Window, cx: &m
         let saved = Services::call(cx, async move { set_host_mode(&core, id, to).await });
         cx.spawn(async move |cx| {
             if let Err(error) = saved.await {
-                cx.update(|cx| show_error(t!("agent_mode.save_failed", error = error).into_owned(), cx));
+                cx.update(|cx| {
+                    show_error(t!("agent_mode.save_failed", error = error).into_owned(), cx)
+                });
             }
         })
         .detach();

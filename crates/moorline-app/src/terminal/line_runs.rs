@@ -1,4 +1,6 @@
-use gpui::{Font, FontStyle, FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px, rgb};
+use gpui::{
+    Font, FontStyle, FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px, rgb,
+};
 use moorline_api::term::{CellAttrs, Line, StyledRun, TermColor, Underline};
 
 /// xterm's sixteen base colors.
@@ -21,23 +23,51 @@ pub struct TermStyle {
 }
 
 /// One drawable line: its text and gpui runs, with the cursor cell inverted when it is here.
-pub fn line_runs(line: &Line, style: &TermStyle, cursor_col: Option<u16>) -> (String, Vec<TextRun>) {
+pub fn line_runs(
+    line: &Line,
+    style: &TermStyle,
+    cursor_col: Option<u16>,
+) -> (String, Vec<TextRun>) {
     let mut text = String::new();
     let mut runs: Vec<TextRun> = Vec::new();
     let mut col: u16 = 0;
     for run in &line.runs {
         if run.col > col {
-            push_cells(&mut text, &mut runs, &" ".repeat(usize::from(run.col - col)), plain(style), col, cursor_col, style);
+            push_cells(
+                &mut text,
+                &mut runs,
+                &" ".repeat(usize::from(run.col - col)),
+                plain(style),
+                col,
+                cursor_col,
+                style,
+            );
             col = run.col;
         }
-        push_cells(&mut text, &mut runs, &run.text, run_style(run, style), col, cursor_col, style);
+        push_cells(
+            &mut text,
+            &mut runs,
+            &run.text,
+            run_style(run, style),
+            col,
+            cursor_col,
+            style,
+        );
         col = col.saturating_add(run.cells.max(1));
     }
     if let Some(cursor) = cursor_col
         && cursor >= col
     {
         let gap = " ".repeat(usize::from(cursor - col) + 1);
-        push_cells(&mut text, &mut runs, &gap, plain(style), col, cursor_col, style);
+        push_cells(
+            &mut text,
+            &mut runs,
+            &gap,
+            plain(style),
+            col,
+            cursor_col,
+            style,
+        );
     }
     (text, runs)
 }
@@ -60,7 +90,10 @@ fn push_cells(
         push(text, runs, cells, run);
         return;
     };
-    let split = cells.char_indices().nth(offset).map_or(cells.len(), |(i, _)| i);
+    let split = cells
+        .char_indices()
+        .nth(offset)
+        .map_or(cells.len(), |(i, _)| i);
     let (before, rest) = cells.split_at(split);
     let cursor_len = rest.chars().next().map_or(0, char::len_utf8);
     let (under, after) = rest.split_at(cursor_len);
@@ -214,7 +247,10 @@ mod tests {
         assert_eq!(runs[1].background_color, Some(style().cursor));
         let (text, runs) = line_runs(&line, &style(), Some(5));
         assert_eq!(text, "abc   ");
-        assert_eq!(runs.last().and_then(|r| r.background_color), Some(style().cursor));
+        assert_eq!(
+            runs.last().and_then(|r| r.background_color),
+            Some(style().cursor)
+        );
     }
 
     #[test]

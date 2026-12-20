@@ -124,6 +124,9 @@ mod tests {
             prompts: vec![("Password: ".into(), false)],
             initiator: None,
         };
-        assert!(broker.prompt(prompt).await.is_none(), "no window, no answer");
+        assert!(
+            broker.prompt(prompt).await.is_none(),
+            "no window, no answer"
+        );
     }
 }
