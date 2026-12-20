@@ -13,5 +13,12 @@ ssh2-config.workspace = true
 serde.workspace = true
 toml.workspace = true
 dirs.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+tempfile.workspace = true

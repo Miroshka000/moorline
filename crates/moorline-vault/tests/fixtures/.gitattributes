@@ -1,0 +1,2 @@
+# Test-only keys: keep the bytes exactly as ssh-keygen wrote them.
+* -text
