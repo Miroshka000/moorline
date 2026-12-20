@@ -1,6 +1,7 @@
 //! The AI-agent tool surface. `moorline-agent` implements [`AgentService`] on top of the
 //! core traits; `moorline-mcp` exposes each method 1:1 as an MCP tool (tool name =
-//! [`ToolName`] in snake_case, input schema = the request type's JsonSchema).
+//! [`ToolName`] in snake_case, input schema = the request type's JsonSchema) and routes calls
+//! with [`dispatch`].
 //!
 //! Design rules (keep tool results small and predictable for the model):
 //! - Hosts are referenced by `host` (id **or** exact label). Agents never see keys or passwords.
@@ -14,16 +15,14 @@ mod approval;
 mod catalog;
 mod policy;
 mod rules;
-mod service;
+mod surface;
 #[cfg(test)]
 mod test_support;
-mod tool_name;
 mod tools;
 
 pub use approval::*;
 pub use catalog::*;
 pub use policy::*;
 pub use rules::*;
-pub use service::*;
-pub use tool_name::*;
+pub use surface::*;
 pub use tools::*;

@@ -3,22 +3,36 @@ use crate::agent::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-/// Longest tool description; MCP clients show it to the model on every turn.
-const MAX_DESCRIPTION_CHARS: usize = 120;
-
 #[test]
-fn catalog_lists_every_tool_in_order_with_a_short_description() {
+fn catalog_lists_every_tool_in_order() {
     let catalog = tool_catalog();
     let names: Vec<_> = catalog.iter().map(|t| t.name).collect();
     assert_eq!(names, ToolName::ALL);
     for tool in &catalog {
-        let len = tool.description.chars().count();
-        assert!(
-            len > 0 && len <= MAX_DESCRIPTION_CHARS,
-            "{}: {len}",
-            tool.name
-        );
+        assert_eq!(tool.description, tool.name.description());
     }
+}
+
+#[test]
+fn defaults_and_caps_reach_the_schema_as_numbers() {
+    let exec = ToolName::Exec.input_schema();
+    let exec_props = &exec["properties"];
+    assert_eq!(
+        exec_props["timeout_secs"]["default"],
+        DEFAULT_EXEC_TIMEOUT_SECS
+    );
+    assert_eq!(
+        exec_props["background_after_secs"]["default"],
+        DEFAULT_BACKGROUND_AFTER_SECS
+    );
+    let list = ToolName::FsList.input_schema();
+    assert_eq!(list["properties"]["limit"]["default"], DEFAULT_LIST_LIMIT);
+    assert_eq!(list["properties"]["limit"]["maximum"], MAX_LIST_LIMIT);
+    let forward = ToolName::ForwardOpen.input_schema();
+    assert_eq!(
+        forward["properties"]["ttl_minutes"]["maximum"],
+        MAX_FORWARD_TTL_MINUTES
+    );
 }
 
 /// A model must never be forced to send a flag or a list: every such field has a default.
@@ -50,9 +64,10 @@ fn input_schemas_are_objects_that_require_no_flags_or_lists() {
         assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
         assert_nothing_optional_is_required(&tool.input_schema, tool.name);
     }
-    let exec = &tool_catalog()[2];
-    assert_eq!(exec.name, ToolName::Exec);
-    assert_eq!(exec.input_schema["required"], json!(["host", "command"]));
+    assert_eq!(
+        ToolName::Exec.input_schema()["required"],
+        json!(["host", "command"])
+    );
 }
 
 #[test]

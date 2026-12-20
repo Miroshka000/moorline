@@ -1,4 +1,4 @@
-use super::HostRef;
+use super::{HostRef, MAX_COMMAND_BYTES};
 use crate::ids::JobId;
 use crate::ssh::ExecOutput;
 use schemars::JsonSchema;
@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ExecReq {
     pub host: HostRef,
+    #[schemars(length(max = MAX_COMMAND_BYTES))]
     pub command: String,
     pub cwd: Option<String>,
-    /// Default 60. On timeout the remote processes are killed.
-    pub timeout_secs: Option<u64>,
-    /// Default 20s. Longer runs return a job instead of blocking. Set 0 to always return a job.
-    pub background_after_secs: Option<u64>,
+    /// Seconds before the remote processes are killed.
+    #[serde(default = "super::limits::default_exec_timeout_secs")]
+    pub timeout_secs: u64,
+    /// Seconds after which the call returns a job instead of waiting; 0 = always a job.
+    #[serde(default = "super::limits::default_background_after_secs")]
+    pub background_after_secs: u64,
     /// Run with `sudo -n` (never prompts for a password); the call counts as Dangerous.
     #[serde(default)]
     pub sudo: bool,

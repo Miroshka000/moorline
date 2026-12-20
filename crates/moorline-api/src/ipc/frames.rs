@@ -85,11 +85,9 @@ mod tests {
         let wire = serde_json::to_string(frame).unwrap();
         assert!(!wire.contains('\n'), "a frame must fit on one NDJSON line");
         let back: T = serde_json::from_str(&wire).unwrap();
-        assert_eq!(
-            serde_json::to_value(&back).unwrap(),
-            serde_json::to_value(frame).unwrap()
-        );
-        serde_json::to_value(frame).unwrap()
+        let value = serde_json::to_value(frame).unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), value);
+        value
     }
 
     #[test]
@@ -147,7 +145,10 @@ mod tests {
         };
         let wire = round_trip(&tools);
         assert_eq!(wire["tools"][0]["name"], "hosts_list");
-        assert_eq!(wire["tools"].as_array().map(Vec::len), Some(25));
+        assert_eq!(
+            wire["tools"].as_array().map(Vec::len),
+            Some(crate::agent::ToolName::ALL.len())
+        );
 
         assert_eq!(
             round_trip(&ClientFrame::Handover),

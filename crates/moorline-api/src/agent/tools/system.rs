@@ -52,8 +52,9 @@ pub struct LogsReq {
     pub source: LogSource,
     /// `30m`, `2h`, `1d`, `2026-12-20`, `2026-12-20 14:05` or RFC 3339.
     pub since: Option<String>,
-    /// Default 200.
-    pub lines: Option<u32>,
+    /// Last lines to return.
+    #[serde(default = "super::limits::default_log_lines")]
+    pub lines: u32,
     /// Plain substring, applied by moorline after reading.
     pub grep: Option<String>,
 }

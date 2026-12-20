@@ -26,8 +26,9 @@ pub struct Container {
 pub struct DockerLogsReq {
     pub host: HostRef,
     pub container: String,
-    /// Default 200 lines.
-    pub tail: Option<u32>,
+    /// Last lines to return.
+    #[serde(default = "super::limits::default_log_lines")]
+    pub tail: u32,
     /// `30m`, `2h`, `1d`, `2026-12-20`, `2026-12-20 14:05` or RFC 3339.
     pub since: Option<String>,
     /// Plain substring, applied by moorline after reading.

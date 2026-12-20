@@ -1,4 +1,4 @@
-use super::HostRef;
+use super::{HostRef, MAX_FORWARD_TTL_MINUTES};
 use crate::forward::ForwardKind;
 use crate::ids::ForwardId;
 use schemars::JsonSchema;
@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 pub struct ForwardOpenReq {
     pub host: HostRef,
     pub kind: ForwardKind,
-    /// Default `DEFAULT_FORWARD_TTL_MINUTES`, at most `MAX_FORWARD_TTL_MINUTES`.
-    pub ttl_minutes: Option<u32>,
+    /// Minutes before the forward closes itself.
+    #[serde(default = "super::limits::default_forward_ttl_minutes")]
+    #[schemars(range(min = 1, max = MAX_FORWARD_TTL_MINUTES))]
+    pub ttl_minutes: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

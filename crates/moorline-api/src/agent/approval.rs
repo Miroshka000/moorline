@@ -1,8 +1,8 @@
 //! Asking a human. The app implements [`Approver`] with its approval bar; headless mode
 //! answers [`ApprovalDecision::Deny`] to everything.
 
+use super::ToolName;
 use super::policy::{AgentMode, ToolClass};
-use super::tool_name::ToolName;
 use crate::ids::{ApprovalId, HostId};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

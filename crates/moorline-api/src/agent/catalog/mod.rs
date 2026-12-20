@@ -2,8 +2,6 @@
 //! [`ToolName::ALL`] order. The app serves it to the bridge (IPC `ListTools`), so the bridge
 //! and the app can never disagree on a schema.
 
-mod descriptions;
-mod schemas;
 #[cfg(test)]
 mod tests;
 
@@ -22,11 +20,11 @@ pub struct ToolInfo {
 /// Every tool, in MCP order.
 pub fn tool_catalog() -> Vec<ToolInfo> {
     ToolName::ALL
-        .into_iter()
-        .map(|name| ToolInfo {
+        .iter()
+        .map(|&name| ToolInfo {
             name,
-            description: descriptions::description(name).to_owned(),
-            input_schema: schemas::input_schema(name),
+            description: name.description().to_owned(),
+            input_schema: name.input_schema(),
         })
         .collect()
 }
