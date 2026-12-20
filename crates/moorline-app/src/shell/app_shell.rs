@@ -3,6 +3,7 @@ use crate::hosts::HostDirectory;
 use crate::interaction::{Question, QuestionDesk};
 use crate::prefs::Prefs;
 use crate::services::{EventHub, HubEvent, Services};
+use crate::theme::apply_appearance;
 use crate::unlock::{UnlockView, Unlocked};
 use crate::workspace::Workspace;
 use gpui::{
@@ -11,6 +12,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 use moorline_api::event::CoreEvent;
+use moorline_api::settings::ThemeMode;
 use moorline_api::store::VaultStatus;
 use tokio::sync::mpsc;
 
@@ -22,7 +24,9 @@ pub struct AppShell {
     directory: Entity<HostDirectory>,
     feed: Entity<ApprovalFeed>,
     desk: Entity<QuestionDesk>,
-    subscriptions: Vec<Subscription>,
+    _subscriptions: Vec<Subscription>,
+    /// The current unlock screen's; replaced with the screen.
+    _unlock_subscription: Option<Subscription>,
 }
 
 impl AppShell {
@@ -39,14 +43,24 @@ impl AppShell {
         let directory = cx.new(HostDirectory::new);
         let feed = cx.new(|cx| ApprovalFeed::new(broker, feed_updates, window, cx));
         let desk = cx.new(|cx| QuestionDesk::new(questions, directory.clone(), window, cx));
-        let subscriptions = vec![cx.subscribe_in(&hub, window, Self::on_core_event)];
+        let subscriptions = vec![
+            cx.subscribe_in(&hub, window, Self::on_core_event),
+            cx.observe_window_appearance(window, |_, _, cx| {
+                // "System" follows the OS when it switches between light and dark.
+                if Prefs::settings(cx).theme == ThemeMode::System {
+                    let settings = Prefs::settings(cx).clone();
+                    apply_appearance(&settings, cx);
+                }
+            }),
+        ];
         let mut shell = Self {
             unlock: None,
             workspace: None,
             directory,
             feed,
             desk,
-            subscriptions,
+            _subscriptions: subscriptions,
+            _unlock_subscription: None,
         };
         if status == VaultStatus::Unlocked {
             shell.show_workspace(window, cx);
@@ -121,7 +135,7 @@ impl AppShell {
         let subscription = cx.subscribe_in(&unlock, window, |this, _, _: &Unlocked, window, cx| {
             this.show_workspace(window, cx);
         });
-        self.subscriptions.push(subscription);
+        self._unlock_subscription = Some(subscription);
         window.focus(&unlock.focus_handle(cx), cx);
         self.unlock = Some(unlock);
         cx.notify();

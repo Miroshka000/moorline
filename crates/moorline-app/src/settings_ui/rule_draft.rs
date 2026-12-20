@@ -1,4 +1,4 @@
-use moorline_api::agent::{AgentSettings, PermissionRule, RuleAction, RuleScope};
+use moorline_api::agent::{PermissionRule, RuleAction, RuleScope};
 use moorline_api::{KError, KResult};
 use rust_i18n::t;
 
@@ -12,21 +12,27 @@ pub struct RuleDraft {
 }
 
 impl RuleDraft {
-    /// Checks the draft and adds it to the end of `settings.rules` (order matters only within
-    /// one action, see `agent::rules`). Returns the rule as it will be saved.
-    pub fn add_to(&self, settings: &mut AgentSettings) -> KResult<PermissionRule> {
+    /// The rule the draft describes, refused when it does not parse or is already in `existing`.
+    pub fn check(&self, existing: &[PermissionRule]) -> KResult<PermissionRule> {
         let rule = PermissionRule::parse(&self.text, self.action, self.scope.clone())?;
-        if settings.rules.contains(&rule) {
+        if existing.contains(&rule) {
             return Err(KError::Invalid(t!("rules.duplicate").into_owned()));
         }
-        settings.rules.push(rule.clone());
         Ok(rule)
     }
 }
 
-/// Removes the rule at `index`; `None` when there is none.
-pub fn remove_rule(settings: &mut AgentSettings, index: usize) -> Option<PermissionRule> {
-    (index < settings.rules.len()).then(|| settings.rules.remove(index))
+/// Appends `rule` unless it is there already (order matters only within one action, see
+/// `agent::rules`).
+pub fn add_rule(rules: &mut Vec<PermissionRule>, rule: &PermissionRule) {
+    if !rules.contains(rule) {
+        rules.push(rule.clone());
+    }
+}
+
+/// Removes every copy of `rule`.
+pub fn drop_rule(rules: &mut Vec<PermissionRule>, rule: &PermissionRule) {
+    rules.retain(|kept| kept != rule);
 }
 
 /// The audit line for a rule: `deny exec(rm *)`.
@@ -65,12 +71,10 @@ mod tests {
     }
 
     #[test]
-    fn a_valid_rule_is_appended() {
-        let mut settings = AgentSettings::default();
-        let rule = draft("exec(systemctl status *)", RuleAction::Allow).add_to(&mut settings);
+    fn a_valid_rule_is_accepted() {
+        let rule = draft("exec(systemctl status *)", RuleAction::Allow).check(&[]);
         let rule = rule.ok();
         assert_eq!(rule.as_ref().map(|r| r.tool), Some(ToolName::Exec));
-        assert_eq!(settings.rules.len(), 1);
         assert_eq!(
             rule.map(|r| rule_summary(&r)),
             Some("allow exec(systemctl status *)".to_owned())
@@ -78,33 +82,33 @@ mod tests {
     }
 
     #[test]
-    fn mistakes_are_explained_and_nothing_is_added() {
-        let mut settings = AgentSettings::default();
+    fn mistakes_are_explained() {
         for text in ["exec(ls", "rm_rf(*)", "exec()"] {
-            let result = draft(text, RuleAction::Deny).add_to(&mut settings);
+            let result = draft(text, RuleAction::Deny).check(&[]);
             assert!(matches!(result, Err(KError::Invalid(_))), "{text}");
         }
-        assert!(settings.rules.is_empty());
     }
 
     #[test]
-    fn the_same_rule_is_not_added_twice() {
-        let mut settings = AgentSettings::default();
+    fn the_same_rule_is_not_accepted_twice() {
         let rule = draft("fs_read(/etc/shadow)", RuleAction::Deny);
-        assert!(rule.add_to(&mut settings).is_ok());
-        assert!(rule.add_to(&mut settings).is_err());
-        assert_eq!(settings.rules.len(), 1);
+        let Ok(first) = rule.check(&[]) else {
+            panic!("a valid rule");
+        };
+        assert!(rule.check(std::slice::from_ref(&first)).is_err());
     }
 
     #[test]
-    fn rules_are_removed_by_position() {
-        let mut settings = AgentSettings::default();
-        draft("exec", RuleAction::Ask).add_to(&mut settings).ok();
-        assert!(remove_rule(&mut settings, 3).is_none());
-        assert_eq!(
-            remove_rule(&mut settings, 0).map(|r| r.tool),
-            Some(ToolName::Exec)
-        );
-        assert!(settings.rules.is_empty());
+    fn adding_and_dropping_are_idempotent() {
+        let Ok(rule) = draft("exec", RuleAction::Ask).check(&[]) else {
+            panic!("a valid rule");
+        };
+        let mut rules = Vec::new();
+        add_rule(&mut rules, &rule);
+        add_rule(&mut rules, &rule);
+        assert_eq!(rules.len(), 1);
+        drop_rule(&mut rules, &rule);
+        drop_rule(&mut rules, &rule);
+        assert!(rules.is_empty());
     }
 }

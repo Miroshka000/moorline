@@ -16,6 +16,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use moorline_api::event::CoreEvent;
 use rust_i18n::t;
+use std::collections::HashMap;
 
 /// Distance of the palette from the top of the window.
 const PALETTE_TOP: f32 = 64.;
@@ -33,7 +34,10 @@ pub struct Workspace {
     pub(super) focus: FocusHandle,
     pub(super) sessions: SessionCounts,
     pub(super) transfers: TransferTotals,
-    pub(super) subscriptions: Vec<Subscription>,
+    _subscriptions: Vec<Subscription>,
+    /// One per terminal pane, dropped with the pane.
+    pub(super) pane_subscriptions: HashMap<PaneId, Subscription>,
+    _palette_subscription: Option<Subscription>,
 }
 
 impl Focusable for Workspace {
@@ -70,7 +74,9 @@ impl Workspace {
             focus: cx.focus_handle(),
             sessions: SessionCounts::default(),
             transfers: TransferTotals::default(),
-            subscriptions,
+            _subscriptions: subscriptions,
+            pane_subscriptions: HashMap::new(),
+            _palette_subscription: None,
         };
         workspace.refresh_counts(cx);
         workspace
@@ -110,10 +116,15 @@ impl Workspace {
         }
     }
 
-    pub(super) fn watch_pane(&mut self, content: &PaneContent, cx: &mut Context<Self>) {
+    pub(super) fn watch_pane(
+        &mut self,
+        pane_id: PaneId,
+        content: &PaneContent,
+        cx: &mut Context<Self>,
+    ) {
         if let PaneContent::Terminal(pane) = content {
             let subscription = cx.subscribe(pane, |_, _, _: &PaneChanged, cx| cx.notify());
-            self.subscriptions.push(subscription);
+            self.pane_subscriptions.insert(pane_id, subscription);
         }
     }
 
@@ -130,7 +141,7 @@ impl Workspace {
                 this.close_palette(window, cx);
             },
         );
-        self.subscriptions.push(subscription);
+        self._palette_subscription = Some(subscription);
     }
 
     fn on_core_event(&mut self, event: &HubEvent, cx: &mut Context<Self>) {

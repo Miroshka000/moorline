@@ -17,7 +17,7 @@ pub fn transfers_page() -> SettingPage {
                         |cx| f64::from(Prefs::settings(cx).parallel_files()),
                         |files, cx| {
                             let files = clamp_count(files, MAX_TRANSFER_PARALLEL_FILES);
-                            Prefs::update_settings(cx, |s| s.transfer_parallel_files = files);
+                            Prefs::update_settings(cx, move |s| s.transfer_parallel_files = files);
                         },
                     ),
                 )
@@ -32,7 +32,7 @@ pub fn transfers_page() -> SettingPage {
                         |connections, cx| {
                             let connections =
                                 clamp_count(connections, MAX_TRANSFER_CONNECTIONS_PER_HOST);
-                            Prefs::update_settings(cx, |s| {
+                            Prefs::update_settings(cx, move |s| {
                                 s.transfer_connections_per_host = connections;
                             });
                         },

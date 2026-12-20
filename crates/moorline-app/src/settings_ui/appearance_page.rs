@@ -37,7 +37,7 @@ impl AppearanceFields {
                     t!("settings.ui_font_system").into_owned(),
                     |value, _, cx| {
                         let font = Some(value.trim().to_owned()).filter(|f| !f.is_empty());
-                        Prefs::update_settings(cx, |s| s.ui_font = font);
+                        Prefs::update_settings(cx, move |s| s.ui_font = font.clone());
                     },
                     window,
                     cx,
@@ -49,7 +49,7 @@ impl AppearanceFields {
                     |value, _, cx| {
                         let font = value.trim().to_owned();
                         if !font.is_empty() {
-                            Prefs::update_settings(cx, |s| s.terminal_font = font);
+                            Prefs::update_settings(cx, move |s| s.terminal_font = font.clone());
                         }
                     },
                     window,
@@ -91,7 +91,7 @@ fn look_group(fields: &AppearanceFields) -> SettingGroup {
                 |cx| SharedString::new_static(theme_key(Prefs::settings(cx).theme)),
                 |key, cx| {
                     if let Some(theme) = theme_from_key(&key) {
-                        Prefs::update_settings(cx, |s| s.theme = theme);
+                        Prefs::update_settings(cx, move |s| s.theme = theme);
                     }
                 },
             ),
@@ -110,7 +110,7 @@ fn look_group(fields: &AppearanceFields) -> SettingGroup {
                 |cx| SharedString::new_static(density_key(Prefs::settings(cx).density)),
                 |key, cx| {
                     if let Some(density) = density_from_key(&key) {
-                        Prefs::update_settings(cx, |s| s.density = density);
+                        Prefs::update_settings(cx, move |s| s.density = density);
                     }
                 },
             ),
@@ -125,7 +125,7 @@ fn look_group(fields: &AppearanceFields) -> SettingGroup {
                 },
                 |key, cx| {
                     if let Some(language) = language_from_key(&key) {
-                        Prefs::update_settings(cx, |s| s.language = language);
+                        Prefs::update_settings(cx, move |s| s.language = language.clone());
                     }
                 },
             ),
@@ -159,7 +159,7 @@ fn font_group(fields: &AppearanceFields) -> SettingGroup {
                 |cx| f64::from(Prefs::settings(cx).terminal_font_size),
                 |size, cx| {
                     let size = size.clamp(TERMINAL_FONT_SIZES.0, TERMINAL_FONT_SIZES.1) as f32;
-                    Prefs::update_settings(cx, |s| s.terminal_font_size = size);
+                    Prefs::update_settings(cx, move |s| s.terminal_font_size = size);
                 },
             ),
         ))
@@ -167,7 +167,7 @@ fn font_group(fields: &AppearanceFields) -> SettingGroup {
             t!("settings.ligatures").into_owned(),
             SettingField::switch(
                 |cx| Prefs::settings(cx).ligatures,
-                |on, cx| Prefs::update_settings(cx, |s| s.ligatures = on),
+                |on, cx| Prefs::update_settings(cx, move |s| s.ligatures = on),
             ),
         ))
 }
@@ -179,7 +179,7 @@ fn set_accent(value: &str, cx: &mut gpui::App) {
         Prefs::update_settings(cx, |s| s.accent = None);
     } else if parse_accent(value).is_some() {
         let accent = value.to_lowercase();
-        Prefs::update_settings(cx, |s| s.accent = Some(accent));
+        Prefs::update_settings(cx, move |s| s.accent = Some(accent.clone()));
     } else {
         show_error(t!("settings.accent_invalid").into_owned(), cx);
     }

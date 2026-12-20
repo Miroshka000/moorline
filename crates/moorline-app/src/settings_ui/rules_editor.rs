@@ -1,4 +1,6 @@
-use super::{RuleDraft, action_label, remove_rule, rule_summary, scope_choices, scope_label};
+use super::{
+    RuleDraft, action_label, add_rule, drop_rule, rule_summary, scope_choices, scope_label,
+};
 use crate::approvals::escape_hidden;
 use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::prefs::Prefs;
@@ -53,7 +55,7 @@ impl RulesEditor {
 
     /// Checks the typed rule and saves it at the end of the list.
     pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut settings) = Prefs::agent(cx).cloned() else {
+        let Some(existing) = Prefs::agent(cx).map(|agent| agent.rules.clone()) else {
             return;
         };
         let draft = RuleDraft {
@@ -61,13 +63,13 @@ impl RulesEditor {
             action: self.action,
             scope: self.scope.clone(),
         };
-        match draft.add_to(&mut settings) {
+        match draft.check(&existing) {
             Ok(rule) => {
                 self.error = None;
                 self.text
                     .update(cx, |text, cx| text.set_value("", window, cx));
                 let what = format!("add rule: {}", rule_summary(&rule));
-                Prefs::update_agent(cx, what, move |stored| *stored = settings);
+                Prefs::update_agent(cx, what, move |agent| add_rule(&mut agent.rules, &rule));
             }
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -75,13 +77,11 @@ impl RulesEditor {
     }
 
     pub fn remove(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(mut settings) = Prefs::agent(cx).cloned() else {
+        let Some(rule) = Prefs::agent(cx).and_then(|agent| agent.rules.get(index).cloned()) else {
             return;
         };
-        if let Some(rule) = remove_rule(&mut settings, index) {
-            let what = format!("remove rule: {}", rule_summary(&rule));
-            Prefs::update_agent(cx, what, move |stored| *stored = settings);
-        }
+        let what = format!("remove rule: {}", rule_summary(&rule));
+        Prefs::update_agent(cx, what, move |agent| drop_rule(&mut agent.rules, &rule));
         cx.notify();
     }
 

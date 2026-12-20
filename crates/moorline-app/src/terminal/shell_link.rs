@@ -89,7 +89,7 @@ impl ShellLink {
             output,
             exit,
             Arc::clone(&model),
-            input.clone(),
+            input.downgrade(),
             changed,
             ended_tx,
         ));
@@ -105,19 +105,20 @@ impl ShellLink {
 }
 
 /// Feeds output into the model in slices of at most [`ADVANCE_CHUNK_BYTES`], releasing the lock
-/// between slices, and writes the model's replies (DA, DSR) back to the shell.
+/// between slices, and writes the model's replies (DA, DSR) back to the shell. It holds the input
+/// weakly: when the pane drops its link, the channel closes and the shell ends.
 async fn pump_output(
     mut output: mpsc::Receiver<Bytes>,
     exit: oneshot::Receiver<Option<i32>>,
     model: SharedModel,
-    input: mpsc::Sender<ShellInput>,
+    input: mpsc::WeakSender<ShellInput>,
     changed: watch::Sender<u64>,
     ended: watch::Sender<Option<Option<i32>>>,
 ) {
     'output: while let Some(bytes) = output.recv().await {
         for chunk in bytes.chunks(ADVANCE_CHUNK_BYTES) {
             let reply = lock_model(&model).advance(chunk);
-            if !reply.is_empty() && input.send(ShellInput::Data(reply.into())).await.is_err() {
+            if !reply.is_empty() && !reply_to_shell(&input, reply).await {
                 break 'output;
             }
         }
@@ -126,6 +127,14 @@ async fn pump_output(
     let status = exit.await.unwrap_or(None);
     ended.send_replace(Some(status));
     changed.send_modify(|version| *version += 1);
+}
+
+/// Sends a terminal reply; `false` once nobody holds the input (the pane is gone).
+async fn reply_to_shell(input: &mpsc::WeakSender<ShellInput>, reply: Vec<u8>) -> bool {
+    let Some(input) = input.upgrade() else {
+        return false;
+    };
+    input.send(ShellInput::Data(reply.into())).await.is_ok()
 }
 
 #[cfg(test)]
@@ -199,6 +208,23 @@ mod tests {
         assert_eq!(
             ended.ok().and_then(|e| e.ok().map(|v| *v)),
             Some(Some(Some(3)))
+        );
+    }
+
+    #[tokio::test]
+    async fn dropping_the_link_ends_the_shell() {
+        let core = fake_core();
+        let opened = ShellLink::open(core.clone(), TerminalTarget::Host(WEB_1), SIZE, 1000).await;
+        let Ok(link) = opened else {
+            panic!("the fake host should open a shell");
+        };
+        let mut ended = link.ended.clone();
+        drop(link);
+        let finished =
+            tokio::time::timeout(Duration::from_secs(5), ended.wait_for(Option::is_some)).await;
+        assert!(
+            finished.is_ok_and(|seen| seen.is_ok()),
+            "a closed tab must not leave its shell running"
         );
     }
 }

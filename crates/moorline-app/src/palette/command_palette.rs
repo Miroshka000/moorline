@@ -75,7 +75,7 @@ impl Render for CommandPalette {
             PaletteScope::Everything => t!("palette.placeholder"),
             PaletteScope::Hosts => t!("palette.hosts_placeholder"),
         };
-        let this = cx.weak_entity();
+        let (cancelled, confirmed) = (cx.weak_entity(), cx.weak_entity());
         let command = self
             .groups(cx)
             .into_iter()
@@ -83,7 +83,11 @@ impl Render for CommandPalette {
             .placeholder(placeholder.into_owned())
             .bordered(false)
             .on_cancel(move |_, cx| {
-                let _gone = this.update(cx, |_, cx| cx.emit(PaletteDismissed));
+                let _gone = cancelled.update(cx, |_, cx| cx.emit(PaletteDismissed));
+            })
+            // Every entry closes the palette once its action ran (some actions do not close it).
+            .on_confirm(move |_, _, cx| {
+                let _gone = confirmed.update(cx, |_, cx| cx.emit(PaletteDismissed));
             })
             .empty(|_, _, cx| {
                 div()

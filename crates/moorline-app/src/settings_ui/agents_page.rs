@@ -132,7 +132,7 @@ fn permissions_group() -> SettingGroup {
                             return;
                         };
                         let what = format!("approval_timeout_secs: {before} -> {secs}");
-                        Prefs::update_agent(cx, what, |a| a.approval_timeout_secs = secs);
+                        Prefs::update_agent(cx, what, move |a| a.approval_timeout_secs = secs);
                     },
                 ),
             )
@@ -158,21 +158,21 @@ fn set_flag(
     name: &'static str,
     on: bool,
     confirmation: Option<Confirmation>,
-    apply: impl Fn(&mut AgentSettings, bool) + 'static,
+    apply: impl Fn(&mut AgentSettings, bool) + Send + Sync + 'static,
 ) {
-    let Some(before) = Prefs::agent(cx).map(|a| {
+    let Some(changes) = Prefs::agent(cx).map(|a| {
         let mut probe = a.clone();
         apply(&mut probe, on);
         probe != *a
     }) else {
         return;
     };
-    if !before {
+    if !changes {
         return;
     }
     let save = move |cx: &mut App| {
         let what = format!("{name}: {} -> {on}", !on);
-        Prefs::update_agent(cx, what, |a| apply(a, on));
+        Prefs::update_agent(cx, what, move |a| apply(a, on));
     };
     match confirmation {
         Some(confirmation) => confirm_in_active_window(confirmation, cx, save),
@@ -186,7 +186,7 @@ fn set_default_mode(mode: AgentMode, cx: &mut App) {
     };
     let save = move |cx: &mut App| {
         let what = format!("default_mode: {} -> {}", mode_key(before), mode_key(mode));
-        Prefs::update_agent(cx, what, |a| a.default_mode = mode);
+        Prefs::update_agent(cx, what, move |a| a.default_mode = mode);
     };
     if needs_confirmation(before, mode) {
         let confirmation = Confirmation {
@@ -217,7 +217,7 @@ fn set_local_access(mode: LocalAccessMode, cx: &mut App) {
             local_access_key(before),
             local_access_key(mode)
         );
-        Prefs::update_agent(cx, what, |a| a.local_access = mode);
+        Prefs::update_agent(cx, what, move |a| a.local_access = mode);
     };
     if mode == LocalAccessMode::Auto {
         let confirmation = Confirmation {

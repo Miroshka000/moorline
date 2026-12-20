@@ -130,7 +130,7 @@ impl Workspace {
 
     fn open_tab(&mut self, content: PaneContent, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.next_pane_id();
-        self.watch_pane(&content, cx);
+        self.watch_pane(pane, &content, cx);
         self.next_id += 1;
         self.tabs
             .open(WorkspaceTab::new(self.next_id, pane, content));
@@ -170,7 +170,7 @@ impl Workspace {
         let pane_id = self.next_pane_id();
         let pane = cx.new(|cx| TerminalPane::new(target, title, window, cx));
         let content = PaneContent::Terminal(pane);
-        self.watch_pane(&content, cx);
+        self.watch_pane(pane_id, &content, cx);
         if let Some(tab) = self.tabs.active_mut()
             && tab.grid.split(axis, pane_id)
         {
@@ -190,6 +190,7 @@ impl Workspace {
         let pane = tab.grid.focused();
         tab.grid.remove(pane);
         tab.panes.remove(&pane);
+        self.pane_subscriptions.remove(&pane);
         if tab.grid.is_empty() {
             self.close_tab(index, window, cx);
             return;
@@ -200,7 +201,11 @@ impl Workspace {
 
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         // Dropping the panes closes their shells; a session idles out after its last lease.
-        self.tabs.close(index);
+        if let Some(tab) = self.tabs.close(index) {
+            for pane in tab.grid.panes() {
+                self.pane_subscriptions.remove(&pane);
+            }
+        }
         self.focus_active(window, cx);
         cx.notify();
     }

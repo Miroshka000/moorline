@@ -7,19 +7,17 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use moorline_api::agent::AgentSettings;
 use rust_i18n::t;
 
-/// Adds a sensitive path glob; `Err` explains why it was not added.
-pub fn add_sensitive_path(settings: &mut AgentSettings, glob: &str) -> Result<String, String> {
+/// A sensitive path glob as typed: trimmed, refused when empty or already on the list.
+pub fn check_sensitive_path(existing: &[String], glob: &str) -> Result<String, String> {
     let glob = glob.trim();
     if glob.is_empty() {
         return Err(t!("paths.empty").into_owned());
     }
-    if settings.sensitive_paths.iter().any(|p| p == glob) {
+    if existing.iter().any(|p| p == glob) {
         return Err(t!("paths.duplicate").into_owned());
     }
-    settings.sensitive_paths.push(glob.to_owned());
     Ok(glob.to_owned())
 }
 
@@ -49,17 +47,20 @@ impl SensitivePaths {
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut settings) = Prefs::agent(cx).cloned() else {
+        let Some(existing) = Prefs::agent(cx).map(|agent| agent.sensitive_paths.clone()) else {
             return;
         };
         let typed = self.input.read(cx).value().to_string();
-        match add_sensitive_path(&mut settings, &typed) {
+        match check_sensitive_path(&existing, &typed) {
             Ok(glob) => {
                 self.error = None;
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
-                Prefs::update_agent(cx, format!("add sensitive path: {glob}"), move |stored| {
-                    *stored = settings;
+                let what = format!("add sensitive path: {glob}");
+                Prefs::update_agent(cx, what, move |agent| {
+                    if !agent.sensitive_paths.contains(&glob) {
+                        agent.sensitive_paths.push(glob.clone());
+                    }
                 });
             }
             Err(message) => self.error = Some(message),
@@ -68,19 +69,14 @@ impl SensitivePaths {
     }
 
     fn remove(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(mut settings) = Prefs::agent(cx).cloned() else {
+        let glob = Prefs::agent(cx).and_then(|agent| agent.sensitive_paths.get(index).cloned());
+        let Some(glob) = glob else {
             return;
         };
-        if index < settings.sensitive_paths.len() {
-            let glob = settings.sensitive_paths.remove(index);
-            Prefs::update_agent(
-                cx,
-                format!("remove sensitive path: {glob}"),
-                move |stored| {
-                    *stored = settings;
-                },
-            );
-        }
+        let what = format!("remove sensitive path: {glob}");
+        Prefs::update_agent(cx, what, move |agent| {
+            agent.sensitive_paths.retain(|kept| *kept != glob);
+        });
     }
 }
 
@@ -150,13 +146,12 @@ mod tests {
 
     #[test]
     fn globs_are_trimmed_and_kept_once() {
-        let mut settings = AgentSettings::default();
+        let existing = vec!["*/secrets/*".to_owned()];
         assert_eq!(
-            add_sensitive_path(&mut settings, "  */secrets/*  "),
+            check_sensitive_path(&[], "  */secrets/*  "),
             Ok("*/secrets/*".to_owned())
         );
-        assert!(add_sensitive_path(&mut settings, "*/secrets/*").is_err());
-        assert!(add_sensitive_path(&mut settings, "   ").is_err());
-        assert_eq!(settings.sensitive_paths, ["*/secrets/*"]);
+        assert!(check_sensitive_path(&existing, "*/secrets/*").is_err());
+        assert!(check_sensitive_path(&existing, "   ").is_err());
     }
 }
