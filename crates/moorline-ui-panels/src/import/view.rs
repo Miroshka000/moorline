@@ -2,13 +2,13 @@
 
 use super::plan::{ImportChoice, expand_home};
 use crate::actions::{Cancel, PANEL, Save};
-use crate::common::{CoreRuntime, Notice};
+use crate::common::{CoreRuntime, Notice, on_enter, pick_file_into};
 use crate::keys::key_file;
 use gpui::{
     AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
-    PathPromptOptions, Stateful, Subscription, Window,
+    Stateful, Subscription, Window,
 };
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::InputState;
 use moorline_api::KResult;
 use moorline_api::core::Core;
 use moorline_api::model::{Host, Identity, IdentityKind};
@@ -59,14 +59,9 @@ impl ImportWizard {
             })
             .unwrap_or_default();
         let path_input = cx.new(|cx| InputState::new(window, cx).default_value(default_path));
-        let subscriptions =
-            vec![
-                cx.subscribe_in(&path_input, window, |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.preview(cx);
-                    }
-                }),
-            ];
+        let subscriptions = vec![on_enter(&path_input, window, cx, |this, _, _, cx| {
+            this.preview(cx)
+        })];
         Self {
             core,
             runtime: CoreRuntime::current(),
@@ -118,28 +113,9 @@ impl ImportWizard {
     }
 
     pub(super) fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
+        pick_file_into(self.path_input.clone(), window, cx, |this, _, cx| {
+            this.preview(cx)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = answer.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let path = path.to_string_lossy().into_owned();
-            // The wizard may have closed while the dialog was open.
-            let _closed = this.update_in(cx, |this, window, cx| {
-                this.path_input
-                    .update(cx, |input, cx| input.set_value(path, window, cx));
-                this.preview(cx);
-            });
-        })
-        .detach();
     }
 
     /// Saves the checked hosts (and the jump hosts they need) and key files.

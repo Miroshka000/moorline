@@ -2,9 +2,9 @@
 
 use super::plan::ImportChoice;
 use super::view::ImportWizard;
-use crate::common::{empty_state, header, muted, render_notice, section};
+use crate::common::{element_id, empty_state, header, muted, render_notice, section, small_button};
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -60,45 +60,10 @@ impl Render for ImportWizard {
 
 impl ImportWizard {
     fn render_preview(&self, choice: &ImportChoice, cx: &mut Context<Self>) -> AnyElement {
-        let (hosts, _) = choice.hosts_to_save();
-        let keys = choice.key_files.len();
-        let hosts_section = section(t!("import.hosts").into_owned(), cx).children(
-            choice
-                .preview
-                .hosts
-                .iter()
-                .enumerate()
-                .map(|(index, host)| self.render_host(choice, index, host, cx)),
-        );
-        let keys_section = (!choice.preview.key_files.is_empty()).then(|| {
-            section(t!("import.key_files").into_owned(), cx).children(
-                choice
-                    .preview
-                    .key_files
-                    .iter()
-                    .enumerate()
-                    .map(|(index, path)| {
-                        Checkbox::new(SharedString::from(format!("import-key-{index}")))
-                            .checked(choice.key_files.contains(&index))
-                            .label(path.clone())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(choice) = this.choice.as_mut() {
-                                    choice.toggle_key_file(index);
-                                    cx.notify();
-                                }
-                            }))
-                    }),
-            )
-        });
-        let warnings = (!choice.preview.warnings.is_empty()).then(|| {
-            section(t!("import.warnings").into_owned(), cx).children(
-                choice
-                    .preview
-                    .warnings
-                    .iter()
-                    .map(|w| muted(w.clone(), cx).text_xs()),
-            )
-        });
+        let hosts = (choice.preview.hosts.iter().enumerate())
+            .map(|(index, host)| self.render_host(choice, index, host, cx))
+            .collect::<Vec<_>>();
+        let hosts_section = section(t!("import.hosts").into_owned(), cx).children(hosts);
         v_flex()
             .flex_1()
             .min_h_0()
@@ -111,35 +76,57 @@ impl ImportWizard {
                     .gap_4()
                     .p_3()
                     .child(hosts_section)
-                    .children(keys_section)
-                    .children(warnings),
+                    .children(self.render_key_files(choice, cx))
+                    .children(render_warnings(choice, cx)),
+            )
+            .child(self.render_footer(choice, cx))
+            .into_any_element()
+    }
+
+    /// The key files `IdentityFile` names, each with a checkbox.
+    fn render_key_files(&self, choice: &ImportChoice, cx: &mut Context<Self>) -> Option<Div> {
+        if choice.preview.key_files.is_empty() {
+            return None;
+        }
+        let boxes: Vec<Checkbox> = (choice.preview.key_files.iter().enumerate())
+            .map(|(index, path)| {
+                Checkbox::new(element_id("import-key", index))
+                    .checked(choice.key_files.contains(&index))
+                    .label(path.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(choice) = this.choice.as_mut() {
+                            choice.toggle_key_file(index);
+                            cx.notify();
+                        }
+                    }))
+            })
+            .collect();
+        Some(section(t!("import.key_files").into_owned(), cx).children(boxes))
+    }
+
+    fn render_footer(&self, choice: &ImportChoice, cx: &mut Context<Self>) -> impl IntoElement {
+        let hosts = choice.hosts_to_save().0.len();
+        let keys = choice.key_files.len();
+        h_flex()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                small_button(
+                    "import-submit",
+                    t!("import.submit", hosts = hosts, keys = keys).into_owned(),
+                )
+                .primary()
+                .loading(self.busy)
+                .on_click(cx.listener(|this, _, _, cx| this.import(cx))),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Button::new("import-submit")
-                            .small()
-                            .primary()
-                            .loading(self.busy)
-                            .label(
-                                t!("import.submit", hosts = hosts.len(), keys = keys).into_owned(),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.import(cx))),
-                    )
-                    .child(
-                        Button::new("import-close")
-                            .small()
-                            .ghost()
-                            .label(t!("common.close").into_owned())
-                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
-                    ),
+                small_button("import-close", t!("common.close").into_owned())
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
             )
-            .into_any_element()
     }
 
     fn render_host(
@@ -165,7 +152,7 @@ impl ImportWizard {
         v_flex()
             .gap_1()
             .child(
-                Checkbox::new(SharedString::from(format!("import-host-{index}")))
+                Checkbox::new(element_id("import-host", index))
                     .checked(choice.hosts.contains(&index))
                     .label(host.label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -192,4 +179,15 @@ impl ImportWizard {
         )
         .into_any_element()
     }
+}
+
+/// What the config holds that Moorline does not import (`Match` and the like).
+fn render_warnings(choice: &ImportChoice, cx: &mut Context<ImportWizard>) -> Option<Div> {
+    if choice.preview.warnings.is_empty() {
+        return None;
+    }
+    let lines: Vec<Div> = (choice.preview.warnings.iter())
+        .map(|warning| muted(warning.clone(), cx).text_xs())
+        .collect();
+    Some(section(t!("import.warnings").into_owned(), cx).children(lines))
 }

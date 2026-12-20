@@ -5,7 +5,7 @@ use super::proxy::{ProxyForm, ProxyProblem};
 use chrono::{DateTime, Utc};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId, IdentityId};
-use moorline_api::model::Host;
+use moorline_api::model::{Host, ProxySpec};
 use moorline_api::shell::EnvName;
 use std::collections::BTreeMap;
 
@@ -86,6 +86,31 @@ impl HostForm {
         others: &[Host],
         now: DateTime<Utc>,
     ) -> Result<Host, Vec<HostProblem>> {
+        let checked = self.check(base.id, others)?;
+        let address = self.address.trim();
+        let label = self.label.trim();
+        base.label = if label.is_empty() { address } else { label }.to_owned();
+        base.address = address.to_owned();
+        base.port = checked.port;
+        base.username = self.username.trim().to_owned();
+        base.group = self.group;
+        base.tags = parse_tags(&self.tags);
+        base.identity = self.identity;
+        base.jump_hosts = self.jump_hosts.clone();
+        base.proxy = checked.proxy;
+        base.agent_forwarding = self.agent_forwarding;
+        base.keepalive_secs = checked.keepalive;
+        base.env = checked.env;
+        base.startup_command = non_empty(&self.startup_command);
+        base.agent_mode = self.agent_mode;
+        base.appearance.color = checked.color;
+        base.notes = self.notes.trim_end().to_owned();
+        base.updated_at = now;
+        Ok(base)
+    }
+
+    /// Parses the fields that can be wrong; collects every problem.
+    fn check(&self, host: HostId, others: &[Host]) -> Result<Checked, Vec<HostProblem>> {
         let mut problems = Vec::new();
         let address = self.address.trim();
         if address.is_empty() {
@@ -93,56 +118,59 @@ impl HostForm {
         } else if address.contains(char::is_whitespace) {
             problems.push(HostProblem::AddressHasSpaces);
         }
-        let port = parse_port(&self.port).unwrap_or_else(|| {
-            problems.push(HostProblem::Port);
-            DEFAULT_SSH_PORT
-        });
-        let username = self.username.trim();
-        if username.is_empty() {
+        let port = noted(parse_port(&self.port), HostProblem::Port, &mut problems);
+        if self.username.trim().is_empty() {
             problems.push(HostProblem::UserMissing);
         }
-        let keepalive = parse_keepalive(&self.keepalive).unwrap_or_else(|| {
-            problems.push(HostProblem::Keepalive);
-            None
-        });
-        let env = parse_env(&self.env).unwrap_or_else(|line| {
-            problems.push(HostProblem::EnvLine(line));
-            BTreeMap::new()
-        });
-        let color = parse_color(&self.color).unwrap_or_else(|| {
-            problems.push(HostProblem::Color);
-            None
-        });
-        if let Err(problem) = jumps::expand(base.id, &self.jump_hosts, others) {
+        let keepalive = noted(
+            parse_keepalive(&self.keepalive),
+            HostProblem::Keepalive,
+            &mut problems,
+        );
+        let env = (parse_env(&self.env))
+            .map_err(|line| problems.push(HostProblem::EnvLine(line)))
+            .ok();
+        let color = noted(parse_color(&self.color), HostProblem::Color, &mut problems);
+        if let Err(problem) = jumps::expand(host, &self.jump_hosts, others) {
             problems.push(HostProblem::Jump(problem));
         }
-        let proxy = self.proxy.to_spec().unwrap_or_else(|problem| {
-            problems.push(HostProblem::Proxy(problem));
-            None
-        });
-        if !problems.is_empty() {
-            return Err(problems);
+        let proxy = self
+            .proxy
+            .to_spec()
+            .map_err(|p| problems.push(HostProblem::Proxy(p)))
+            .ok();
+        match (port, keepalive, env, color, proxy) {
+            (Some(port), Some(keepalive), Some(env), Some(color), Some(proxy))
+                if problems.is_empty() =>
+            {
+                Ok(Checked {
+                    port,
+                    keepalive,
+                    env,
+                    color,
+                    proxy,
+                })
+            }
+            _ => Err(problems),
         }
-        let label = self.label.trim();
-        base.label = if label.is_empty() { address } else { label }.to_owned();
-        base.address = address.to_owned();
-        base.port = port;
-        base.username = username.to_owned();
-        base.group = self.group;
-        base.tags = parse_tags(&self.tags);
-        base.identity = self.identity;
-        base.jump_hosts = self.jump_hosts.clone();
-        base.proxy = proxy;
-        base.agent_forwarding = self.agent_forwarding;
-        base.keepalive_secs = keepalive;
-        base.env = env;
-        base.startup_command = non_empty(&self.startup_command);
-        base.agent_mode = self.agent_mode;
-        base.appearance.color = color;
-        base.notes = self.notes.trim_end().to_owned();
-        base.updated_at = now;
-        Ok(base)
     }
+}
+
+/// The fields of a form that passed every check.
+struct Checked {
+    port: u16,
+    keepalive: Option<u32>,
+    env: BTreeMap<String, String>,
+    color: Option<String>,
+    proxy: Option<ProxySpec>,
+}
+
+/// `value`, recording `problem` when there is none.
+fn noted<T>(value: Option<T>, problem: HostProblem, problems: &mut Vec<HostProblem>) -> Option<T> {
+    if value.is_none() {
+        problems.push(problem);
+    }
+    value
 }
 
 /// 1..=65535; empty means 22.

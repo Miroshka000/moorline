@@ -1,11 +1,11 @@
 //! The snippets panel: find a snippet, fill in its variables, paste or run it; edit and pin.
 
-use super::template::{self, FillError};
+use super::template::FillError;
 use crate::actions::{
     Cancel, Delete, LIST, NewItem, Open, PANEL, Refresh, RunSnippet, Save, SelectNext,
     SelectPrevious,
 };
-use crate::common::{BusEvent, CoreRuntime, Notice, listen};
+use crate::common::{BusEvent, CoreRuntime, Notice, listen, step_cursor};
 use gpui::{
     AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
     Stateful, Subscription, Task, Window,
@@ -17,7 +17,6 @@ use moorline_api::event::CoreEvent;
 use moorline_api::ids::{HostId, SnippetId};
 use moorline_api::model::{Host, Snippet};
 use rust_i18n::t;
-use std::collections::BTreeMap;
 
 /// What the snippets panel asks the app to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,102 +176,8 @@ impl SnippetsPanel {
         cx.notify();
     }
 
-    /// One input per variable; values typed for a name survive switching snippets.
-    fn rebuild_variables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let names = self
-            .selected()
-            .map(|s| template::variables(&s.body))
-            .unwrap_or_default();
-        let mut old: BTreeMap<String, Entity<InputState>> = self.variables.drain(..).collect();
-        self.variables = names
-            .into_iter()
-            .map(|name| {
-                let input = old.remove(&name).unwrap_or_else(|| {
-                    cx.new(|cx| InputState::new(window, cx).placeholder(name.clone()))
-                });
-                (name, input)
-            })
-            .collect();
-    }
-
-    /// The body with the variables filled in.
-    pub(super) fn filled(&self, cx: &Context<Self>) -> Option<Result<String, FillError>> {
-        let snippet = self.selected()?;
-        let values: BTreeMap<String, String> = self
-            .variables
-            .iter()
-            .map(|(name, input)| (name.clone(), input.read(cx).value().to_string()))
-            .collect();
-        Some(template::fill(&snippet.body, &values))
-    }
-
-    /// Pastes the filled snippet (and presses Enter when `run`).
-    pub(super) fn paste(&mut self, run: bool, cx: &mut Context<Self>) {
-        match self.filled(cx) {
-            Some(Ok(text)) => {
-                self.notice = None;
-                cx.emit(SnippetsEvent::Paste { text, run });
-            }
-            Some(Err(error)) => self.notice = Some(Notice::error_text(fill_error_text(&error))),
-            None => {}
-        }
-        cx.notify();
-    }
-
-    pub(super) fn toggle_pin(
-        &mut self,
-        id: SnippetId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(mut host) = self.host.clone() else {
-            return;
-        };
-        if let Some(position) = host.pinned_snippets.iter().position(|pinned| *pinned == id) {
-            host.pinned_snippets.remove(position);
-        } else {
-            host.pinned_snippets.push(id);
-        }
-        let store = self.core.hosts.clone();
-        self.runtime.run_in(
-            window,
-            cx,
-            async move { store.upsert_host(host).await },
-            |this, result, window, cx| {
-                if let Err(error) = result {
-                    this.notice = Some(Notice::error(&error));
-                }
-                this.reload(window, cx);
-            },
-        );
-    }
-
-    pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected().map(|s| s.id) else {
-            return;
-        };
-        self.confirm_delete = false;
-        let store = self.core.hosts.clone();
-        self.runtime.run_in(
-            window,
-            cx,
-            async move { store.delete_snippet(id).await },
-            |this, result, window, cx| {
-                if let Err(error) = result {
-                    this.notice = Some(Notice::error(&error));
-                }
-                this.reload(window, cx);
-            },
-        );
-    }
-
     fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let len = self.visible.len();
-        if len > 0 {
-            let next = match self.cursor {
-                None => 0,
-                Some(current) => current.saturating_add_signed(delta).min(len - 1),
-            };
+        if let Some(next) = step_cursor(self.cursor, delta, self.visible.len()) {
             self.select(next, window, cx);
         }
     }

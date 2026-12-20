@@ -3,8 +3,11 @@
 mod form;
 mod inputs;
 mod jumps;
+mod problems;
 mod proxy;
 mod render;
+mod render_sections;
+mod save;
 #[cfg(test)]
 mod tests;
 mod view;

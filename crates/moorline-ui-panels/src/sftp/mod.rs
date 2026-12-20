@@ -7,12 +7,15 @@ mod listing;
 mod location;
 mod pane;
 mod pane_fs;
+mod pane_load;
 mod pane_ops;
 mod pane_render;
+mod pane_rows;
 mod panel;
 mod panel_render;
 mod queue;
 mod queue_model;
+mod queue_render;
 mod selection;
 #[cfg(test)]
 mod tests;

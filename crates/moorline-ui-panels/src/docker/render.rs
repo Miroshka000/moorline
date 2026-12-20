@@ -1,12 +1,14 @@
 //! Drawing the docker panel.
 
 use super::command::LOG_LINES;
-use super::view::{Danger, DockerPanel, DockerTab};
-use crate::common::{empty_state, header, muted, render_notice};
+use super::view::{Danger, DockerPanel, DockerTab, Logs};
+use crate::common::{
+    confirm_row, element_id, empty_state, header, muted, render_notice, small_button,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -24,23 +26,19 @@ impl Render for DockerPanel {
             .id("docker-panel")
             .size_full()
             .bg(cx.theme().background);
-        let title = t!("docker.title", host = self.host_label).into_owned();
+        let refresh = small_button("docker-refresh", t!("docker.refresh").into_owned())
+            .ghost()
+            .loading(self.loading)
+            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         self.wire_actions(root, cx)
             .child(
-                header(title, cx).child(
-                    Button::new("docker-refresh")
-                        .small()
-                        .ghost()
-                        .loading(self.loading)
-                        .label(t!("docker.refresh").into_owned())
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                ),
+                header(t!("docker.title", host = self.host_label).into_owned(), cx).child(refresh),
             )
             .child(self.render_tabs(cx))
             .children(render_notice(&self.notice, cx))
             .children(self.render_danger(cx))
             .child(self.render_body(cx))
-            .children(self.render_logs(cx))
+            .children(self.logs.as_ref().map(|logs| self.render_logs(logs, cx)))
     }
 }
 
@@ -50,15 +48,14 @@ impl DockerPanel {
             DockerTab::Containers => 0,
             DockerTab::Images => 1,
         };
+        let containers = t!("docker.containers", count = self.containers.len()).into_owned();
+        let images = t!("docker.images", count = self.images.len()).into_owned();
         TabBar::new("docker-tabs")
             .underline()
             .small()
             .selected_index(selected)
-            .child(
-                Tab::new()
-                    .label(t!("docker.containers", count = self.containers.len()).into_owned()),
-            )
-            .child(Tab::new().label(t!("docker.images", count = self.images.len()).into_owned()))
+            .child(Tab::new().label(containers))
+            .child(Tab::new().label(images))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
                 let tab = if *index == 0 {
                     DockerTab::Containers
@@ -74,16 +71,10 @@ impl DockerPanel {
             return empty_state(t!("docker.missing").into_owned(), None, cx).into_any_element();
         }
         let rows: Vec<AnyElement> = match self.tab {
-            DockerTab::Containers => self
-                .containers
-                .iter()
-                .enumerate()
+            DockerTab::Containers => (self.containers.iter().enumerate())
                 .map(|(index, container)| self.render_container(index, container, cx))
                 .collect(),
-            DockerTab::Images => self
-                .images
-                .iter()
-                .enumerate()
+            DockerTab::Images => (self.images.iter().enumerate())
                 .map(|(index, image)| self.render_image(index, image, cx))
                 .collect(),
         };
@@ -108,15 +99,11 @@ impl DockerPanel {
             .into_any_element()
     }
 
-    fn row_base(
-        &self,
-        id: String,
-        index: usize,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    /// A list row that selects itself on click.
+    fn row_base(&self, id: &str, index: usize, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
         let selected = self.cursor == Some(index);
         h_flex()
-            .id(SharedString::from(id))
+            .id(element_id(id, index))
             .w_full()
             .gap_3()
             .px_3()
@@ -137,8 +124,6 @@ impl DockerPanel {
         container: &Container,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let running = container.state == "running";
-        let paused = container.state == "paused";
         let mut details = vec![container.image.clone(), container.status.clone()];
         if !container.ports.is_empty() {
             details.push(container.ports.clone());
@@ -146,100 +131,77 @@ impl DockerPanel {
         if let Some(project) = &container.compose_project {
             details.push(t!("docker.compose", project = project).into_owned());
         }
-        let state_color = if running {
+        let state_color = if container.state == "running" {
             cx.theme().success
         } else {
             cx.theme().muted_foreground
         };
-        let name = container.name.clone();
-        let action = |label: String, action: ContainerAction, cx: &mut Context<Self>| {
-            let name = name.clone();
-            Button::new(SharedString::from(format!("container-{action:?}-{index}")))
-                .xsmall()
-                .ghost()
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.container_action(name.clone(), action.clone(), false, cx)
-                }))
-        };
-        let logs_name = container.name.clone();
-        self.row_base(format!("container-row-{index}"), index, cx)
+        let title = h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .child(container.name.clone()),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(state_color)
+                    .child(container.state.clone()),
+            );
+        self.row_base("container-row", index, cx)
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .truncate()
-                                    .child(container.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(state_color)
-                                    .child(container.state.clone()),
-                            ),
-                    )
+                    .child(title)
                     .child(muted(details.join(" · "), cx).text_xs().truncate()),
             )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .flex_none()
-                    .child(
-                        Button::new(SharedString::from(format!("container-logs-{index}")))
-                            .xsmall()
-                            .ghost()
-                            .label(t!("docker.logs").into_owned())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.show_logs(logs_name.clone(), cx)
-                            })),
-                    )
-                    .when(!running && !paused, |this| {
-                        this.child(action(
-                            t!("docker.start").into_owned(),
-                            ContainerAction::Start,
-                            cx,
-                        ))
-                    })
-                    .when(running, |this| {
-                        this.child(action(
-                            t!("docker.restart").into_owned(),
-                            ContainerAction::Restart,
-                            cx,
-                        ))
-                        .child(action(
-                            t!("docker.pause").into_owned(),
-                            ContainerAction::Pause,
-                            cx,
-                        ))
-                        .child(action(
-                            t!("docker.stop").into_owned(),
-                            ContainerAction::Stop,
-                            cx,
-                        ))
-                    })
-                    .when(paused, |this| {
-                        this.child(action(
-                            t!("docker.unpause").into_owned(),
-                            ContainerAction::Unpause,
-                            cx,
-                        ))
-                    })
-                    .when(!running && !paused, |this| {
-                        this.child(action(
-                            t!("common.delete").into_owned(),
-                            ContainerAction::Remove,
-                            cx,
-                        ))
-                    }),
-            )
+            .child(self.container_buttons(index, container, cx))
             .into_any_element()
+    }
+
+    /// Logs, then what fits the state: start a stopped one; restart, pause or stop a running
+    /// one; resume a paused one; remove a stopped one.
+    fn container_buttons(
+        &self,
+        index: usize,
+        container: &Container,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let running = container.state == "running";
+        let paused = container.state == "paused";
+        let actions: Vec<(&str, ContainerAction)> = match (running, paused) {
+            (true, _) => vec![
+                ("docker.restart", ContainerAction::Restart),
+                ("docker.pause", ContainerAction::Pause),
+                ("docker.stop", ContainerAction::Stop),
+            ],
+            (false, true) => vec![("docker.unpause", ContainerAction::Unpause)],
+            (false, false) => vec![
+                ("docker.start", ContainerAction::Start),
+                ("common.delete", ContainerAction::Remove),
+            ],
+        };
+        let logs_name = container.name.clone();
+        let logs = xsmall(
+            element_id("container-logs", index),
+            t!("docker.logs").into_owned(),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.show_logs(logs_name.clone(), cx)));
+        let buttons: Vec<Button> = actions
+            .into_iter()
+            .map(|(label, action)| {
+                let name = container.name.clone();
+                let id = element_id(&format!("container-{action:?}"), index);
+                xsmall(id, t!(label).into_owned()).on_click(cx.listener(move |this, _, _, cx| {
+                    this.container_action(name.clone(), action.clone(), false, cx)
+                }))
+            })
+            .collect();
+        h_flex().gap_1().flex_none().child(logs).children(buttons)
     }
 
     fn render_image(
@@ -251,7 +213,14 @@ impl DockerPanel {
         let reference = Self::image_ref(image);
         let details = [image.id.clone(), image.size.clone(), image.created.clone()].join(" · ");
         let removing = reference.clone();
-        self.row_base(format!("image-row-{index}"), index, cx)
+        let remove = xsmall(
+            element_id("image-remove", index),
+            t!("common.delete").into_owned(),
+        )
+        .on_click(
+            cx.listener(move |this, _, _, cx| this.remove_image(removing.clone(), false, cx)),
+        );
+        self.row_base("image-row", index, cx)
             .child(
                 v_flex()
                     .flex_1()
@@ -265,15 +234,7 @@ impl DockerPanel {
                     )
                     .child(muted(details, cx).text_xs().truncate()),
             )
-            .child(
-                Button::new(SharedString::from(format!("image-remove-{index}")))
-                    .xsmall()
-                    .ghost()
-                    .label(t!("common.delete").into_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.remove_image(removing.clone(), false, cx)
-                    })),
-            )
+            .child(remove)
             .into_any_element()
     }
 
@@ -286,120 +247,97 @@ impl DockerPanel {
             .border_color(cx.theme().border)
             .child(div().flex_1().child(Input::new(&self.pull_input).small()))
             .child(
-                Button::new("image-pull")
-                    .small()
-                    .label(t!("docker.pull").into_owned())
+                small_button("image-pull", t!("docker.pull").into_owned())
                     .on_click(cx.listener(|this, _, window, cx| this.pull(window, cx))),
             )
     }
 
     fn render_danger(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let danger = self.danger.clone()?;
-        let question = match &danger {
+        let (question, confirm) = match &danger {
             Danger::Container {
                 name,
                 action: ContainerAction::Stop,
-            } => t!("docker.confirm_stop", name = name).into_owned(),
-            Danger::Container { name, .. } => t!("docker.confirm_remove", name = name).into_owned(),
-            Danger::RemoveImage(image) => {
-                t!("docker.confirm_remove_image", image = image).into_owned()
-            }
+            } => (t!("docker.confirm_stop", name = name), t!("docker.stop")),
+            Danger::Container { name, .. } => (
+                t!("docker.confirm_remove", name = name),
+                t!("common.delete"),
+            ),
+            Danger::RemoveImage(image) => (
+                t!("docker.confirm_remove_image", image = image),
+                t!("common.delete"),
+            ),
         };
-        let confirm_label = match &danger {
-            Danger::Container {
-                action: ContainerAction::Stop,
-                ..
-            } => t!("docker.stop"),
-            _ => t!("common.delete"),
-        };
+        let row = confirm_row(
+            "docker-danger",
+            question.into_owned(),
+            confirm.into_owned(),
+            cx.listener(move |this, _, _, cx| match danger.clone() {
+                Danger::Container { name, action } => this.container_action(name, action, true, cx),
+                Danger::RemoveImage(image) => this.remove_image(image, true, cx),
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.danger = None;
+                cx.notify();
+            }),
+        );
         Some(
-            h_flex()
-                .gap_2()
-                .px_3()
+            row.px_3()
                 .py_2()
                 .border_b_1()
-                .border_color(cx.theme().border)
-                .child(div().flex_1().text_sm().child(question))
-                .child(
-                    Button::new("docker-danger-yes")
-                        .small()
-                        .danger()
-                        .label(confirm_label.into_owned())
-                        .on_click(cx.listener(move |this, _, _, cx| match danger.clone() {
-                            Danger::Container { name, action } => {
-                                this.container_action(name, action, true, cx)
-                            }
-                            Danger::RemoveImage(image) => this.remove_image(image, true, cx),
-                        })),
-                )
-                .child(
-                    Button::new("docker-danger-no")
-                        .small()
-                        .ghost()
-                        .label(t!("common.cancel").into_owned())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.danger = None;
-                            cx.notify();
-                        })),
-                ),
+                .border_color(cx.theme().border),
         )
     }
 
-    fn render_logs(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let logs = self.logs.as_ref()?;
-        let name = logs.container.clone();
+    fn render_logs(&self, logs: &Logs, cx: &mut Context<Self>) -> impl IntoElement {
         let text = if logs.loading {
             t!("docker.loading_logs").into_owned()
         } else {
             logs.text.clone()
         };
-        Some(
-            v_flex()
-                .h(px(LOGS_HEIGHT))
-                .flex_none()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .child(div().flex_1().text_sm().child(
-                            t!("docker.logs_of", name = name, lines = LOG_LINES).into_owned(),
-                        ))
-                        .child(
-                            Button::new("logs-refresh")
-                                .xsmall()
-                                .ghost()
-                                .label(t!("docker.refresh").into_owned())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.show_logs(name.clone(), cx)
-                                })),
-                        )
-                        .child(
-                            Button::new("logs-close")
-                                .xsmall()
-                                .ghost()
-                                .label(t!("common.close").into_owned())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.logs = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("logs-text")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px_3()
-                        .pb_2()
-                        .text_xs()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .whitespace_normal()
-                        .child(text),
-                ),
-        )
+        v_flex()
+            .h(px(LOGS_HEIGHT))
+            .flex_none()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(self.render_logs_header(&logs.container, cx))
+            .child(
+                div()
+                    .id("logs-text")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_3()
+                    .pb_2()
+                    .text_xs()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(text),
+            )
     }
+
+    fn render_logs_header(&self, container: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = container.to_owned();
+        let title = t!("docker.logs_of", name = container, lines = LOG_LINES).into_owned();
+        let close = xsmall("logs-close", t!("common.close").into_owned()).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.logs = None;
+                cx.notify();
+            },
+        ));
+        h_flex()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .child(div().flex_1().text_sm().child(title))
+            .child(
+                xsmall("logs-refresh", t!("docker.refresh").into_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_logs(name.clone(), cx))),
+            )
+            .child(close)
+    }
+}
+
+/// The quiet extra-small buttons of a row.
+fn xsmall(id: impl Into<gpui::ElementId>, label: String) -> Button {
+    Button::new(id).xsmall().ghost().label(label)
 }

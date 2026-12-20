@@ -6,6 +6,7 @@ use super::location::Location;
 use super::pane::{FilePane, FilePaneEvent};
 use super::pane_fs::PaneFs;
 use super::queue::TransferQueue;
+use super::queue_model::is_finished;
 use crate::common::{BusEvent, CoreRuntime, Notice, listen};
 use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use moorline_api::core::Core;
@@ -51,9 +52,15 @@ impl SftpPanel {
             cx.subscribe_in(&right, window, Self::on_pane_event),
         ];
         let bus = listen(&core, window, cx, |this: &mut Self, event, window, cx| {
-            if let BusEvent::Core(CoreEvent::Transfer(progress)) = event
+            let BusEvent::Core(CoreEvent::Transfer(progress)) = event else {
+                return;
+            };
+            if !is_finished(&progress.state) {
+                return;
+            }
+            // A failed or cancelled copy changed nothing worth showing; a done one did.
+            if let Some(target) = this.started.remove(&progress.id)
                 && progress.state == TransferState::Done
-                && let Some(target) = this.started.remove(&progress.id)
             {
                 for pane in [this.left.clone(), this.right.clone()] {
                     pane.update(cx, |pane, cx| {

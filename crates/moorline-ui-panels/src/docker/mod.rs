@@ -2,7 +2,9 @@
 //! command lines the panel sends and [`parse`] reads their output, so fakes and e2e tests can use
 //! the same lines.
 
+mod actions;
 pub mod command;
+mod exec;
 pub mod parse;
 mod render;
 #[cfg(test)]

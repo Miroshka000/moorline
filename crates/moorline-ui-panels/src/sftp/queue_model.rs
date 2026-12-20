@@ -61,7 +61,7 @@ impl TransferBook {
     }
 
     /// Rows still shown, newest last.
-    pub fn visible(&self) -> impl Iterator<Item = &TransferProgress> {
+    pub fn visible(&self) -> impl DoubleEndedIterator<Item = &TransferProgress> {
         self.rows
             .iter()
             .filter(|row| !self.cleared.contains(&row.id))

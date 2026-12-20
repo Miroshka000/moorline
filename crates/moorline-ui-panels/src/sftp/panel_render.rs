@@ -2,13 +2,12 @@
 
 use super::panel::SftpPanel;
 use crate::actions::PANEL;
-use crate::common::render_notice;
+use crate::common::{element_id, render_notice, small_button};
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Window,
-    div, px,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme, h_flex, v_flex};
 use moorline_api::sftp::ConflictPolicy;
 use rust_i18n::t;
 
@@ -45,19 +44,32 @@ impl Render for SftpPanel {
 }
 
 impl SftpPanel {
+    /// "Already there: replace, skip, resume or keep both?" for a copy with name clashes.
     fn render_conflict(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let plan = self.pending.as_ref()?;
         let question = match plan.conflicts.as_slice() {
             [one] => t!("sftp.conflict_one", name = one).into_owned(),
             many => t!("sftp.conflict_many", count = many.len()).into_owned(),
         };
-        let answer =
-            |id: &str, label: String, policy: Option<ConflictPolicy>, cx: &mut Context<Self>| {
-                Button::new(SharedString::from(format!("conflict-{id}")))
-                    .small()
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, _, cx| this.resolve_pending(policy, cx)))
-            };
+        let answers = [
+            ("replace", "sftp.replace", Some(ConflictPolicy::Overwrite)),
+            ("skip", "sftp.skip", Some(ConflictPolicy::Skip)),
+            ("resume", "sftp.resume", Some(ConflictPolicy::Resume)),
+            ("rename", "sftp.keep_both", Some(ConflictPolicy::Rename)),
+            ("cancel", "common.cancel", None),
+        ];
+        let buttons: Vec<Button> = answers
+            .into_iter()
+            .map(|(id, label, policy)| {
+                let button = small_button(element_id("conflict", id), t!(label).into_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| this.resolve_pending(policy, cx)));
+                match policy {
+                    Some(ConflictPolicy::Overwrite) => button.primary(),
+                    None => button.ghost(),
+                    Some(_) => button,
+                }
+            })
+            .collect();
         Some(
             h_flex()
                 .gap_2()
@@ -66,34 +78,7 @@ impl SftpPanel {
                 .border_b_1()
                 .border_color(cx.theme().border)
                 .child(div().flex_1().text_sm().child(question))
-                .child(
-                    answer(
-                        "replace",
-                        t!("sftp.replace").into_owned(),
-                        Some(ConflictPolicy::Overwrite),
-                        cx,
-                    )
-                    .primary(),
-                )
-                .child(answer(
-                    "skip",
-                    t!("sftp.skip").into_owned(),
-                    Some(ConflictPolicy::Skip),
-                    cx,
-                ))
-                .child(answer(
-                    "resume",
-                    t!("sftp.resume").into_owned(),
-                    Some(ConflictPolicy::Resume),
-                    cx,
-                ))
-                .child(answer(
-                    "rename",
-                    t!("sftp.keep_both").into_owned(),
-                    Some(ConflictPolicy::Rename),
-                    cx,
-                ))
-                .child(answer("cancel", t!("common.cancel").into_owned(), None, cx).ghost()),
+                .children(buttons),
         )
     }
 }

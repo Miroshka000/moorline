@@ -62,49 +62,59 @@ impl ForwardForm {
     /// The spec to save or open, or every field that is wrong.
     pub fn to_spec(&self) -> Result<ForwardSpec, Vec<ForwardField>> {
         let mut errors = Vec::new();
-        let host = self.host;
-        if host.is_none() {
-            errors.push(ForwardField::Host);
-        }
-        let bind_addr = if self.bind_addr.trim().is_empty() {
+        let host = checked(self.host, ForwardField::Host, &mut errors);
+        let bind_addr = checked(self.bind_address(), ForwardField::BindAddr, &mut errors);
+        let bind_port = checked(
+            port(&self.bind_port, true),
+            ForwardField::BindPort,
+            &mut errors,
+        );
+        let target = self.kind.needs_target().then(|| {
+            let target_host = address(&self.target_host);
+            let target_host = checked(target_host, ForwardField::TargetHost, &mut errors);
+            let target_port = port(&self.target_port, false);
+            let target_port = checked(target_port, ForwardField::TargetPort, &mut errors);
+            target_host.zip(target_port)
+        });
+        let (Some(host), Some(bind_addr), Some(bind_port), true) =
+            (host, bind_addr, bind_port, errors.is_empty())
+        else {
+            return Err(errors);
+        };
+        let label = self.label.trim();
+        Ok(ForwardSpec {
+            host,
+            kind: self.kind(bind_addr, bind_port, target.flatten()),
+            auto_start: self.auto_start,
+            label: (!label.is_empty()).then(|| label.to_owned()),
+            created_by: None,
+            expires_at: None,
+        })
+    }
+
+    /// The listen address: loopback unless the user typed one.
+    fn bind_address(&self) -> Option<String> {
+        if self.bind_addr.trim().is_empty() {
             Some(DEFAULT_BIND_ADDR.to_owned())
         } else {
             address(&self.bind_addr)
-        };
-        if bind_addr.is_none() {
-            errors.push(ForwardField::BindAddr);
         }
-        let bind_port = port(&self.bind_port, true);
-        if bind_port.is_none() {
-            errors.push(ForwardField::BindPort);
-        }
-        let (target_host, target_port) = if self.kind.needs_target() {
-            let target_host = address(&self.target_host);
-            let target_port = port(&self.target_port, false);
-            if target_host.is_none() {
-                errors.push(ForwardField::TargetHost);
-            }
-            if target_port.is_none() {
-                errors.push(ForwardField::TargetPort);
-            }
-            (target_host, target_port)
-        } else {
-            (None, None)
-        };
-        let (Some(host), Some(bind_addr), Some(bind_port)) = (host, bind_addr, bind_port) else {
-            return Err(errors);
-        };
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-        let kind = match (self.kind, target_host, target_port) {
-            (ForwardType::Local, Some(target_host), Some(target_port)) => ForwardKind::Local {
+    }
+
+    fn kind(
+        &self,
+        bind_addr: String,
+        bind_port: u16,
+        target: Option<(String, u16)>,
+    ) -> ForwardKind {
+        match (self.kind, target) {
+            (ForwardType::Local, Some((target_host, target_port))) => ForwardKind::Local {
                 bind_addr,
                 bind_port,
                 target_host,
                 target_port,
             },
-            (ForwardType::Remote, Some(target_host), Some(target_port)) => ForwardKind::Remote {
+            (ForwardType::Remote, Some((target_host, target_port))) => ForwardKind::Remote {
                 bind_addr,
                 bind_port,
                 target_host,
@@ -114,17 +124,16 @@ impl ForwardForm {
                 bind_addr,
                 bind_port,
             },
-        };
-        let label = self.label.trim();
-        Ok(ForwardSpec {
-            host,
-            kind,
-            auto_start: self.auto_start,
-            label: (!label.is_empty()).then(|| label.to_owned()),
-            created_by: None,
-            expires_at: None,
-        })
+        }
     }
+}
+
+/// `value`, noting `field` as wrong when there is none.
+fn checked<T>(value: Option<T>, field: ForwardField, errors: &mut Vec<ForwardField>) -> Option<T> {
+    if value.is_none() {
+        errors.push(field);
+    }
+    value
 }
 
 #[cfg(test)]
