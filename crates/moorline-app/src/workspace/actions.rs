@@ -1,4 +1,5 @@
-use gpui::{Action, App, KeyBinding, actions};
+use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, actions};
+use std::rc::Rc;
 use moorline_api::ids::{HostId, SnippetId};
 
 /// Key context of the workspace: its shortcuts work wherever focus is inside it.
@@ -59,35 +60,48 @@ pub struct InsertSnippet {
 /// The workspace shortcuts. Those of ARCHITECTURE §7 as written (`secondary` is Cmd on macOS,
 /// Ctrl elsewhere); the rest use Ctrl/Cmd+Shift, which shells leave alone.
 pub fn bind_workspace_keys(cx: &mut App) {
-    let context = Some(WORKSPACE_CONTEXT);
-    let mut bindings = vec![
-        KeyBinding::new("secondary-k", TogglePalette, context),
-        KeyBinding::new("secondary-t", QuickConnect, context),
-        KeyBinding::new("secondary-d", SplitRight, context),
-        KeyBinding::new("secondary-shift-d", SplitDown, context),
-        KeyBinding::new("secondary-shift-w", ClosePane, context),
-        KeyBinding::new("ctrl-tab", NextTab, context),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
-        KeyBinding::new("alt-left", FocusLeft, context),
-        KeyBinding::new("alt-right", FocusRight, context),
-        KeyBinding::new("alt-up", FocusUp, context),
-        KeyBinding::new("alt-down", FocusDown, context),
-        KeyBinding::new("secondary-shift-a", NextAgentMode, context),
-        KeyBinding::new("secondary-,", OpenSettings, context),
-        KeyBinding::new("secondary-shift-t", NewLocalTerminal, context),
-        KeyBinding::new("secondary-shift-e", ToggleSidebar, context),
-        KeyBinding::new("secondary-shift-r", ToggleContextPanel, context),
-        KeyBinding::new("secondary-shift-y", FocusApprovals, context),
-        KeyBinding::new("secondary-shift-l", LockVault, context),
+    let mut bindings: Vec<(&str, Box<dyn Action>)> = vec![
+        ("secondary-k", Box::new(TogglePalette)),
+        ("secondary-t", Box::new(QuickConnect)),
+        ("secondary-d", Box::new(SplitRight)),
+        ("secondary-shift-d", Box::new(SplitDown)),
+        ("secondary-shift-w", Box::new(ClosePane)),
+        ("ctrl-tab", Box::new(NextTab)),
+        ("ctrl-shift-tab", Box::new(PreviousTab)),
+        ("alt-left", Box::new(FocusLeft)),
+        ("alt-right", Box::new(FocusRight)),
+        ("alt-up", Box::new(FocusUp)),
+        ("alt-down", Box::new(FocusDown)),
+        ("secondary-shift-a", Box::new(NextAgentMode)),
+        ("secondary-,", Box::new(OpenSettings)),
+        ("secondary-shift-t", Box::new(NewLocalTerminal)),
+        ("secondary-shift-e", Box::new(ToggleSidebar)),
+        ("secondary-shift-r", Box::new(ToggleContextPanel)),
+        ("secondary-shift-y", Box::new(FocusApprovals)),
+        ("secondary-shift-l", Box::new(LockVault)),
     ];
     if cfg!(target_os = "macos") {
         // Ctrl+W is delete-word in a shell; Cmd+W is free on macOS.
-        bindings.push(KeyBinding::new("cmd-w", CloseTab, context));
+        bindings.push(("cmd-w", Box::new(CloseTab)));
     }
     for (index, keys) in TAB_NUMBER_KEYS.iter().enumerate() {
-        bindings.push(KeyBinding::new(keys, ActivateTab { number: index + 1 }, context));
+        bindings.push((keys, Box::new(ActivateTab { number: index + 1 })));
     }
-    cx.bind_keys(bindings);
+    let loaded: Vec<KeyBinding> = bindings
+        .into_iter()
+        .filter_map(|(keys, action)| workspace_binding(keys, action, cx))
+        .collect();
+    cx.bind_keys(loaded);
+}
+
+/// A binding in the workspace context, `secondary-` resolved for this OS.
+fn workspace_binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Option<KeyBinding> {
+    let context = KeyBindingContextPredicate::parse(WORKSPACE_CONTEXT)
+        .ok()
+        .map(Rc::new);
+    KeyBinding::load(keys, action, context, false, None, cx)
+        .inspect_err(|error| tracing::error!(?error, keys, "invalid key binding"))
+        .ok()
 }
 
 const TAB_NUMBER_KEYS: [&str; 9] = [

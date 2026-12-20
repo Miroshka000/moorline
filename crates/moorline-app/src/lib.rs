@@ -33,3 +33,6 @@ pub mod unlock;
 pub mod workspace;
 
 pub use launch::run;
+
+#[cfg(test)]
+mod scenario_tests;
