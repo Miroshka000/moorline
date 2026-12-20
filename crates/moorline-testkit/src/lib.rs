@@ -9,7 +9,8 @@
 //!   here; P1–P6 run them against their real implementations.
 //! - [`env::TestEnv`]: addresses, users and keys of the docker testenv (`testenv/`), plus netem
 //!   and session-kill helpers for e2e tests.
-//! - [`corpus`]: the shell-injection corpus for e2e tests of command building.
+//! - [`corpus`]: the shell-injection corpus for e2e tests of command building
+//!   (`moorline_api::test_corpus`, the one source of it).
 //! - [`ssh_keys`]: OpenSSH public key text and `SHA256:` fingerprints.
 //!
 //! The fakes run on tokio like the real backends: call them inside a tokio runtime (a GUI enters
@@ -18,7 +19,6 @@
 
 pub mod conformance;
 mod core;
-pub mod corpus;
 pub mod env;
 pub mod fixtures;
 pub mod ssh_keys;
@@ -38,6 +38,7 @@ pub use agent::*;
 pub use core::*;
 pub use forward::*;
 pub use interact::*;
+pub use moorline_api::test_corpus as corpus;
 pub use settings::*;
 pub use sftp::*;
 pub use ssh::*;

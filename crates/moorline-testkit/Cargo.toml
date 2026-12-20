@@ -8,7 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-moorline-api = { path = "../moorline-api" }
+moorline-api = { path = "../moorline-api", features = ["test-support"] }
 tokio.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
