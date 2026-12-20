@@ -1,6 +1,5 @@
 use super::state::output;
 use super::{JobEnd, JobState};
-use crate::output::redacted_piece;
 use crate::sync::{lock, publish};
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, JobStatus, JobStatusReq};
 use moorline_api::event::CoreEvent;
@@ -111,24 +110,36 @@ impl Jobs {
         req: &JobStatusReq,
         hidden: &[HostId],
     ) -> KResult<JobStatus> {
-        let table = lock(&self.table);
-        let job = visible(&table, req.job, client, hidden)?;
-        let state = lock(&job.state);
-        let stdout = state.stdout.read(req.stdout_from, DEFAULT_RESULT_BYTES);
-        let stderr = state.stderr.read(req.stderr_from, DEFAULT_RESULT_BYTES);
+        let (stdout, stderr, open, result) = {
+            let table = lock(&self.table);
+            let job = visible(&table, req.job, client, hidden)?;
+            let state = lock(&job.state);
+            let open = state.end.is_none();
+            (
+                state
+                    .stdout
+                    .read(req.stdout_from, DEFAULT_RESULT_BYTES, open),
+                state
+                    .stderr
+                    .read(req.stderr_from, DEFAULT_RESULT_BYTES, open),
+                open,
+                // The output itself comes through the cursors.
+                state
+                    .end
+                    .as_ref()
+                    .map(|(end, took)| output(&state, end, *took, false)),
+            )
+        };
+        // Redacted outside the locks: the output pumps wait on them.
         Ok(JobStatus {
             job: req.job,
-            running: state.end.is_none(),
-            stdout: redacted_piece(&stdout.text, stdout.inside_key),
+            running: open,
+            stdout: stdout.redacted(),
             stdout_next: stdout.next,
-            stderr: redacted_piece(&stderr.text, stderr.inside_key),
+            stderr: stderr.redacted(),
             stderr_next: stderr.next,
             missed: stdout.missed || stderr.missed,
-            // The output itself comes through the cursors above.
-            result: state
-                .end
-                .as_ref()
-                .map(|(end, took)| output(&state, end, *took, false)),
+            result,
         })
     }
 

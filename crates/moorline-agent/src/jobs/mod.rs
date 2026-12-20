@@ -2,10 +2,13 @@
 //! `job_status` reads their output by cursor, `job_cancel` kills their remote processes.
 
 mod buffer;
+mod lines;
 mod pipe;
 mod run;
 mod state;
 mod table;
+#[cfg(test)]
+mod tests;
 
 pub use buffer::*;
 pub use pipe::*;

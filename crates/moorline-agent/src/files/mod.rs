@@ -4,6 +4,7 @@
 
 mod list;
 mod op;
+mod page_text;
 mod paths;
 mod read;
 mod read_page;

@@ -1,9 +1,8 @@
 //! `fs_read` paging: by lines, within the result budget, over `read_range` so a file is never
-//! read whole. The cursor (`<byte>:<line>`) continues where a page ended.
+//! read whole. The cursor (`<byte>:<line>`) continues where a page ended; any cursor is safe,
+//! because a page is redacted together with the bytes around it.
 
-use crate::output::{inside_private_key, redacted_piece};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
+use super::page_text::page_text;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, FsReadReq, FsReadResult, MAX_FS_WRITE_BYTES};
 use moorline_api::sftp::{FileKind, RemoteFs};
 use moorline_api::{KError, KResult};
@@ -15,8 +14,10 @@ const READ_CHUNK: u64 = 64 * 1024;
 const SCAN_CHUNK: u64 = 256 * 1024;
 /// Farthest `offset_line` is looked for from the start of a file.
 const MAX_LINE_SCAN_BYTES: u64 = 256 * 1024 * 1024;
-/// Bytes before a page searched for an open private key (keys are a few KiB).
-const KEY_CONTEXT_BYTES: u64 = 64 * 1024;
+/// Bytes before a page the redaction looks at (a key is a few KiB, a line rarely longer).
+const BEFORE_CONTEXT: u64 = 64 * 1024;
+/// Bytes after a page the redaction looks at (a token or value the page's end cuts).
+const AFTER_CONTEXT: u64 = 16 * 1024;
 
 pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResult<FsReadResult> {
     let entry = fs.stat(path).await?;
@@ -35,18 +36,20 @@ pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResul
     let max_lines = req.max_lines.max(1) as usize;
     let data = read_ahead(fs, path, start, size, max_lines).await?;
     let (used, lines) = page_bytes(&data, max_lines);
-    let page = &data[..used];
-    let (content, is_base64, hidden) = page_text(fs, path, start, page).await?;
     let end = start + used as u64;
+    let before = read_before(fs, path, start).await?;
+    let after = read_after(fs, path, end, &data[used..], size).await?;
+    let page = &data[..used];
+    let text = page_text(&before, page, &after);
     // A hash of a file whose secrets were hidden would let them be guessed offline.
-    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES && !hidden;
+    let whole = start == 0 && end == size && size <= MAX_FS_WRITE_BYTES && !text.hidden;
     Ok(FsReadResult {
         path: path.to_owned(),
         total_size: size,
         offset_line: first_line,
         next_cursor: (end < size).then(|| format!("{end}:{}", first_line + lines)),
-        content,
-        is_base64,
+        content: text.content,
+        is_base64: text.is_base64,
         sha256: whole.then(|| hex::encode(Sha256::digest(page))),
     })
 }
@@ -64,29 +67,31 @@ fn page_bytes(data: &[u8], max_lines: usize) -> (usize, u64) {
     (used, lines)
 }
 
-/// The page as redacted text (also when it starts inside a key) or as base64; `true` when
-/// something was hidden.
-async fn page_text(
-    fs: &dyn RemoteFs,
-    path: &str,
-    start: u64,
-    page: &[u8],
-) -> KResult<(String, bool, bool)> {
-    let Ok(text) = std::str::from_utf8(page) else {
-        return Ok((STANDARD.encode(page), true, false));
-    };
-    let inside_key = start > 0 && opens_key_before(fs, path, start).await?;
-    let content = redacted_piece(text, inside_key);
-    let hidden = content != text;
-    Ok((content, false, hidden))
+/// The bytes just before `start`, for the redaction.
+async fn read_before(fs: &dyn RemoteFs, path: &str, start: u64) -> KResult<Vec<u8>> {
+    let from = start.saturating_sub(BEFORE_CONTEXT);
+    if from == start {
+        return Ok(Vec::new());
+    }
+    Ok(fs.read_range(path, from, start - from).await?.to_vec())
 }
 
-/// The text just before `start` leaves a private key open: a page from there starts inside it,
-/// with no marker the redaction could see.
-async fn opens_key_before(fs: &dyn RemoteFs, path: &str, start: u64) -> KResult<bool> {
-    let from = start.saturating_sub(KEY_CONTEXT_BYTES);
-    let before = fs.read_range(path, from, start - from).await?;
-    Ok(inside_private_key(&String::from_utf8_lossy(&before)))
+/// The bytes just after `end`, for the redaction: what was read ahead, topped up from the file.
+async fn read_after(
+    fs: &dyn RemoteFs,
+    path: &str,
+    end: u64,
+    read: &[u8],
+    size: u64,
+) -> KResult<Vec<u8>> {
+    let wanted = AFTER_CONTEXT.min(size.saturating_sub(end));
+    let mut after = read[..read.len().min(wanted as usize)].to_vec();
+    let have = after.len() as u64;
+    if have < wanted {
+        let more = fs.read_range(path, end + have, wanted - have).await?;
+        after.extend_from_slice(&more);
+    }
+    Ok(after)
 }
 
 /// Reads from `start` until `max_lines` lines or the budget are in, or the file ends.
