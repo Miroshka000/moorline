@@ -1,0 +1,51 @@
+# cargo-deny for a GPL-3.0-only project (CLAUDE.md, "Границы"):
+#   cargo deny check licenses sources
+# A dependency under any other license fails CI; so does any registry but crates.io and any git
+# repository but the pinned wezterm one (ARCHITECTURE §1.3).
+
+[graph]
+all-features = true
+
+[licenses]
+# Compatible with GPL-3.0-only. Not allowed (do not add): GPL-2.0-only, AGPL, SSPL, BUSL,
+# proprietary and non-commercial licenses.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "LGPL-2.1-only",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "BSL-1.0",
+    "CC0-1.0",
+    "0BSD",
+    "WTFPL",
+    "NCSA",
+]
+confidence-threshold = 0.93
+# The allowlist is a policy, not an inventory: licenses nobody uses yet are fine.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The workspace crates themselves: GPL-3.0-only, never published.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/wezterm/wezterm",
+    # Pulled in by termwiz/wezterm-cell from the pinned wezterm revision, not chosen by us.
+    "https://github.com/wez/finl_unicode.git",
+]

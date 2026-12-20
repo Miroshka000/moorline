@@ -43,3 +43,18 @@ rust-i18n = "4"
 wezterm-term = { git = "https://github.com/wezterm/wezterm", rev = "e832d45d26b047f17f607a567294bc98e1cbcf2e" }
 termwiz = { git = "https://github.com/wezterm/wezterm", rev = "e832d45d26b047f17f607a567294bc98e1cbcf2e" }
 portable-pty = "0.9"
+# Shared by several packages, pinned here so they never drift apart. sha2/hmac/hkdf are the
+# digest-0.11 generation that argon2 0.6 and russh already use; base64 and windows-sys match
+# the versions already in Cargo.lock.
+sha2 = "0.11"
+hmac = "0.13"
+hkdf = "0.13"
+hex = "0.4"
+base64 = "0.23"
+tokio-util = { version = "0.7", features = ["codec", "io"] }
+interprocess = { version = "2", features = ["tokio"] }
+windows-sys = "0.61"
+nix = "0.31"
+tempfile = "3"
+proptest = "1"
+insta = { version = "1", features = ["json"] }

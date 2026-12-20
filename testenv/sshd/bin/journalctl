@@ -1,0 +1,157 @@
+#!/bin/sh
+# journalctl stand-in for the Moorline testenv: reads the lines kept for the systemctl stub,
+# /var/log/journal-stub/<unit>.log, one `<usec>|<identifier>|<pid>|<message>` per line.
+# Supported: -u/--unit, -n/--lines, -o/--output (short, short-iso, cat, json), -S/--since,
+# -r/--reverse; --no-pager, -q and similar flags are accepted and ignored.
+set -u
+set -f
+journal=/var/log/journal-stub
+
+unit_name() {
+    case $1 in
+        *.*) printf '%s' "$1" ;;
+        *) printf '%s.service' "$1" ;;
+    esac
+}
+
+# unit_seconds SUFFIX: seconds in one `s`, `min`, `h`, `d`… (empty when unknown).
+unit_seconds() {
+    case $1 in
+        s | sec | secs | second | seconds) echo 1 ;;
+        m | min | mins | minute | minutes) echo 60 ;;
+        h | hour | hours) echo 3600 ;;
+        d | day | days) echo 86400 ;;
+    esac
+}
+
+# since_epoch VALUE: relative (`-30m`, `-2h`, `30min ago`) or anything GNU date understands.
+since_epoch() {
+    value=${1% ago}
+    span=${value#[-+]}
+    count=${span%%[!0-9]*}
+    suffix=${span#"$count"}
+    relative=0
+    if [ "$span" != "$value" ] || [ "$value" != "$1" ]; then relative=1; fi
+    seconds=$(unit_seconds "${suffix# }")
+    if [ "$relative" = 1 ] && [ -n "$count" ] && [ -n "$seconds" ]; then
+        echo $(($(date +%s) - count * seconds))
+        return 0
+    fi
+    date -u -d "$1" +%s 2>/dev/null && return 0
+    printf 'Failed to parse timestamp: %s\n' "$1" >&2
+    exit 1
+}
+
+units='' lines='' output=short since='' reverse=0 quiet=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --unit=*) units="$units $(unit_name "${1#--unit=}")" ;;
+        -u | --unit)
+            shift
+            units="$units $(unit_name "${1:-}")"
+            ;;
+        -u*) units="$units $(unit_name "${1#-u}")" ;;
+        --lines=*) lines=${1#--lines=} ;;
+        -n | --lines)
+            case ${2:-} in
+                '' | *[!0-9]*) lines=10 ;;
+                *)
+                    lines=$2
+                    shift
+                    ;;
+            esac
+            ;;
+        -n*) lines=${1#-n} ;;
+        --output=*) output=${1#--output=} ;;
+        -o | --output)
+            shift
+            output=${1:-short}
+            ;;
+        -o*) output=${1#-o} ;;
+        --since=*) since=$(since_epoch "${1#--since=}") ;;
+        -S | --since)
+            shift
+            since=$(since_epoch "${1:-}")
+            ;;
+        -r | --reverse) reverse=1 ;;
+        -q | --quiet) quiet=1 ;;
+        --no-pager | --utc | -b | --boot | --no-hostname | -a | --all | -x | --catalog | -e | --pager-end) ;;
+        -f | --follow)
+            echo 'journalctl (testenv stub): --follow is not supported' >&2
+            exit 1
+            ;;
+        *)
+            printf 'journalctl (testenv stub): unsupported argument %s\n' "$1" >&2
+            exit 1
+            ;;
+    esac
+    shift
+done
+
+case $output in
+    short | short-iso | cat | json) ;;
+    *)
+        printf 'journalctl (testenv stub): unsupported output %s\n' "$output" >&2
+        exit 1
+        ;;
+esac
+
+files=
+if [ -n "$units" ]; then
+    for u in $units; do
+        if [ -f "$journal/$u.log" ]; then files="$files $journal/$u.log"; fi
+    done
+else
+    for f in "$journal"/*.log; do
+        if [ -f "$f" ]; then files="$files $f"; fi
+    done
+fi
+
+if [ -z "$files" ]; then
+    selected=
+else
+    # shellcheck disable=SC2086 # $files is a space-separated list of paths without spaces
+    selected=$(gawk -v cutoff="${since:-0}" '
+        {
+            unit = FILENAME; sub(/^.*\//, "", unit); sub(/\.log$/, "", unit)
+            bar = index($0, "|"); usec = substr($0, 1, bar - 1)
+            if (int(substr(usec, 1, length(usec) - 6)) >= cutoff)
+                print usec "|" unit "|" substr($0, bar + 1)
+        }
+    ' $files | sort -s -t'|' -k1,1n)
+    if [ -n "$lines" ] && [ -n "$selected" ]; then
+        selected=$(printf '%s\n' "$selected" | tail -n "$lines")
+    fi
+    if [ "$reverse" = 1 ] && [ -n "$selected" ]; then
+        selected=$(printf '%s\n' "$selected" | tac)
+    fi
+fi
+
+if [ -z "$selected" ]; then
+    case $output in
+        short | short-iso) [ "$quiet" = 1 ] || echo '-- No entries --' ;;
+    esac
+    exit 0
+fi
+
+printf '%s\n' "$selected" | gawk -v out="$output" -v host="$(hostname)" '
+    function field(n,    rest, i, pos) {
+        rest = $0
+        for (i = 1; i < n; i++) { pos = index(rest, "|"); rest = substr(rest, pos + 1) }
+        if (n < 5) { pos = index(rest, "|"); return substr(rest, 1, pos - 1) }
+        return rest
+    }
+    function json(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+    {
+        usec = field(1); unit = field(2); ident = field(3); pid = field(4); msg = field(5)
+        secs = int(substr(usec, 1, length(usec) - 6))
+        proc = (pid == "0" ? ident : ident "[" pid "]")
+        if (out == "cat") print msg
+        else if (out == "json")
+            printf "{\"__REALTIME_TIMESTAMP\":\"%s\",\"_HOSTNAME\":\"%s\",\"_SYSTEMD_UNIT\":\"%s\",\"SYSLOG_IDENTIFIER\":\"%s\",\"_PID\":\"%s\",\"PRIORITY\":\"6\",\"MESSAGE\":\"%s\"}\n", usec, host, unit, json(ident), pid, json(msg)
+        else if (out == "short-iso")
+            printf "%s %s %s: %s\n", strftime("%Y-%m-%dT%H:%M:%S+00:00", secs, 1), host, proc, msg
+        else
+            printf "%s %s %s: %s\n", strftime("%b %d %H:%M:%S", secs, 1), host, proc, msg
+    }
+'

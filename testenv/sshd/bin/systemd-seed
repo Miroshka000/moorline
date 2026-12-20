@@ -1,0 +1,44 @@
+#!/bin/sh
+# Targets only: units of the systemctl stub and recent journal lines (relative to container
+# start, so `--since 1h` finds them). Runs once per container.
+set -eu
+state=/var/lib/systemd-stub
+journal=/var/log/journal-stub
+[ -d "$state" ] && exit 0
+now=$(date +%s)
+
+# unit NAME ACTIVE SUB ENABLED PID IDENT DESCRIPTION
+unit() {
+    dir=$state/$1
+    mkdir -p "$dir"
+    printf '%s\n' "$2" > "$dir/active"
+    printf '%s\n' "$3" > "$dir/sub"
+    printf '%s\n' "$4" > "$dir/enabled"
+    printf '%s\n' "$5" > "$dir/pid"
+    printf '%s\n' "$6" > "$dir/ident"
+    printf '%s\n' "$7" > "$dir/description"
+    printf '%s\n' $((now - 3600)) > "$dir/since"
+}
+
+# lines UNIT IDENT PID COUNT TEXT: one line a minute up to now.
+lines() {
+    i=$4
+    while [ "$i" -gt 0 ]; do
+        printf '%s000000|%s|%s|%s %d\n' $((now - i * 60)) "$2" "$3" "$5" $(($4 - i + 1))
+        i=$((i - 1))
+    done > "$journal/$1.log"
+}
+
+mkdir -p "$journal"
+unit nginx.service active running enabled 101 nginx \
+    'A high performance web server and a reverse proxy server'
+unit ssh.service active running enabled 1 sshd 'OpenBSD Secure Shell server'
+unit cron.service active running enabled 102 cron 'Regular background program processing daemon'
+unit app.service inactive dead disabled 0 app 'Moorline testenv demo app'
+lines nginx.service nginx 101 120 'GET /index.html 200, request'
+lines ssh.service sshd 1 30 'Accepted publickey for tester, session'
+lines cron.service cron 102 60 '(root) CMD (run-parts /etc/cron.hourly), run'
+lines app.service app 0 5 'app stopped, check'
+
+# Any user may change the stub units (as if polkit allowed it): agent tests need no sudo.
+chmod -R a+rwX "$state" "$journal"
