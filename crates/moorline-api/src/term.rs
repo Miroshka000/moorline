@@ -58,7 +58,8 @@ pub struct StyledRun {
     pub bg: TermColor,
     pub underline_color: Option<TermColor>,
     pub attrs: CellAttrs,
-    /// OSC 8 target.
+    /// OSC 8 target. Comes from the remote: the view opens only `http`/`https` links, on
+    /// Ctrl/Cmd+click, after showing the full URL.
     pub hyperlink: Option<Arc<str>>,
 }
 
@@ -214,7 +215,7 @@ pub enum TermEvent {
     CommandFinished {
         exit_code: Option<i32>,
     },
-    /// Desktop notification (OSC 9 / OSC 777).
+    /// Desktop notification (OSC 9 / OSC 777). The view rate-limits them per terminal.
     Notify {
         title: String,
         body: String,

@@ -9,6 +9,7 @@
 //! - [`ids`]      — typed UUID ids
 //! - [`model`]    — persisted domain objects (hosts, identities, snippets, …)
 //! - [`secret`]   — zeroizing secret wrappers
+//! - [`shell`]    — validators and quoting for everything that goes into a remote command
 //! - [`error`]    — the one error type crossing crate boundaries
 //! - [`event`]    — the core event bus payloads
 //! - [`ssh`]      — sessions, shells, exec, raw channels
@@ -30,6 +31,7 @@ pub mod ipc;
 pub mod model;
 pub mod secret;
 pub mod sftp;
+pub mod shell;
 pub mod ssh;
 pub mod store;
 pub mod term;

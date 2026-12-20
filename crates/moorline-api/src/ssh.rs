@@ -102,6 +102,13 @@ pub type ChannelIo = Pin<Box<dyn ChannelStream>>;
 pub trait ChannelStream: AsyncRead + AsyncWrite + Send {}
 impl<T: AsyncRead + AsyncWrite + Send> ChannelStream for T {}
 
+/// Live SSH sessions and their channels.
+///
+/// Agent forwarding: only `open_shell` channels request it (when `Host::agent_forwarding`);
+/// exec, subsystem and direct-tcpip channels never do. `moorline-ssh` serves the forwarded agent
+/// channel itself — keys from the vault, or proxied to the system agent / Pageant — and asks
+/// `Interaction::confirm_agent_signature` before each signature where agents can run commands
+/// on the host (everywhere if `AgentSettings::confirm_all_agent_signatures`).
 #[async_trait]
 pub trait SessionManager: Send + Sync + 'static {
     async fn connect(&self, host: HostId, opts: ConnectOptions) -> KResult<SessionId>;

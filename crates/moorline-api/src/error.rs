@@ -29,6 +29,9 @@ pub enum KError {
     PolicyDenied(String),
     #[error("denied by user")]
     UserDenied,
+    /// Nobody answered the approval in time; the request was withdrawn and nothing ran.
+    #[error("approval timed out after {secs}s")]
+    ApprovalTimeout { secs: u64 },
     #[error("cancelled")]
     Cancelled,
     #[error("invalid input: {0}")]
