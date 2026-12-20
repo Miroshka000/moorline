@@ -34,7 +34,7 @@ const TOKENS: &[&str] = &[
 ];
 
 /// A double-quoted value with escapes, a single-quoted one, on one line.
-const QUOTED: &str = r#""(?:[^"\\\n]|\\.)*"|'[^'\n]*'"#;
+const QUOTED: &str = r#""(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*'"#;
 
 pub(super) struct Rule {
     pub pattern: Regex,
@@ -117,6 +117,13 @@ pub(super) static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         Rule::new(
             &format!(
                 r#"(?m)^[ \t]*(?:-[ \t]+)?["']?{name}["']?[ \t]*:[ \t]+(?:(?P<v>{QUOTED})|(?P<w>[^\s#'"][^\r\n]*?)(?:[ \t]+#[^\n]*)?[ \t\r]*$)"#
+            ),
+            setting_in_code,
+        ),
+        // Kubernetes `env`: `- name: DB_PASSWORD` and `value: x` on the next line.
+        Rule::new(
+            &format!(
+                r#"(?m)^[ \t]*(?:-[ \t]+)?name:[ \t]*["']?{name}["']?[ \t\r]*\n[ \t]*value:[ \t]+(?:(?P<v>{QUOTED})|(?P<w>[^\s#'"][^\r\n]*?)(?:[ \t]+#[^\n]*)?[ \t\r]*$)"#
             ),
             setting_in_code,
         ),

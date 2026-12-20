@@ -34,8 +34,7 @@ impl Side {
                 local: relative
                     .iter()
                     .map(|rest| {
-                        let path = format!("{}{rest}", local.path.trim_end_matches('/'));
-                        let new = new_local_path(&path, moorline);
+                        let new = new_local_path(&local.path, rest, moorline);
                         LocalEntry {
                             path: new.path,
                             kind: new.kind,

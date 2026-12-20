@@ -50,16 +50,22 @@ pub fn drive_path_of(path: &str) -> Option<String> {
     Some(format!("{drive}/{}", names.join("/")))
 }
 
-/// The names of a special path, without streams and the trailing dots and spaces Win32 drops:
-/// what is compared with Moorline's folders when the path names no drive.
+/// The names of a special path, without streams and the trailing dots and spaces Win32 drops,
+/// `.` and `..` applied: what is compared with Moorline's folders when the path names no drive.
 pub fn special_names(path: &str) -> Vec<String> {
-    path.replace('\\', "/")
-        .split('/')
-        .map(|name| name.split(':').next().unwrap_or(name))
-        .map(|name| name.trim_end_matches(['.', ' ']))
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect()
+    let mut names: Vec<String> = Vec::new();
+    for name in path.replace('\\', "/").split('/') {
+        let name = name.split(':').next().unwrap_or(name);
+        if name == ".." {
+            names.pop();
+            continue;
+        }
+        let name = name.trim_end_matches(['.', ' ']);
+        if !name.is_empty() {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 /// A name of `path` is a DOS device: resolving it would open the device.
@@ -164,6 +170,10 @@ mod tests {
         assert_eq!(
             special_names(r"\\localhost\C$\Users\me.\agent.token::$DATA"),
             ["localhost", "C$", "Users", "me", "agent.token"]
+        );
+        assert_eq!(
+            special_names(r"\\localhost\C$\x\..\me\.\vault.sqlite"),
+            ["localhost", "C$", "me", "vault.sqlite"]
         );
         assert!(has_dos_device(r"C:\x\COM1\y") && !has_dos_device(r"C:\x\com10"));
     }

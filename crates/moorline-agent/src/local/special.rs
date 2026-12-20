@@ -1,7 +1,7 @@
 //! Paths the agent may not canonicalize (UNC, device, stream, DOS names) and paths a copy will
 //! create: their kind from their text, with Moorline's files recognised in any spelling.
 
-use super::canonical::{kind_of_text, resolve, slashed};
+use super::canonical::{kind_of_text, resolve, same_path_text, slashed};
 use super::windows_path::{
     drive_path_of, has_dos_device, is_windows_special, special_names, windows_lexical,
 };
@@ -9,25 +9,39 @@ use super::{LocalPath, MoorlinePaths};
 use moorline_api::agent::LocalPathKind;
 use std::path::Path;
 
-/// A path a copy will create: a canonical folder and names from the other side. On Windows it
-/// is read the way Win32 will read it (`\` separates, `..` climbs, trailing dots go), and a
-/// stream or a DOS device name in it is special. From its text alone: nothing is resolved.
-pub fn new_local_path(path: &str, moorline: &MoorlinePaths) -> LocalPath {
-    let normal = if cfg!(windows) && !is_windows_special(path) {
-        windows_lexical(Path::new(path)).and_then(|p| slashed(&p).ok())
+/// Where a copy puts `rest` (a path below the copied folder, with names from the other side)
+/// inside the canonical folder `root`. On Windows it is read the way Win32 will read it (`\`
+/// separates, `..` climbs, trailing dots go); a stream, a DOS device name or a climb out of
+/// `root` is special. From the text alone: nothing is resolved.
+pub fn new_local_path(root: &str, rest: &str, moorline: &MoorlinePaths) -> LocalPath {
+    let root = root.trim_end_matches('/');
+    let path = format!("{root}{rest}");
+    let normal = if cfg!(windows) && !is_windows_special(&path) {
+        windows_lexical(Path::new(&path)).and_then(|p| slashed(&p).ok())
     } else if cfg!(windows) {
         None
     } else {
-        Some(path.to_owned())
+        Some(path.clone())
     };
-    match normal {
-        Some(text) => LocalPath {
-            kind: kind_of_text(&text, moorline),
-            path: text,
-            is_dir: false,
-        },
-        None => special_path(path, moorline, Resolve::No),
+    let Some(text) = normal else {
+        return special_path(&path, moorline, Resolve::No);
+    };
+    let kind = match kind_of_text(&text, moorline) {
+        LocalPathKind::Regular if !below(root, &text) => LocalPathKind::Special,
+        kind => kind,
+    };
+    LocalPath {
+        kind,
+        path: text,
+        is_dir: false,
     }
+}
+
+/// `path` is `root` (without its trailing `/`) or below it.
+fn below(root: &str, path: &str) -> bool {
+    path.get(..root.len())
+        .is_some_and(|head| same_path_text(head, root))
+        && path[root.len()..].starts_with('/')
 }
 
 /// Whether the file system may be asked about a path (blocking; never for a path a copy will

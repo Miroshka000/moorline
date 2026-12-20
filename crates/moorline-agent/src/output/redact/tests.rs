@@ -89,7 +89,9 @@ fn yaml_headers_options_and_short_names_are_caught() {
                 > X-Api-Key: hdrkey4\ncurl -H 'Private-Token: glpw5' https://x\n\
                 app --db-password dbpw6 --verbose\nspring.datasource.password: sprpw7\n\
                 {\"headers\": {\"Authorization\": \"Bearer jsonbearer8\"}}\n\
-                  password: \"quoted9\" # set by ops\n";
+                  password: \"quoted9\" # set by ops\n\
+                env:\n  - name: DB_PASSWORD\n    value: k8spw10\n  - name: LOG_LEVEL\n    value: debug\n\
+                PASSWORD='it''s11'\n";
     let out = redact(text);
     assert_hidden(
         &out,
@@ -106,6 +108,8 @@ fn yaml_headers_options_and_short_names_are_caught() {
             "sprpw7",
             "jsonbearer8",
             "quoted9",
+            "k8spw10",
+            "s11",
         ],
     );
     assert_kept(
@@ -115,6 +119,7 @@ fn yaml_headers_options_and_short_names_are_caught() {
             "# rails",
             "redis://:«redacted»@cache:6379/0",
             "--verbose",
+            "value: debug",
         ],
     );
 }

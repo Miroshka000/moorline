@@ -96,21 +96,25 @@ fn a_verbatim_path_through_a_junction_is_still_moorline() {
 fn names_from_a_host_are_read_the_way_win32_reads_them() {
     let s = setup();
     let download = text(&s.base.join("dl"));
-    let climb = new_local_path(&format!(r"{download}/..\config\agent.token"), &s.moorline);
+    let climb = new_local_path(&download, r"/..\config\agent.token", &s.moorline);
     assert_eq!(climb.kind, LocalPathKind::Moorline, "{climb:?}");
-    let dotted = new_local_path(&format!("{download}/.ssh./id_rsa"), &s.moorline);
+    let out = new_local_path(&download, r"/..\elsewhere\x.txt", &s.moorline);
+    assert_eq!(out.kind, LocalPathKind::Special, "{out:?}");
+    let dotted = new_local_path(&download, "/.ssh./id_rsa", &s.moorline);
     assert_eq!(dotted.path, format!("{download}/.ssh/id_rsa"));
-    for name in ["x:stream", "COM1", "nul.txt"] {
-        let path = new_local_path(&format!("{download}/{name}"), &s.moorline);
+    for name in ["/x:stream", "/COM1", "/nul.txt"] {
+        let path = new_local_path(&download, name, &s.moorline);
         assert_eq!(path.kind, LocalPathKind::Special, "{name}");
     }
-    let plain = new_local_path(&format!("{download}/src/main.rs"), &s.moorline);
+    let plain = new_local_path(&download, "/src/main.rs", &s.moorline);
     assert_eq!(plain.kind, LocalPathKind::Regular);
 }
 
 #[test]
 fn new_paths_inside_moorline_folders_are_moorline() {
     let s = setup();
-    let inside = new_local_path(&format!("{}/profiles/x.toml", text(&s.config)), &s.moorline);
+    let inside = new_local_path(&text(&s.config), "/profiles/x.toml", &s.moorline);
     assert_eq!(inside.kind, LocalPathKind::Moorline);
+    let plain = new_local_path(&text(&s.base), "/dl/x.txt", &s.moorline);
+    assert_eq!(plain.kind, LocalPathKind::Regular);
 }
