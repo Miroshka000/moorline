@@ -43,6 +43,7 @@ approvals.class_write: "Change"
 approvals.class_exec: "Command"
 approvals.class_dangerous: "Dangerous"
 approvals.notification_title: "%{client} asks to run %{tool}"
+approvals.more_waiting: "%{count} more waiting"
 
 audit.verify: "Check the chain"
 audit.more: "Older"

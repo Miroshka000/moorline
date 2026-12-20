@@ -1,4 +1,4 @@
-use super::{ApprovalFeed, DisplayPiece, display_lines, escape_hidden};
+use super::{ApprovalFeed, FeedItem, escape_hidden};
 use crate::agent_modes::mode_label;
 use chrono::Utc;
 use gpui::{
@@ -9,8 +9,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use moorline_api::agent::{ApprovalDecision, ApprovalRequest, AskReason, ToolClass};
+use moorline_api::ids::ApprovalId;
 use rust_i18n::t;
-use std::ops::Range;
 
 /// Tallest the command box grows before it scrolls; the command is never cut.
 const DETAIL_MAX_HEIGHT: f32 = 180.;
@@ -18,13 +18,16 @@ const DETAIL_MAX_HEIGHT: f32 = 180.;
 pub const GRANT_MINUTES: u32 = 10;
 
 /// One waiting request: header, summary, the exact command, why it asks, and the answers.
+/// Element ids follow the request, not its place: a card that slides up starts scrolled to the
+/// top of its own command, never at the offset of the card answered before it.
 pub fn approval_card(
-    request: &ApprovalRequest,
+    item: &FeedItem,
     index: usize,
     first_button: Option<FocusHandle>,
     feed: WeakEntity<ApprovalFeed>,
     cx: &App,
 ) -> AnyElement {
+    let request = &item.request;
     let theme = cx.theme();
     v_flex()
         .gap_2()
@@ -35,7 +38,7 @@ pub fn approval_card(
         .bg(theme.background)
         .child(header(request, cx))
         .child(div().text_sm().child(escape_hidden(&request.summary)))
-        .child(detail_box(&request.detail, index, cx))
+        .child(detail_box(item, cx))
         .when(!request.local_paths.is_empty(), |card| {
             card.child(local_paths(request, cx))
         })
@@ -44,6 +47,10 @@ pub fn approval_card(
         })
         .child(buttons(request, index, first_button, feed))
         .into_any_element()
+}
+
+fn element_id(name: &str, id: ApprovalId) -> ElementId {
+    ElementId::Name(SharedString::from(format!("{name}-{id}")))
 }
 
 fn header(request: &ApprovalRequest, cx: &App) -> impl IntoElement {
@@ -90,24 +97,24 @@ fn header(request: &ApprovalRequest, cx: &App) -> impl IntoElement {
 
 /// The command or path exactly as it will run: escapes stand out in the warning color, each
 /// escaped newline ends a line, long lines wrap, a tall command scrolls.
-fn detail_box(detail: &str, index: usize, cx: &App) -> impl IntoElement {
+fn detail_box(item: &FeedItem, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let escape_style = HighlightStyle {
         color: Some(theme.warning),
         background_color: Some(theme.muted),
         ..HighlightStyle::default()
     };
-    let lines = display_lines(detail).into_iter().map(|pieces| {
-        let (text, highlights) = styled_line(&pieces, escape_style);
+    let lines = item.lines.iter().map(|(text, escapes)| {
+        let highlights = escapes
+            .iter()
+            .map(|range| (range.clone(), escape_style))
+            .collect::<Vec<_>>();
         div()
             .min_h(px(1.))
-            .child(StyledText::new(text).with_highlights(highlights))
+            .child(StyledText::new(text.clone()).with_highlights(highlights))
     });
     v_flex()
-        .id(ElementId::NamedInteger(
-            "approval-detail".into(),
-            index as u64,
-        ))
+        .id(element_id("approval-detail", item.request.id))
         .max_h(px(DETAIL_MAX_HEIGHT))
         .overflow_y_scroll()
         .p_2()
@@ -116,26 +123,6 @@ fn detail_box(detail: &str, index: usize, cx: &App) -> impl IntoElement {
         .font_family(theme.mono_font_family.clone())
         .text_size(theme.mono_font_size)
         .children(lines)
-}
-
-/// One display line as text plus the ranges of its escapes.
-pub fn styled_line(
-    pieces: &[DisplayPiece],
-    escape: HighlightStyle,
-) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
-    let mut text = String::new();
-    let mut highlights = Vec::new();
-    for piece in pieces {
-        match piece {
-            DisplayPiece::Text(plain) => text.push_str(plain),
-            DisplayPiece::Escape(escaped) => {
-                let start = text.len();
-                text.push_str(escaped);
-                highlights.push((start..text.len(), escape));
-            }
-        }
-    }
-    (SharedString::from(text), highlights)
 }
 
 fn local_paths(request: &ApprovalRequest, cx: &App) -> impl IntoElement {
@@ -197,14 +184,12 @@ fn buttons(
     let id = request.id;
     let button = |name: &'static str, label: String, decision: ApprovalDecision| {
         let feed = feed.clone();
-        let element_id = ElementId::NamedInteger(SharedString::new_static(name), index as u64);
-        let button =
-            Button::new(element_id)
-                .label(label)
-                .small()
-                .on_click(move |_, _, cx: &mut App| {
-                    let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, cx));
-                });
+        let button = Button::new(element_id(name, id))
+            .label(label)
+            .small()
+            .on_click(move |_, window, cx: &mut App| {
+                let _gone = feed.update(cx, |feed, cx| feed.answer(id, decision, window, cx));
+            });
         // Tests find the oldest request's buttons by these names.
         if index == 0 {
             button.debug_selector(|| name.to_owned())
@@ -249,23 +234,4 @@ fn buttons(
             t!("approvals.deny").into_owned(),
             ApprovalDecision::Deny,
         ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escapes_are_highlighted_and_text_is_kept_whole() {
-        let pieces = vec![
-            DisplayPiece::Text("echo a".into()),
-            DisplayPiece::Escape("\\u{202e}".into()),
-            DisplayPiece::Text("b".into()),
-            DisplayPiece::Escape("\\n".into()),
-        ];
-        let (text, highlights) = styled_line(&pieces, HighlightStyle::default());
-        assert_eq!(text.as_ref(), "echo a\\u{202e}b\\n");
-        let ranges: Vec<_> = highlights.into_iter().map(|(range, _)| range).collect();
-        assert_eq!(ranges, vec![6..14, 15..17]);
-    }
 }

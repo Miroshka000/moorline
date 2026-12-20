@@ -43,6 +43,7 @@ approvals.class_write: "Изменение"
 approvals.class_exec: "Команда"
 approvals.class_dangerous: "Опасное"
 approvals.notification_title: "%{client} просит выполнить %{tool}"
+approvals.more_waiting: "Ещё ждут: %{count}"
 
 audit.verify: "Проверить цепочку"
 audit.more: "Ранее"

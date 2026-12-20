@@ -1,5 +1,5 @@
 use super::{PaneContent, WORKSPACE_CONTEXT, WorkspaceTab, render_status_line, render_tab_strip};
-use crate::approvals::ApprovalFeed;
+use crate::approvals::{ApprovalFeed, FeedReleasedFocus};
 use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::layout::{PaneId, TabList};
 use crate::palette::{CommandPalette, PaletteDismissed};
@@ -59,6 +59,13 @@ impl Workspace {
             cx.subscribe_in(&sidebar, window, Self::on_sidebar),
             cx.subscribe(&directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
             cx.observe(&feed, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &feed,
+                window,
+                |this, _, _: &FeedReleasedFocus, window, cx| {
+                    this.focus_active(window, cx);
+                },
+            ),
             cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
                 this.on_core_event(event, cx);
             }),

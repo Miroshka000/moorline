@@ -5,7 +5,7 @@
 //! they are drawn; plus the host-key dialog and the OS notification of a request.
 
 use crate::app_files::AppDirs;
-use crate::approvals::{ApprovalBroker, DisplayPiece, display_lines};
+use crate::approvals::{ARMING_DELAY, ApprovalBroker, DisplayPiece, display_lines};
 use crate::interaction::InteractionBroker;
 use crate::launch::init_ui;
 use crate::prefs::Prefs;
@@ -56,8 +56,18 @@ fn frame(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// Clicks the element drawn with `selector` (see `debug_selector`); `false` if it is not drawn.
+/// Clicks the element drawn with `selector` (see `debug_selector`) after a person's reading
+/// time (longer than the approval feed's arming delay); `false` if it is not drawn.
 fn click(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    let frames = ARMING_DELAY.as_millis() / FRAME_TIME.as_millis() + 1;
+    for _ in 0..frames {
+        frame(cx);
+    }
+    click_now(cx, selector)
+}
+
+/// Clicks right away, as a double click would.
+fn click_now(cx: &mut VisualTestContext, selector: &'static str) -> bool {
     frame(cx);
     let Some(bounds) = cx.debug_bounds(selector) else {
         return false;
@@ -589,4 +599,47 @@ fn appearance_and_language_follow_the_settings(cx: &mut TestAppContext) {
     );
     cx.update(|_, cx| Prefs::update_settings(cx, |s| s.language = Some("en".to_owned())));
     assert_eq!(&*rust_i18n::locale(), "en");
+}
+
+#[gpui::test]
+fn a_double_click_does_not_approve_the_request_that_slides_up(cx: &mut TestAppContext) {
+    let Some((scenario, shell, cx)) = open_app(cx, VaultStart::Unlocked) else {
+        panic!("the test app did not open");
+    };
+    let _entered = scenario.runtime.enter();
+    let feed = cx.read(|cx| shell.read(cx).feed().clone());
+    let calls: Vec<_> = ["date", "uptime -p"]
+        .into_iter()
+        .map(|command| {
+            let agent = scenario.fake.core.agent.clone();
+            scenario
+                .runtime
+                .spawn(async move { agent.exec(&claude(), exec("web-2", command)).await })
+        })
+        .collect();
+    assert!(settle(cx, |cx| cx.read(|cx| feed.read(cx).pending_count() == 2)));
+    assert!(
+        click_now(cx, "approval-deny"),
+        "a click right as the feed appears is not taken"
+    );
+    assert_eq!(cx.read(|cx| feed.read(cx).pending_count()), 2);
+    assert!(click(cx, "approval-deny"), "after a moment it is");
+    assert_eq!(cx.read(|cx| feed.read(cx).pending_count()), 1);
+    assert!(
+        click_now(cx, "approval-allow"),
+        "the second click of a double click"
+    );
+    assert_eq!(
+        cx.read(|cx| feed.read(cx).pending_count()),
+        1,
+        "the request that slid up was not approved unread"
+    );
+    assert!(click(cx, "approval-deny"));
+    for call in calls {
+        let refused = scenario.runtime.block_on(call).ok();
+        assert!(
+            matches!(refused, Some(Err(moorline_api::KError::UserDenied))),
+            "{refused:?}"
+        );
+    }
 }

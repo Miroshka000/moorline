@@ -18,7 +18,7 @@ const LINE_HEIGHT: f32 = 26.;
 pub fn render_status_line(workspace: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let sessions = workspace.sessions;
     let transfers = workspace.transfers;
-    let waiting = workspace.feed.read(cx).pending().len();
+    let waiting = workspace.feed.read(cx).pending_count();
     let focused_host = workspace
         .tabs
         .active()

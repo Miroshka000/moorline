@@ -229,7 +229,9 @@ impl Workspace {
     }
 
     /// Puts keyboard focus into the active tab's focused pane (or the workspace when empty).
+    /// The palette closes: focus leaves it for the pane.
     pub fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.palette = None;
         let handle = self
             .tabs
             .active()
