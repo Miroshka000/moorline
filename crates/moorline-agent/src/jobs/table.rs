@@ -1,11 +1,12 @@
 use super::state::output;
 use super::{JobEnd, JobState};
+use crate::error::AgentError;
 use crate::sync::{lock, publish};
+use moorline_api::KResult;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, JobStatus, JobStatusReq};
 use moorline_api::event::CoreEvent;
 use moorline_api::ids::{HostId, JobId};
 use moorline_api::ssh::ExecOutput;
-use moorline_api::{KError, KResult};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -75,9 +76,7 @@ impl Jobs {
             let mut table = lock(&self.table);
             let running = table.jobs.values().filter(|job| !job.finished()).count();
             if running >= MAX_RUNNING_JOBS {
-                return Err(KError::Invalid(format!(
-                    "{running} jobs are running: wait for them or cancel some"
-                )));
+                return Err(AgentError::TooManyJobs(running).into());
             }
             evict_finished(&mut table);
             table.started += 1;
@@ -174,7 +173,7 @@ fn visible<'a>(table: &'a Table, id: JobId, client: &str, hidden: &[HostId]) -> 
         .jobs
         .get(&id)
         .filter(|job| job.client == client && !job.hosts.iter().any(|h| hidden.contains(h)))
-        .ok_or_else(|| KError::NotFound(format!("job {id}")))
+        .ok_or_else(|| AgentError::NotFound(format!("job {id}")).into())
 }
 
 /// Drops the oldest finished jobs beyond [`MAX_FINISHED_JOBS`].

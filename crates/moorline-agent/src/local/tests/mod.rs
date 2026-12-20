@@ -33,7 +33,7 @@ fn link_folder(target: &Path, link: &Path) {
 fn relative_and_empty_paths_are_refused() {
     let moorline = MoorlinePaths::default();
     for raw in ["relative/x", "", "~someone/x", "a\0b"] {
-        let result = canonicalize_local(raw, &moorline);
+        let result = canonicalize_local(raw, &moorline).map_err(KError::from);
         assert!(
             matches!(result, Err(KError::Invalid(_))),
             "{raw:?}: {result:?}"
@@ -41,7 +41,7 @@ fn relative_and_empty_paths_are_refused() {
     }
     #[cfg(windows)]
     for raw in [r"C:relative", r"\no-drive"] {
-        let result = canonicalize_local(raw, &moorline);
+        let result = canonicalize_local(raw, &moorline).map_err(KError::from);
         assert!(
             matches!(result, Err(KError::Invalid(_))),
             "{raw:?}: {result:?}"
@@ -138,7 +138,7 @@ fn walking_lists_nested_files_with_canonical_paths_and_stops_at_the_limit() {
             format!("{base}/src/main.rs")
         ]
     );
-    let too_many = walk_local(&local, &MoorlinePaths::default(), 2);
+    let too_many = walk_local(&local, &MoorlinePaths::default(), 2).map_err(KError::from);
     assert!(matches!(too_many, Err(KError::Invalid(_))));
 }
 

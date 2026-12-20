@@ -1,6 +1,7 @@
 use super::join;
+use crate::error::AgentError;
+use moorline_api::KResult;
 use moorline_api::sftp::{FileKind, RemoteFs};
-use moorline_api::{KError, KResult};
 
 /// Everything inside the remote folder `root` (a real path): what a recursive copy reads, a
 /// recursive remove deletes or a folder rename moves. Links are listed, not followed. More than
@@ -16,9 +17,11 @@ pub async fn walk_remote(fs: &dyn RemoteFs, root: &str, limit: usize) -> KResult
             }
             entries.push(path);
             if entries.len() > limit {
-                return Err(KError::Invalid(format!(
-                    "{root} holds more than {limit} files and folders: work on smaller parts"
-                )));
+                return Err(AgentError::TooManyEntries {
+                    folder: root.to_owned(),
+                    limit,
+                }
+                .into());
             }
         }
     }

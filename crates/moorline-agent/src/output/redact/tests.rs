@@ -87,7 +87,9 @@ fn yaml_headers_options_and_short_names_are_caught() {
                       - MYSQL_PWD=mypass2\n  secret_key_base: abcdef0123 # rails\n\
                 cache: redis://:redispw3@cache:6379/0\n\
                 > X-Api-Key: hdrkey4\ncurl -H 'Private-Token: glpw5' https://x\n\
-                app --db-password dbpw6 --verbose\nspring.datasource.password: sprpw7\n";
+                app --db-password dbpw6 --verbose\nspring.datasource.password: sprpw7\n\
+                {\"headers\": {\"Authorization\": \"Bearer jsonbearer8\"}}\n\
+                  password: \"quoted9\" # set by ops\n";
     let out = redact(text);
     assert_hidden(
         &out,
@@ -102,6 +104,8 @@ fn yaml_headers_options_and_short_names_are_caught() {
             "glpw5",
             "dbpw6",
             "sprpw7",
+            "jsonbearer8",
+            "quoted9",
         ],
     );
     assert_kept(
@@ -182,6 +186,9 @@ fn plain_text_and_code_stay_as_they_are() {
         "-----BEGIN PUBLIC KEY-----",
         "postgres://app@db:5432/app",
         "http://[::1]:8080/health",
+        "{\"token_type\": \"Bearer\", \"expires_in\": 3600}",
+        "docker login --username ci --password-stdin registry.example.com",
+        "pg_dump --no-password shop",
     ] {
         assert!(matches!(redact(text), Cow::Borrowed(_)), "{text}");
     }

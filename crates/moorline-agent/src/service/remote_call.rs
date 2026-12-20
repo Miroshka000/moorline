@@ -3,12 +3,13 @@
 
 use super::AgentServiceImpl;
 use crate::call::CallPlan;
+use crate::error::AgentError;
+use moorline_api::KResult;
 use moorline_api::agent::{CallContext, RemoteSubject, ToolClass};
 use moorline_api::ids::HostId;
 use moorline_api::model::Host;
 use moorline_api::shell::{RemotePath, command_line};
 use moorline_api::ssh::{ExecOutput, ExecRequest};
-use moorline_api::{KError, KResult};
 use std::collections::BTreeMap;
 
 /// Output kept from a short command.
@@ -72,20 +73,19 @@ pub fn merged<S: AsRef<str>>(words: &[S]) -> Vec<String> {
 pub fn succeeded(output: ExecOutput, what: &str) -> KResult<ExecOutput> {
     match output.exit_code {
         Some(0) => Ok(output),
-        Some(127) => Err(KError::Unsupported(format!(
-            "{what} is not installed on the host"
-        ))),
+        Some(127) => Err(AgentError::NotInstalled(what.to_owned()).into()),
         code => {
             let message = if output.stderr.trim().is_empty() {
                 output.stdout.trim()
             } else {
                 output.stderr.trim()
             };
-            let code = code.map_or_else(|| "a signal".to_owned(), |c| format!("exit {c}"));
-            Err(KError::Remote(format!(
-                "{what} failed ({code}): {}",
-                crate::output::redacted(last_line(message))
-            )))
+            let failed = AgentError::CommandFailed {
+                what: what.to_owned(),
+                code: code.map_or_else(|| "a signal".to_owned(), |c| format!("exit {c}")),
+                message: crate::output::redacted(last_line(message)),
+            };
+            Err(failed.into())
         }
     }
 }

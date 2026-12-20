@@ -11,6 +11,7 @@
 
 mod call;
 mod docker;
+mod error;
 mod exec;
 mod files;
 mod forwards;

@@ -1,7 +1,7 @@
 use super::canonical::{canonical_text, is_device_path, is_inside};
 use super::{LocalPath, MoorlinePaths};
+use crate::error::AgentError;
 use moorline_api::agent::{LocalEntry, LocalPathKind};
-use moorline_api::{KError, KResult};
 use std::path::{Path, PathBuf};
 
 /// Everything inside the local folder `root`, canonical like it: what a recursive copy reads or
@@ -15,7 +15,7 @@ pub fn walk_local(
     root: &LocalPath,
     moorline: &MoorlinePaths,
     limit: usize,
-) -> KResult<Vec<LocalEntry>> {
+) -> Result<Vec<LocalEntry>, AgentError> {
     let mut entries = Vec::new();
     let mut folders: Vec<(PathBuf, String)> = vec![(PathBuf::from(&root.path), root.path.clone())];
     while let Some((folder, text)) = folders.pop() {
@@ -40,9 +40,10 @@ pub fn walk_local(
             }
             entries.push(LocalEntry { path, kind });
             if entries.len() > limit {
-                return Err(KError::Invalid(format!(
-                    "the folder holds more than {limit} files and folders: copy smaller parts"
-                )));
+                return Err(AgentError::TooManyEntries {
+                    folder: root.path.clone(),
+                    limit,
+                });
             }
         }
     }

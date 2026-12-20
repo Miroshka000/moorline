@@ -1,11 +1,12 @@
 //! The tail of a remote log file over SFTP: read backwards from the end in chunks, grep and
 //! `since` applied here, so a big log is never read whole and no shell is involved.
 
+use crate::error::AgentError;
 use crate::output::{MAX_LOG_SCAN_LINES, last_lines, redacted};
 use chrono::{DateTime, NaiveDateTime, Utc};
+use moorline_api::KResult;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, TextResult};
 use moorline_api::sftp::{FileKind, RemoteFs};
-use moorline_api::{KError, KResult};
 
 /// Bytes read per request, from the end backwards.
 const CHUNK: u64 = 256 * 1024;
@@ -68,9 +69,7 @@ impl<'a> BackwardLines<'a> {
     async fn open(fs: &'a dyn RemoteFs, path: &'a str) -> KResult<Self> {
         let entry = fs.stat(path).await?;
         if entry.kind == FileKind::Dir {
-            return Err(KError::Invalid(format!(
-                "{path} is a folder, not a log file"
-            )));
+            return Err(AgentError::LogFolder(path.to_owned()).into());
         }
         Ok(Self {
             fs,

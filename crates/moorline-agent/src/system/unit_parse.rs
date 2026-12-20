@@ -1,7 +1,8 @@
 //! `systemctl show` output: `Key=value` lines.
 
+use crate::error::AgentError;
+use moorline_api::KResult;
 use moorline_api::agent::ServiceStatus;
-use moorline_api::{KError, KResult};
 
 /// The properties `service_status` asks `systemctl show` for.
 pub const UNIT_PROPERTIES: &str =
@@ -17,7 +18,7 @@ pub fn parse_show(output: &str, unit: &str) -> KResult<ServiceStatus> {
             .unwrap_or_default()
     };
     if value("LoadState") == "not-found" || value("ActiveState").is_empty() {
-        return Err(KError::NotFound(format!("unit {unit}")));
+        return Err(AgentError::NotFound(format!("unit {unit}")).into());
     }
     let id = value("Id");
     Ok(ServiceStatus {
@@ -36,6 +37,7 @@ pub fn parse_show(output: &str, unit: &str) -> KResult<ServiceStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moorline_api::KError;
 
     #[test]
     fn show_output_becomes_a_status() {

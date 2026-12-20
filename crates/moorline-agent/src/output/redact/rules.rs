@@ -1,5 +1,5 @@
-//! The patterns. Each rule finds a value to hide: its group `v`, or the whole match when it has
-//! none; group `n` is the name of a setting, for rules that have one.
+//! The patterns. Each rule finds a value to hide: its group `v` (or `w`), or the whole match
+//! when it has none; group `n` is the name of a setting, for rules that have one.
 
 use super::values::{code_or_placeholder, names_a_place, placeholder};
 use regex::Regex;
@@ -67,6 +67,12 @@ fn setting_placeholder(name: &str, value: &str) -> bool {
     names_a_place(name) || placeholder(value)
 }
 
+/// `--no-password x`: the value is the next argument, not a password.
+fn option_placeholder(name: &str, value: &str) -> bool {
+    let negated = name.len() > 3 && name[..3].eq_ignore_ascii_case("no-");
+    negated || setting_placeholder(name, value)
+}
+
 fn setting_in_code(name: &str, value: &str) -> bool {
     names_a_place(name) || code_or_placeholder(value)
 }
@@ -85,8 +91,9 @@ pub(super) static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"(?i)\b[a-z][a-z0-9+.-]*://[^/\s:@]*:(?P<v>[^/\s@]+)@",
             setting_placeholder,
         ),
+        // `Authorization: Bearer x`, also as a JSON or YAML key.
         Rule::new(
-            r"(?i)\b(?:proxy-)?authorization:[ \t]*(?:bearer|basic|token|digest|negotiate)[ \t]+(?P<v>[^\s'\x22]+)",
+            r#"(?i)\b(?:proxy-)?authorization["']?[ \t]*:[ \t]*["']?(?:bearer|basic|token|digest|negotiate)[ \t]+(?P<v>[^\s'"]+)"#,
             never,
         ),
         // `PASSWORD=x`, `--token=x`, `?api_key=x&`: no blanks around `=`, as in env files,
@@ -98,17 +105,18 @@ pub(super) static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         // `--password x` on a command line (`ps aux` shows other processes' arguments).
         Rule::new(
             &format!(r#"(?:^|[\s'"])--{name}[ \t]+(?P<v>[^\s'"-][^\s'"]*)"#),
-            setting_placeholder,
+            option_placeholder,
         ),
         // `"password": "x"` in JSON.
         Rule::new(
             &format!(r#""{name}"[ \t]*:[ \t]*"(?P<v>(?:[^"\\\n]|\\.)*)""#),
             setting_placeholder,
         ),
-        // `password: x` and `- API_KEY: "x"` in YAML: the rest of the line, without a comment.
+        // `password: x` and `- API_KEY: "x"` in YAML: a quoted value, or the rest of the line
+        // without a comment.
         Rule::new(
             &format!(
-                r#"(?m)^[ \t]*(?:-[ \t]+)?["']?{name}["']?[ \t]*:[ \t]+(?P<v>{QUOTED}|[^\s#'"][^\r\n]*?)(?:[ \t]+#[^\n]*)?[ \t\r]*$"#
+                r#"(?m)^[ \t]*(?:-[ \t]+)?["']?{name}["']?[ \t]*:[ \t]+(?:(?P<v>{QUOTED})|(?P<w>[^\s#'"][^\r\n]*?)(?:[ \t]+#[^\n]*)?[ \t\r]*$)"#
             ),
             setting_in_code,
         ),

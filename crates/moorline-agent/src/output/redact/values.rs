@@ -1,9 +1,24 @@
 //! Values next to a secret-looking name that are not secrets: references to a secret kept
 //! elsewhere, names of files that hold one, and types in code (`password: str`).
 
-/// Name endings that say where a secret is, not what it is: `PASSWORD_FILE`, `token_url`.
+/// Name endings that say where a secret is or what it is like, not what it is:
+/// `PASSWORD_FILE`, `token_url`, `token_type`, `--password-stdin`.
 const PLACE_SUFFIXES: &[&str] = &[
-    "file", "path", "dir", "url", "uri", "endpoint", "name", "length", "ttl",
+    "file",
+    "path",
+    "dir",
+    "url",
+    "uri",
+    "endpoint",
+    "name",
+    "length",
+    "ttl",
+    "type",
+    "stdin",
+    "expiry",
+    "expiration",
+    "expires_at",
+    "expires_in",
 ];
 
 /// Values that mean "nothing here" in env files, YAML and code.
@@ -64,7 +79,7 @@ const TYPE_WORDS: &[&str] = &[
 /// Characters a type annotation may hold besides its words.
 const TYPE_PUNCTUATION: &str = "[]<>|?&' ,.:()";
 
-/// `PASSWORD_FILE`, `token_url`: the name says where the secret is.
+/// `PASSWORD_FILE`, `token_url`: the name says where the secret is or what kind it is.
 pub fn names_a_place(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     PLACE_SUFFIXES.iter().any(|suffix| {

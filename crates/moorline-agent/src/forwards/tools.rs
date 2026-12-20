@@ -1,4 +1,5 @@
 use crate::call::CallPlan;
+use crate::error::AgentError;
 use crate::service::AgentServiceImpl;
 use chrono::Utc;
 use moorline_api::agent::{
@@ -105,7 +106,7 @@ impl AgentServiceImpl {
             .list()
             .into_iter()
             .find(|f| f.id == id && !hidden.contains(&f.spec.host))
-            .ok_or_else(|| KError::NotFound(format!("forward {id}")))
+            .ok_or_else(|| AgentError::NotFound(format!("forward {id}")).into())
     }
 }
 

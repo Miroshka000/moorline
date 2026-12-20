@@ -1,14 +1,15 @@
 use super::{PathCall, PathPart};
 use crate::call::CallPlan;
+use crate::error::AgentError;
 use crate::output::REDACTED;
 use crate::remote::{LastLink, split_parent};
 use crate::service::AgentServiceImpl;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
+use moorline_api::KResult;
 use moorline_api::agent::{CallContext, FsWriteReq, MAX_FS_WRITE_BYTES, ToolName};
 use moorline_api::sftp::RemoteFs;
-use moorline_api::{KError, KResult};
 use sha2::{Digest, Sha256};
 
 impl AgentServiceImpl {
@@ -25,7 +26,7 @@ impl AgentServiceImpl {
         let mut plan = CallPlan::new(tool, args);
         let data = match payload {
             Ok(data) => data,
-            Err(error) => return self.gate.fail(cx, &plan, error).await,
+            Err(error) => return self.gate.fail(cx, &plan, error.into()).await,
         };
         plan = plan.with_detail(detail(path, req.mode, &data));
         let part = PathPart {
@@ -56,24 +57,19 @@ async fn write(fs: &dyn RemoteFs, path: &str, data: Vec<u8>, req: &FsWriteReq) -
 
 /// The bytes to write. Text that still holds the redaction marker came from a redacted read:
 /// writing it back would replace real secrets with the marker.
-fn decode(req: &FsWriteReq) -> KResult<Vec<u8>> {
+fn decode(req: &FsWriteReq) -> Result<Vec<u8>, AgentError> {
     let data = if req.is_base64 {
         STANDARD
             .decode(req.content.trim())
-            .map_err(|e| KError::Invalid(format!("content is not base64: {e}")))?
+            .map_err(|e| AgentError::NotBase64(e.to_string()))?
     } else {
         if req.content.contains(REDACTED) {
-            return Err(KError::Invalid(format!(
-                "content holds {REDACTED} from a redacted read: write the real values or leave \
-                 those lines out"
-            )));
+            return Err(AgentError::RedactedContent);
         }
         req.content.as_bytes().to_vec()
     };
     if data.len() as u64 > MAX_FS_WRITE_BYTES {
-        return Err(KError::Invalid(format!(
-            "content is over {MAX_FS_WRITE_BYTES} bytes"
-        )));
+        return Err(AgentError::ContentTooLarge(MAX_FS_WRITE_BYTES));
     }
     Ok(data)
 }
@@ -120,7 +116,7 @@ mod tests {
         let redacted = format!("PASSWORD={REDACTED}\n");
         assert!(matches!(
             decode(&req(&redacted, false)),
-            Err(KError::Invalid(_))
+            Err(AgentError::RedactedContent)
         ));
     }
 

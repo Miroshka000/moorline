@@ -1,12 +1,13 @@
 //! Host references from agents, and the facts about a host the policy needs.
 
 use crate::call::CallPlan;
+use crate::error::AgentError;
 use crate::service::AgentServiceImpl;
 use moorline_api::agent::{AgentMode, CallContext, HostFacts, ToolName};
 use moorline_api::event::SessionState;
 use moorline_api::ids::{GroupId, HostId};
 use moorline_api::model::{Group, Host};
-use moorline_api::{Candidate, KError, KResult};
+use moorline_api::{Candidate, KResult};
 
 impl AgentServiceImpl {
     /// `host` is an id or a label only one visible host has. Hidden hosts do not exist: they are
@@ -28,9 +29,9 @@ impl AgentServiceImpl {
         }
         let mut matching: Vec<Host> = visible.into_iter().filter(|h| h.label == host).collect();
         match matching.len() {
-            0 => Err(KError::NotFound(format!("host `{host}`"))),
+            0 => Err(AgentError::NotFound(format!("host `{host}`")).into()),
             1 => Ok(matching.remove(0)),
-            _ => Err(KError::Ambiguous {
+            _ => Err(AgentError::AmbiguousHost {
                 what: format!("host `{host}`"),
                 candidates: matching
                     .iter()
@@ -39,7 +40,8 @@ impl AgentServiceImpl {
                         label: h.label.clone(),
                     })
                     .collect(),
-            }),
+            }
+            .into()),
         }
     }
 

@@ -5,8 +5,8 @@
 use super::MoorlinePaths;
 use super::special::special;
 use super::windows_path::{is_windows_special, windows_lexical};
+use crate::error::AgentError;
 use moorline_api::agent::LocalPathKind;
-use moorline_api::{KError, KResult};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
@@ -27,16 +27,14 @@ pub struct LocalPath {
 /// UNC and device paths are never touched (that could reach the network): they are `Special`,
 /// like a path that cannot be resolved, unless they name Moorline's files. Blocking: call it
 /// from `spawn_blocking`.
-pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> KResult<LocalPath> {
+pub fn canonicalize_local(raw: &str, moorline: &MoorlinePaths) -> Result<LocalPath, AgentError> {
     let expanded = expand_home(raw)?;
     if cfg!(windows) && is_windows_special(&expanded) {
         return Ok(special(&expanded, moorline));
     }
     let path = PathBuf::from(&expanded);
     if !path.is_absolute() {
-        return Err(KError::Invalid(format!(
-            "local path `{raw}` must be absolute"
-        )));
+        return Err(AgentError::RelativeLocalPath(raw.to_owned()));
     }
     let lexical = if cfg!(windows) {
         windows_lexical(&path)
@@ -142,10 +140,8 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
 
 /// `/`-separated text without the Windows verbatim prefix (`\\?\C:\x` → `C:/x`,
 /// `\\?\UNC\server\share` → `//server/share`).
-pub(super) fn slashed(path: &Path) -> KResult<String> {
-    let text = path
-        .to_str()
-        .ok_or_else(|| KError::Invalid("local path is not valid UTF-8".into()))?;
+pub(super) fn slashed(path: &Path) -> Result<String, AgentError> {
+    let text = path.to_str().ok_or(AgentError::LocalPathNotUtf8)?;
     let text = if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
     } else {
@@ -165,18 +161,15 @@ pub(super) fn is_device_path(text: &str) -> bool {
 }
 
 /// `~` and `~/x` (or `~\x`) are in the home folder.
-fn expand_home(raw: &str) -> KResult<String> {
+fn expand_home(raw: &str) -> Result<String, AgentError> {
     if raw.is_empty() || raw.contains('\0') {
-        return Err(KError::Invalid("local path is empty or holds NUL".into()));
+        return Err(AgentError::EmptyLocalPath);
     }
     let rest = match raw.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => rest,
         _ => return Ok(raw.to_owned()),
     };
-    let home = dirs::home_dir()
-        .ok_or_else(|| KError::Invalid("there is no home folder to expand `~`".into()))?;
-    let home = home
-        .to_str()
-        .ok_or_else(|| KError::Invalid("home folder is not valid UTF-8".into()))?;
+    let home = dirs::home_dir().ok_or(AgentError::NoHomeFolder)?;
+    let home = home.to_str().ok_or(AgentError::LocalPathNotUtf8)?;
     Ok(format!("{home}{rest}"))
 }

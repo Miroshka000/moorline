@@ -3,9 +3,10 @@
 //! because a page is redacted together with the bytes around it.
 
 use super::page_text::page_text;
+use crate::error::AgentError;
+use moorline_api::KResult;
 use moorline_api::agent::{DEFAULT_RESULT_BYTES, FsReadReq, FsReadResult, MAX_FS_WRITE_BYTES};
 use moorline_api::sftp::{FileKind, RemoteFs};
-use moorline_api::{KError, KResult};
 use sha2::{Digest, Sha256};
 
 /// Bytes asked for per `read_range` while paging.
@@ -22,7 +23,7 @@ const AFTER_CONTEXT: u64 = 16 * 1024;
 pub async fn read_page(fs: &dyn RemoteFs, path: &str, req: &FsReadReq) -> KResult<FsReadResult> {
     let entry = fs.stat(path).await?;
     if entry.kind == FileKind::Dir {
-        return Err(KError::Invalid(format!("{path} is a folder: use fs_list")));
+        return Err(AgentError::ReadFolder(path.to_owned()).into());
     }
     let size = entry.size;
     let (start, first_line) = match req.cursor.as_deref() {
@@ -151,9 +152,7 @@ async fn line_start(fs: &dyn RemoteFs, path: &str, line: u64, size: u64) -> KRes
     let mut pos = 0;
     while pos < size {
         if pos >= MAX_LINE_SCAN_BYTES {
-            return Err(KError::Invalid(format!(
-                "line {line} is too far into the file: page there with next_cursor"
-            )));
+            return Err(AgentError::LineTooFar(line).into());
         }
         let chunk = fs.read_range(path, pos, SCAN_CHUNK.min(size - pos)).await?;
         if chunk.is_empty() {
@@ -170,11 +169,11 @@ async fn line_start(fs: &dyn RemoteFs, path: &str, line: u64, size: u64) -> KRes
     Ok(size)
 }
 
-fn parse_cursor(cursor: &str) -> KResult<(u64, u64)> {
+fn parse_cursor(cursor: &str) -> Result<(u64, u64), AgentError> {
     let parsed = cursor
         .split_once(':')
         .and_then(|(byte, line)| Some((byte.parse().ok()?, line.parse().ok()?)));
-    parsed.ok_or_else(|| KError::Invalid(format!("cursor `{cursor}` is not a next_cursor")))
+    parsed.ok_or_else(|| AgentError::BadCursor(cursor.to_owned()))
 }
 
 #[cfg(test)]

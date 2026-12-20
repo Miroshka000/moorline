@@ -82,8 +82,9 @@ impl AgentServiceImpl {
     async fn local_path(&self, path: &str) -> KResult<LocalPath> {
         let moorline = Arc::clone(&self.moorline);
         let raw = path.to_owned();
-        tokio::task::spawn_blocking(move || canonicalize_local(&raw, &moorline))
+        let canonical = tokio::task::spawn_blocking(move || canonicalize_local(&raw, &moorline))
             .await
-            .map_err(|e| KError::Internal(format!("canonicalizing a local path: {e}")))?
+            .map_err(|e| KError::Internal(format!("canonicalizing a local path: {e}")))?;
+        Ok(canonical?)
     }
 }

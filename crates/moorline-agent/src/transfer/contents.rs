@@ -96,9 +96,11 @@ impl AgentServiceImpl {
     async fn walk_local(&self, root: &LocalPath) -> KResult<Vec<LocalEntry>> {
         let moorline = Arc::clone(&self.moorline);
         let root = root.clone();
-        tokio::task::spawn_blocking(move || walk_local(&root, &moorline, MAX_TREE_ENTRIES))
-            .await
-            .map_err(|e| KError::Internal(format!("walking a local folder: {e}")))?
+        let walked =
+            tokio::task::spawn_blocking(move || walk_local(&root, &moorline, MAX_TREE_ENTRIES))
+                .await
+                .map_err(|e| KError::Internal(format!("walking a local folder: {e}")))?;
+        Ok(walked?)
     }
 }
 

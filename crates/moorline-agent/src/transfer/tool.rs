@@ -1,13 +1,14 @@
 use super::contents::{Contents, Inside};
 use super::side::Side;
 use crate::call::CallPlan;
+use crate::error::AgentError;
 use crate::service::AgentServiceImpl;
+use moorline_api::KResult;
 use moorline_api::agent::{
     AgentEndpoint, CallContext, ToolClass, ToolName, TransferReq, TransferStatusReq,
 };
 use moorline_api::ids::TransferId;
 use moorline_api::sftp::{TransferProgress, TransferSpec};
-use moorline_api::{KError, KResult};
 
 impl AgentServiceImpl {
     /// `transfer`: between hosts or between a host and this machine. Both sides are checked
@@ -97,7 +98,7 @@ impl AgentServiceImpl {
                 .visible_to(req.transfer, &cx.client, &hidden)
                 .then(|| self.transfers.status(req.transfer))
                 .flatten()
-                .ok_or_else(|| KError::NotFound(format!("transfer {}", req.transfer)))
+                .ok_or_else(|| AgentError::NotFound(format!("transfer {}", req.transfer)).into())
         });
         self.gate.finish(cx, &plan, ticket, result).await
     }

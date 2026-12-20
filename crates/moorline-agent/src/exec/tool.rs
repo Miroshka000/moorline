@@ -20,7 +20,7 @@ impl AgentServiceImpl {
             .resolve_audited(cx, tool, &req.host, &plan.args)
             .await?;
         if let Err(error) = check_exec_input(&req) {
-            return self.gate.fail(cx, &plan, error).await;
+            return self.gate.fail(cx, &plan, error.into()).await;
         }
         let plan = self.exec_parts(cx, plan, &host, &req).await?;
         let ticket = self.gate.authorize(cx, &plan).await?;

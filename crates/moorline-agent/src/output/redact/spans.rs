@@ -9,7 +9,8 @@ pub fn secret_spans(text: &str) -> Vec<Range<usize>> {
     let mut spans = key_spans(text);
     for rule in RULES.iter() {
         for caps in rule.pattern.captures_iter(text) {
-            let Some(secret) = caps.name("v").or_else(|| caps.get(0)) else {
+            let value = caps.name("v").or_else(|| caps.name("w"));
+            let Some(secret) = value.or_else(|| caps.get(0)) else {
                 continue;
             };
             let name = caps.name("n").map_or("", |n| n.as_str());
