@@ -1,7 +1,25 @@
-//! moorline-core: builds the [`moorline_api::core::Core`] from the real backends.
-//! **Owner: I1 core-wiring** (round 2). Only `moorline-app` depends on this crate.
+//! moorline-core: builds the [`moorline_api::core::Core`] from the real backends. The only crate
+//! that names backend types; only `moorline-app` depends on it.
 //!
-//! I1 adds `pub async fn open(config: CoreConfig) -> KResult<Core>`: it creates the event bus
-//! (`EVENT_BUS_CAPACITY`), opens the vault and hands each backend its `XDeps` (see PLAN.md).
-//! This is the only crate that names concrete backend types. In round 1 the app runs on
-//! `moorline_testkit::fake_core()` instead.
+//! [`open()`] (or [`open_with()`] and non-default [`CoreOptions`]):
+//! - creates the one event bus (`EVENT_BUS_CAPACITY`) and hands it to every backend;
+//! - opens `<data_dir>/vault.sqlite` and unlocks it with the key the user let this device
+//!   remember (the OS keyring), the only way in for `--headless-agent`;
+//! - reads `<config_dir>/settings.toml` and the user's TUI profiles (`<config_dir>/profiles/`);
+//! - builds SSH, SFTP, transfers, forwards, terminals, local shells and the agent service from
+//!   their `XDeps`; `SecretSource` goes to `moorline-ssh` alone and never into the `Core`;
+//! - in headless mode refuses every question, whatever callbacks the config carries.
+//!
+//! Call it inside a tokio runtime and keep that runtime for as long as the `Core` lives: the
+//! backends spawn their tasks on it (see the doc of `Core`).
+
+mod headless;
+mod open;
+mod options;
+mod profiles;
+mod remote;
+mod vault;
+
+pub use headless::{RefusingApprover, RefusingInteraction};
+pub use open::{open, open_with};
+pub use options::*;
