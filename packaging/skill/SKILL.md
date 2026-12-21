@@ -54,11 +54,16 @@ chose, and actions that need a human wait for approval in the Moorline window.
 
 - `user_denied`: the user said no. Do not retry the same action, and do not reach the same result
   another way (another tool, another path, a script). Explain and ask what they want instead.
+  If the message says Moorline runs in the background, nobody saw the question: ask the user to
+  open the Moorline app, then make the call again.
 - `policy_denied`: the host's mode or a rule forbids it (for example a read-only host). Tell the
   user which setting blocks it; only they can change it in Moorline.
 - `approval_timeout`: nobody answered in time. Say what you were waiting for; try again only if
   the user asks.
 - `not_found` for a host: it does not exist or is hidden from agents. Do not guess other names.
+- `vault_locked`: Moorline is locked. Ask the user to open the Moorline window and unlock it.
+- `host_key_rejected` or `auth_failed`: the server's key is new or changed, or the login failed.
+  Only the user can confirm the key or fix the login in Moorline; do not retry in a loop.
 - `connection` "Moorline is not running": ask the user to open the Moorline app.
   "Moorline is switching to the app window": the same call can simply be made again.
 

@@ -1,9 +1,10 @@
 //! What the model sees: tools as the app lists them, results as compact JSON text, errors as
 //! JSON with the error's kind, detail and message (`isError: true`).
 
+use super::app_link::Answer;
 use crate::ipc::CatalogEntry;
+use moorline_api::KError;
 use moorline_api::agent::tool_catalog;
-use moorline_api::{KError, KResult};
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -29,20 +30,30 @@ pub(super) fn builtin_catalog() -> Vec<CatalogEntry> {
         .collect()
 }
 
-pub(super) fn call_result(outcome: KResult<Value>) -> CallToolResult {
-    match outcome {
+/// What a headless app's refusal means: it denies every question because nobody is there.
+const NOBODY_TO_APPROVE: &str = "nobody could approve this call: Moorline runs in the \
+background without its window. Ask the user to open the Moorline app, then call again";
+
+pub(super) fn call_result(answer: Answer) -> CallToolResult {
+    match answer.outcome {
         Ok(Value::Null) => CallToolResult::success(vec![ContentBlock::text(r#"{"ok":true}"#)]),
         Ok(value) => CallToolResult::success(vec![ContentBlock::text(value.to_string())]),
-        Err(error) => CallToolResult::error(vec![ContentBlock::text(error_json(&error))]),
+        Err(error) => {
+            let message = match error {
+                KError::UserDenied if answer.headless => NOBODY_TO_APPROVE.to_owned(),
+                _ => error.to_string(),
+            };
+            CallToolResult::error(vec![ContentBlock::text(error_json(&error, message))])
+        }
     }
 }
 
 /// `{"kind": …, "detail": …, "message": …}`: the typed error (an ambiguous host lists its
 /// candidates) plus one readable line.
-fn error_json(error: &KError) -> String {
+fn error_json(error: &KError, message: String) -> String {
     let mut value = serde_json::to_value(error).unwrap_or_else(|_| json!({"kind": "internal"}));
     if let Value::Object(fields) = &mut value {
-        fields.insert("message".to_owned(), Value::String(error.to_string()));
+        fields.insert("message".to_owned(), Value::String(message));
     }
     value.to_string()
 }
@@ -50,7 +61,7 @@ fn error_json(error: &KError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moorline_api::Candidate;
+    use moorline_api::{Candidate, KResult};
 
     fn text(result: &CallToolResult) -> &str {
         result.content[0]
@@ -59,33 +70,64 @@ mod tests {
             .unwrap()
     }
 
+    /// The answer of an app with a window.
+    fn window(outcome: KResult<Value>) -> Answer {
+        Answer {
+            outcome,
+            headless: false,
+        }
+    }
+
     #[test]
     fn results_are_compact_json_and_unit_results_say_ok() {
-        let listed = call_result(Ok(json!([{"label": "web-1"}])));
+        let listed = call_result(window(Ok(json!([{"label": "web-1"}]))));
         assert_eq!(listed.is_error, Some(false));
         assert_eq!(text(&listed), r#"[{"label":"web-1"}]"#);
-        assert_eq!(text(&call_result(Ok(Value::Null))), r#"{"ok":true}"#);
+        assert_eq!(
+            text(&call_result(window(Ok(Value::Null)))),
+            r#"{"ok":true}"#
+        );
     }
 
     #[test]
     fn errors_keep_their_kind_and_detail() {
-        let ambiguous = call_result(Err(KError::Ambiguous {
+        let ambiguous = call_result(window(Err(KError::Ambiguous {
             what: "host `web`".into(),
             candidates: vec![Candidate {
                 id: "1".into(),
                 label: "web".into(),
             }],
-        }));
+        })));
         assert_eq!(ambiguous.is_error, Some(true));
         let body: Value = serde_json::from_str(text(&ambiguous)).unwrap();
         assert_eq!(body["kind"], "ambiguous");
         assert_eq!(body["detail"]["candidates"][0]["id"], "1");
         assert_eq!(body["message"], "ambiguous host `web`: 1 candidates");
-        let denied: Value =
-            serde_json::from_str(text(&call_result(Err(KError::UserDenied)))).unwrap();
+        let denied = call_result(window(Err(KError::UserDenied)));
+        let denied: Value = serde_json::from_str(text(&denied)).unwrap();
         assert_eq!(
             denied,
             json!({"kind": "user_denied", "message": "denied by user"})
+        );
+    }
+
+    #[test]
+    fn a_headless_refusal_says_nobody_saw_the_question() {
+        let refused = call_result(Answer {
+            outcome: Err(KError::UserDenied),
+            headless: true,
+        });
+        let body: Value = serde_json::from_str(text(&refused)).unwrap();
+        assert_eq!(body["kind"], "user_denied");
+        assert_eq!(body["message"], NOBODY_TO_APPROVE);
+        let other = call_result(Answer {
+            outcome: Err(KError::VaultLocked),
+            headless: true,
+        });
+        let body: Value = serde_json::from_str(text(&other)).unwrap();
+        assert_eq!(
+            body["message"], "vault is locked",
+            "other errors stay as they are"
         );
     }
 

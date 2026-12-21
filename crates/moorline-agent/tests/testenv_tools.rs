@@ -99,7 +99,7 @@ async fn service_status_and_logs_on_target_a() {
     let app = e2e.call(ToolName::ServiceStatus, app).await.unwrap();
     assert_eq!(app["active"], "inactive");
     assert!(app["main_pid"].is_null());
-    let missing = json!({"host": TARGET_A, "unit": "p6-missing.service"});
+    let missing = json!({"host": TARGET_A, "unit": "i3-missing.service"});
     let missing = e2e.call(ToolName::ServiceStatus, missing).await;
     assert!(matches!(missing, Err(KError::NotFound(_))), "{missing:?}");
 

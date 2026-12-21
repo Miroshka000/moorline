@@ -89,7 +89,7 @@ pub fn calls(host: &str, dir: &str, payload: &str) -> Vec<(ToolName, Value)> {
         ),
         (
             ToolName::DockerImageAction,
-            json!({"host": host, "action": {"action": "build", "context_dir": folder, "tag": "p6-inj:1", "dockerfile": format!("{folder}/{payload}")}}),
+            json!({"host": host, "action": {"action": "build", "context_dir": folder, "tag": "i3-inj:1", "dockerfile": format!("{folder}/{payload}")}}),
         ),
         (
             ToolName::DockerCompose,

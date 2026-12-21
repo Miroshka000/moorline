@@ -1,8 +1,8 @@
 //! e2e on the testenv: shell syntax in any field of any tool runs nothing extra. Every payload
-//! would create a marker file if a shell read it as code; it goes through each tool on a host
-//! whose commands reach `/bin/sh` (bash user) and on hosts whose plain commands reach the login
-//! shell as is (fish and tcsh users). Then no marker may exist. Validated fields must refuse the
-//! injection corpus of `moorline-api` before anything runs.
+//! would create a marker file if a shell read it as code; it goes through each tool, over
+//! `moorline-ssh` and `moorline-sftp`, to users whose login shell is bash, fish and tcsh (the
+//! login shell reads every command line before `/bin/sh` does). Then no marker may exist.
+//! Validated fields must refuse the injection corpus of `moorline-api` before anything runs.
 //!
 //! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-agent -- --ignored
 
@@ -45,9 +45,9 @@ async fn cwd_reaches_the_folder(e2e: &E2e, host: &str, dir: &str, payload: &str)
 async fn no_field_of_any_tool_runs_a_payload() {
     let e2e = E2e::start(ScriptedApprover::allowing()).await;
     let run = uuid::Uuid::new_v4().simple().to_string()[..10].to_owned();
-    let mark_prefix = format!("/tmp/p6-inj-mark-{run}");
+    let mark_prefix = format!("/tmp/i3-inj-mark-{run}");
     for host in [TARGET_A, FISH, TCSH] {
-        let dir = format!("/tmp/p6-inj-{run}-{host}");
+        let dir = format!("/tmp/i3-inj-{run}-{host}");
         for payload in payloads(&mark_prefix) {
             cwd_reaches_the_folder(&e2e, host, &dir, &payload).await;
             for (tool, params) in calls(host, &dir, &payload) {
@@ -62,7 +62,7 @@ async fn no_field_of_any_tool_runs_a_payload() {
         let leftovers = e2e
             .sh(
                 server,
-                &format!("ls -d {mark_prefix}-* /tmp/p6-inj-{run}-* 2>/dev/null; true"),
+                &format!("ls -d {mark_prefix}-* /tmp/i3-inj-{run}-* 2>/dev/null; true"),
             )
             .await;
         assert_eq!(

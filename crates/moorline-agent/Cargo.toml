@@ -23,12 +23,16 @@ sha2.workspace = true
 hex.workspace = true
 thiserror.workspace = true
 
+# The uid in the bridge socket's folder when XDG_RUNTIME_DIR is unset (`<temp>/moorline-<uid>`).
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
 [dev-dependencies]
 moorline-testkit = { path = "../moorline-testkit" }
+# e2e only (tests/support): the agent on the real backends, wired as moorline-core wires them.
+# The library itself depends on moorline-api alone.
+moorline-ssh = { path = "../moorline-ssh" }
+moorline-sftp = { path = "../moorline-sftp" }
+moorline-forward = { path = "../moorline-forward" }
 tempfile.workspace = true
-# e2e only: an SFTP client over `ssh -s sftp`, until the real moorline-ssh/moorline-sftp land.
-# `raw-string` changes the API (names become `SftpString`) and moorline-sftp turns it on; cargo
-# unifies features across the workspace, so it is on here too and the tests build the same way
-# alone and next to moorline-sftp.
-russh-sftp = { workspace = true, features = ["raw-string"] }
 uuid.workspace = true

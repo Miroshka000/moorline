@@ -34,6 +34,30 @@ pub(super) struct AppLink {
     connection: Mutex<Connection>,
 }
 
+/// How a tool call ended, and whether a headless app answered it.
+pub(super) struct Answer {
+    pub(super) outcome: KResult<Value>,
+    /// A headless app refuses every question: a denial from it was nobody's choice.
+    pub(super) headless: bool,
+}
+
+impl Answer {
+    /// No app answered: it could not be reached, or the call was given up.
+    pub(super) fn unanswered(error: KError) -> Self {
+        Self {
+            outcome: Err(error),
+            headless: false,
+        }
+    }
+
+    fn from_app(app: &IpcClient, outcome: KResult<Value>) -> Self {
+        Self {
+            outcome,
+            headless: app.app().headless,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Connection {
     current: Option<IpcClient>,
@@ -53,15 +77,22 @@ impl AppLink {
 
     /// Calls `tool` in the app, starting a headless app if none runs. A call the app refused
     /// because it was handing over to a GUI did not run; it goes once more to the new app.
-    pub(super) async fn call(&self, client: &str, tool: &str, params: Value) -> KResult<Value> {
-        let connection = self.connection(client, Launch::Allowed).await?;
-        match connection.call(tool, params.clone()).await {
-            Err(e) if is_handing_over(&e) => {
-                self.retire(&connection).await;
-                let successor = self.connection(client, Launch::Allowed).await?;
-                successor.call(tool, params).await
+    pub(super) async fn call(&self, client: &str, tool: &str, params: Value) -> Answer {
+        let first = match self.connection(client, Launch::Allowed).await {
+            Ok(app) => app,
+            Err(error) => return Answer::unanswered(error),
+        };
+        let outcome = first.call(tool, params.clone()).await;
+        if !matches!(&outcome, Err(e) if is_handing_over(e)) {
+            return Answer::from_app(&first, outcome);
+        }
+        self.retire(&first).await;
+        match self.connection(client, Launch::Allowed).await {
+            Ok(successor) => {
+                let outcome = successor.call(tool, params).await;
+                Answer::from_app(&successor, outcome)
             }
-            outcome => outcome,
+            Err(error) => Answer::unanswered(error),
         }
     }
 

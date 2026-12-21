@@ -2,7 +2,7 @@
 //! state of its own: tools come from the app (`ListTools`), calls go to the app, and an MCP
 //! `notifications/cancelled` turns into an IPC `Cancel`.
 
-use super::app_link::AppLink;
+use super::app_link::{Answer, AppLink};
 use super::config::BridgeConfig;
 use super::present;
 use moorline_api::KError;
@@ -76,11 +76,11 @@ impl ServerHandler for McpBridge {
         let client = client_name(&context);
         let params = Value::Object(request.arguments.unwrap_or_default());
         // Dropping the call on cancellation sends IPC `Cancel`: the app withdraws its approval.
-        let outcome = tokio::select! {
-            outcome = self.link.call(&client, &request.name, params) => outcome,
-            () = context.ct.cancelled() => Err(KError::Cancelled),
+        let answer = tokio::select! {
+            answer = self.link.call(&client, &request.name, params) => answer,
+            () = context.ct.cancelled() => Answer::unanswered(KError::Cancelled),
         };
-        Ok(present::call_result(outcome).into())
+        Ok(present::call_result(answer).into())
     }
 }
 

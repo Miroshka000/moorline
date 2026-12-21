@@ -17,7 +17,8 @@ pub struct MoorlinePaths {
 
 impl MoorlinePaths {
     /// The folders the app was given, the standard per-user folders with `moorline` in them
-    /// (in case the app was given others), and the running executable with the bridge next to it.
+    /// (in case the app was given others), the bridge socket's folder, and the running
+    /// executable with the bridge next to it.
     pub fn detect(config_dir: &Path, data_dir: &Path) -> Self {
         let standard = [
             dirs::config_dir(),
@@ -35,6 +36,7 @@ impl MoorlinePaths {
                 .flatten()
                 .map(|base| base.join(APP_DIR_NAME)),
         );
+        dirs.extend(socket_dir_without_runtime_dir());
         let mut files = Vec::new();
         if let Ok(exe) = std::env::current_exe() {
             let bridge =
@@ -69,6 +71,20 @@ impl MoorlinePaths {
                 .iter()
                 .any(|file| holds_run(names, &rooted_names(file), true))
     }
+}
+
+/// Where the bridge socket lives when `XDG_RUNTIME_DIR` is not set: `<temp>/moorline-<uid>`
+/// (`moorline_api::ipc`). Otherwise it is in `dirs::runtime_dir()` or, on macOS,
+/// `dirs::data_dir()`, both already covered; Windows uses a named pipe.
+#[cfg(unix)]
+fn socket_dir_without_runtime_dir() -> Option<PathBuf> {
+    let uid = nix::unistd::getuid().as_raw();
+    Some(std::env::temp_dir().join(format!("{APP_DIR_NAME}-{uid}")))
+}
+
+#[cfg(not(unix))]
+fn socket_dir_without_runtime_dir() -> Option<PathBuf> {
+    None
 }
 
 /// The names of a canonical path below its drive or root: `C:/a/b` → `a`, `b`.
@@ -137,5 +153,19 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let exe_text = canonical_or_lexical(&exe).remove(0);
         assert!(paths.contains(&exe_text));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_socket_folder_without_a_runtime_dir_is_moorlines() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = MoorlinePaths::detect(&dir.path().join("config"), &dir.path().join("data"));
+        let uid = nix::unistd::getuid().as_raw();
+        let socket = std::env::temp_dir()
+            .join(format!("{APP_DIR_NAME}-{uid}"))
+            .join("agent.sock");
+        assert!(paths.contains(&canonical_or_lexical(&socket).remove(0)));
+        let other_user = std::env::temp_dir().join(format!("{APP_DIR_NAME}-{}", uid + 1));
+        assert!(!paths.contains(&canonical_or_lexical(&other_user).remove(0)));
     }
 }

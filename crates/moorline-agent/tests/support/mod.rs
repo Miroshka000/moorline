@@ -1,107 +1,127 @@
-//! The real agent against the docker testenv. Sessions go through the system `ssh` client and
-//! files through SFTP on `ssh -s sftp` (see `openssh.rs`, `sftp.rs`); hosts, rules, audit,
-//! forwards and transfers are the testkit fakes. Run with
-//! `MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-agent -- --ignored`.
+//! The real agent on the real backends against the docker testenv (see `stack.rs`). The chain
+//! test of `moorline-mcp` includes this module by path, so both crates test the same core. Run
+//! with `MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-agent -- --ignored`.
 
 #![allow(dead_code)]
 
 pub mod injection;
-pub mod openssh;
-pub mod sftp;
-mod ssh_config;
+mod poll;
+mod stack;
+
+pub use poll::*;
+pub use stack::*;
 
 use moorline_agent::{AgentDeps, AgentServiceImpl};
 use moorline_api::KResult;
-use moorline_api::agent::{AgentMode, CallContext, ToolName, dispatch};
+use moorline_api::agent::{AgentMode, AgentSettings, CallContext, ToolName, dispatch};
 use moorline_api::ids::HostId;
-use moorline_api::model::Host;
+use moorline_api::model::{Host, NewAuditEntry};
 use moorline_api::ssh::{ConnectOptions, ExecOutput, ExecRequest, SessionManager};
-use moorline_testkit::env::{FISH_USER, Server, TCSH_USER, TestEnv, USER};
-use moorline_testkit::fixtures::Fixtures;
-use moorline_testkit::{FakeCore, ScriptedApprover};
-use openssh::OpenSsh;
-use serde_json::{Value, json};
-use sftp::SftpFactory;
-use ssh_config::ssh_config;
+use moorline_testkit::env::TestEnv;
+use moorline_testkit::{AutoInteraction, FakeCore, ScriptedApprover};
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Labels of the testenv hosts the agent knows.
-pub const TARGET_A: &str = "target-a";
-pub const TARGET_B: &str = "target-b";
-/// `target-b` as `fishuser` and `tcshuser`; their plain commands reach the login shell as is.
-pub const FISH: &str = "target-b-fish";
-pub const TCSH: &str = "target-b-tcsh";
+/// The client name of calls made with [`E2e::call`].
+pub const CLIENT: &str = "e2e";
+/// How long the testenv may take to answer at the start of a test.
+const READY: Duration = Duration::from_secs(60);
+/// Longest set-up or clean-up command.
+const SH_TIMEOUT_SECS: u64 = 120;
+/// More audit records than a test writes.
+const AUDIT_PAGE: usize = 1000;
 
 pub struct E2e {
     pub env: TestEnv,
     pub fake: FakeCore,
-    pub agent: AgentServiceImpl,
+    pub agent: Arc<AgentServiceImpl>,
     pub approver: Arc<ScriptedApprover>,
-    pub sessions: Arc<OpenSsh>,
+    pub backends: Backends,
     pub hosts: Vec<Host>,
-    _dir: tempfile::TempDir,
+    /// Moorline's config and data folders of this core.
+    pub dir: tempfile::TempDir,
+    /// The last audit record the testkit seeded as demo data.
+    seeded_audit: u64,
 }
 
 impl E2e {
     /// Every testenv host in `Bypass` (Dangerous calls still ask `approver`).
     pub async fn start(approver: ScriptedApprover) -> Self {
+        Self::with_mode(Arc::new(approver), AgentMode::Bypass).await
+    }
+
+    /// Every testenv host in `mode`; questions go to `approver`.
+    pub async fn with_mode(approver: Arc<ScriptedApprover>, mode: AgentMode) -> Self {
         let env = TestEnv::from_env();
-        env.wait_ready(Duration::from_secs(60))
+        env.wait_ready(READY)
             .await
             .expect("the testenv is up: docker compose -f testenv/docker-compose.yml up -d");
-        let host = |server: Server, user: &str, label: &str| {
-            let mut host = env.host(server, user);
-            host.label = label.to_owned();
-            host.agent_mode = AgentMode::Bypass;
-            host
-        };
-        let hosts = vec![
-            host(Server::TargetA, USER, TARGET_A),
-            host(Server::TargetB, USER, TARGET_B),
-            host(Server::TargetB, FISH_USER, FISH),
-            host(Server::TargetB, TCSH_USER, TCSH),
-        ];
-        let raw: Vec<HostId> = hosts[2..].iter().map(|h| h.id).collect();
-        let mut fixtures = Fixtures::empty();
-        fixtures.hosts = hosts.clone();
-        let approver = Arc::new(approver);
+        let fixtures = testenv_fixtures(&env, mode);
+        let hosts = fixtures.hosts.clone();
         let fake = FakeCore::builder()
             .fixtures(fixtures)
+            .interaction(Arc::new(AutoInteraction::refusing()))
             .approver(approver.clone())
             .build();
+        let backends = Backends::new(&fake);
         let dir = tempfile::tempdir().expect("temp dir");
-        let config = ssh_config(&env, dir.path());
-        let sessions = Arc::new(OpenSsh::new(config, fake.core.hosts.clone(), raw));
-        let agent = AgentServiceImpl::new(AgentDeps {
+        let agent = Arc::new(AgentServiceImpl::new(AgentDeps {
             hosts: fake.core.hosts.clone(),
-            sessions: sessions.clone(),
-            fs: Arc::new(SftpFactory::new(sessions.clone())),
-            transfers: fake.core.transfers.clone(),
-            forwards: fake.core.forwards.clone(),
+            sessions: backends.ssh.clone(),
+            fs: backends.fs.clone(),
+            transfers: backends.transfers.clone(),
+            forwards: backends.forwards.clone(),
             audit: fake.core.audit.clone(),
             approver: approver.clone(),
             events: fake.core.events.clone(),
             config_dir: dir.path().join("config"),
             data_dir: dir.path().join("data"),
-        });
+        }));
+        let seeded = fake.core.audit.tail(1, None).await.expect("the audit log");
         Self {
             env,
             fake,
             agent,
             approver,
-            sessions,
+            backends,
             hosts,
-            _dir: dir,
+            dir,
+            seeded_audit: seeded.first().map_or(0, |entry| entry.seq),
         }
+    }
+
+    /// Audit records the calls of the test wrote (not the testkit's demo ones), oldest first.
+    pub async fn audit_records(&self) -> Vec<NewAuditEntry> {
+        let tail = self.fake.core.audit.tail(AUDIT_PAGE, None).await;
+        let mut records: Vec<NewAuditEntry> = tail
+            .expect("the audit log")
+            .into_iter()
+            .filter(|entry| entry.seq > self.seeded_audit)
+            .map(|entry| entry.record)
+            .collect();
+        records.reverse();
+        records
+    }
+
+    /// Changes the stored agent settings, as the app's settings page does.
+    pub async fn update_settings(&self, change: impl FnOnce(&mut AgentSettings)) {
+        let mut settings = self.fake.core.hosts.agent_settings().await.unwrap();
+        change(&mut settings);
+        self.fake
+            .core
+            .hosts
+            .set_agent_settings(settings)
+            .await
+            .unwrap();
     }
 
     /// Calls a tool as the IPC server does.
     pub async fn call(&self, tool: ToolName, params: Value) -> KResult<Value> {
         let cx = CallContext {
-            client: "e2e".to_owned(),
+            client: CLIENT.to_owned(),
         };
-        dispatch(&self.agent, &cx, tool, params).await
+        dispatch(self.agent.as_ref(), &cx, tool, params).await
     }
 
     pub fn host_id(&self, label: &str) -> HostId {
@@ -114,9 +134,14 @@ impl E2e {
 
     /// Runs `command` on `label` outside the agent: for set-up, checks and clean-up.
     pub async fn sh(&self, label: &str, command: &str) -> ExecOutput {
+        let options = ConnectOptions {
+            reuse: true,
+            ..ConnectOptions::default()
+        };
         let lease = self
-            .sessions
-            .connect(self.host_id(label), ConnectOptions::default())
+            .backends
+            .ssh
+            .connect(self.host_id(label), options)
             .await
             .expect("a session");
         let request = ExecRequest {
@@ -124,41 +149,33 @@ impl E2e {
             cwd: None,
             env: Default::default(),
             stdin: None,
-            timeout_secs: Some(120),
+            timeout_secs: Some(SH_TIMEOUT_SECS),
             pty: false,
             max_output_bytes: None,
         };
-        self.sessions
+        self.backends
+            .ssh
             .exec(lease.id, request)
             .await
             .expect("a command over ssh")
     }
 
-    /// Polls `job_status` until the job ends (at most `wait`).
+    /// Polls `job_status` until the job ends (at most `wait`); `stdout` holds all of it.
     pub async fn wait_job(&self, job: &Value, wait: Duration) -> Value {
-        let deadline = tokio::time::Instant::now() + wait;
-        let mut stdout = String::new();
-        let mut from = json!(0);
-        loop {
-            let status = self
-                .call(
-                    ToolName::JobStatus,
-                    json!({"job": job, "stdout_from": from}),
-                )
+        poll_job(job, wait, |req| async move {
+            self.call(ToolName::JobStatus, req)
                 .await
-                .expect("job status");
-            stdout.push_str(status["stdout"].as_str().unwrap_or_default());
-            from = status["stdout_next"].clone();
-            if status["running"] == false {
-                let mut done = status;
-                done["stdout"] = Value::String(stdout);
-                return done;
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the job did not end"
-            );
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+                .expect("job status")
+        })
+        .await
+    }
+
+    /// Polls `transfer_status` until the transfer is done (at most `wait`).
+    pub async fn wait_transfer(&self, transfer: &Value, wait: Duration) -> Value {
+        poll_transfer(transfer, wait, |req| async move {
+            let status = self.call(ToolName::TransferStatus, req).await;
+            status.expect("transfer status")
+        })
+        .await
     }
 }
