@@ -35,7 +35,7 @@ impl Inner {
         if let Some(error) = locked(&self.state).failures.remove(&host_id) {
             return Err(error);
         }
-        let session = self.open_session(&host);
+        let session = self.open_session(&host, opts.reuse);
         let via_jump = host.jump_hosts.first().copied();
         self.set_state(session, host_id, SessionState::Connecting { via_jump });
         if let Err(error) = self.handshake(&host, session, opts.initiator).await {
@@ -53,11 +53,11 @@ impl Inner {
         locked(&self.state)
             .sessions
             .values()
-            .find(|s| s.host.id == host && s.info.state == SessionState::Connected)
+            .find(|s| s.shared && s.host.id == host && s.info.state == SessionState::Connected)
             .map(|s| s.info.id)
     }
 
-    fn open_session(&self, host: &Host) -> SessionId {
+    fn open_session(&self, host: &Host, shared: bool) -> SessionId {
         let id = SessionId::new();
         let session = Session {
             info: SessionInfo {
@@ -69,6 +69,7 @@ impl Inner {
                 connected_at: None,
             },
             host: host.clone(),
+            shared,
             hold: Weak::new(),
             epoch: watch::channel(0).0,
         };

@@ -53,6 +53,9 @@ pub(super) struct State {
 pub(super) struct Session {
     pub(super) info: SessionInfo,
     pub(super) host: Host,
+    /// Opened with `reuse: true`; only such sessions are handed to later `reuse: true` calls, so a
+    /// transfer's dedicated connection stays its own.
+    pub(super) shared: bool,
     pub(super) hold: Weak<LeaseHold>,
     /// Bumped when the connection drops: every channel of the old connection ends.
     pub(super) epoch: watch::Sender<u64>,

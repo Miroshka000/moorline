@@ -1,5 +1,6 @@
 //! `session_manager`: rules: `connect` publishes `SessionState` up to `Connected` and lists the
-//! session; `reuse: true` returns the live session, `reuse: false` a new one; `exec` returns
+//! session; `reuse: true` returns the live shared session (one opened with `reuse: true`),
+//! `reuse: false` a new dedicated one that later `reuse: true` calls never get; `exec` returns
 //! stdout, stderr and the exit code, passes stdin, cwd and env through `moorline_api::shell`,
 //! fails with `Timeout { secs }` when the timeout passes, caps output with `truncated`;
 //! `exec_stream` pipes stdin to stdout and `kill` ends it; shells echo commands and end on
@@ -58,10 +59,23 @@ pub async fn session_manager(fx: &SessionFixture<'_>) {
 }
 
 async fn connect_and_reuse(fx: &SessionFixture<'_>, probe: &mut EventProbe) -> SessionLease {
-    let lease = ok(
+    let dedicated = ok(
         fx.manager.connect(fx.host, opts(false)).await,
         "session_manager: connect",
     );
+    let shared = ok(
+        fx.manager.connect(fx.host, opts(true)).await,
+        "session_manager: connect shared",
+    );
+    assert_ne!(
+        shared.id, dedicated.id,
+        "{SUITE}: reuse never hands out a dedicated (reuse: false) session"
+    );
+    ok(
+        fx.manager.disconnect(dedicated.id).await,
+        "session_manager: disconnect",
+    );
+    let lease = shared;
     let id = lease.id;
     probe
         .expect("session_manager: Connected event", |e| {
