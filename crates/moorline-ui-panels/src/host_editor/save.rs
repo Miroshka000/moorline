@@ -1,0 +1,135 @@
+//! Saving and deleting the edited host.
+
+use super::form::HostForm;
+use super::view::{HostEditor, HostEditorEvent};
+use crate::common::Notice;
+use chrono::Utc;
+use gpui::{Context, Window};
+use moorline_api::ids::{HostId, IdentityId};
+use moorline_api::model::{Host, IdentityKind, ProxySpec};
+use moorline_api::secret::Secret;
+use moorline_api::store::{HostStore, IdentityStore};
+use moorline_api::{KError, KResult};
+use rust_i18n::t;
+use std::sync::Arc;
+
+/// Everything a save needs off the UI thread.
+struct SaveJob {
+    store: Arc<dyn HostStore>,
+    identities: Arc<dyn IdentityStore>,
+    form: HostForm,
+    /// The host as the editor loaded it (the one saved when it is new).
+    base: Host,
+    is_new: bool,
+    others: Vec<Host>,
+    /// A newly typed proxy password and the label of its identity.
+    proxy_password: Option<(String, Secret)>,
+}
+
+impl HostEditor {
+    /// Checks the form; if it is right, saves the proxy password (if a new one was typed) and
+    /// the host. The form goes onto the host as the vault has it now, so what other places
+    /// changed meanwhile (pinned snippets, an agent mode set from the tab) is kept.
+    pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(base) = self.base.clone().filter(|_| !self.saving) else {
+            return;
+        };
+        let form = self.inputs.read(cx);
+        let checked = match form.apply(base.clone(), &self.hosts, Utc::now()) {
+            Ok(host) => host,
+            Err(problems) => {
+                self.problems = problems;
+                self.notice = Some(Notice::error_text(t!("hosts.fix_fields").into_owned()));
+                cx.notify();
+                return;
+            }
+        };
+        self.problems.clear();
+        let password = self.inputs.proxy_password.read(cx).value().to_string();
+        let label = t!("hosts.proxy_password_label", host = checked.label).into_owned();
+        let proxy_password = (!password.is_empty() && form.proxy.kind.is_server())
+            .then(|| (label, Secret::new(password)));
+        let job = SaveJob {
+            store: self.core.hosts.clone(),
+            identities: self.core.identities.clone(),
+            form,
+            base,
+            is_new: self.is_new,
+            others: self.hosts.clone(),
+            proxy_password,
+        };
+        self.saving = true;
+        self.runtime
+            .run_in(window, cx, job.run(), |this, result, window, cx| {
+                this.saved(result, window, cx)
+            });
+        cx.notify();
+    }
+
+    /// After a save: the editor shows the saved host (without the typed password) or the error.
+    fn saved(&mut self, result: KResult<HostId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.saving = false;
+        match result {
+            Ok(id) => {
+                self.notice = Some(Notice::info(t!("hosts.saved").into_owned()));
+                self.is_new = false;
+                self.inputs
+                    .proxy_password
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                cx.emit(HostEditorEvent::Saved(id));
+                self.load(Some(id), window, cx);
+            }
+            Err(error) => self.notice = Some(Notice::error(&error)),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn delete(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.base.as_ref().map(|h| h.id) else {
+            return;
+        };
+        let store = self.core.hosts.clone();
+        self.confirm_delete = false;
+        self.runtime.run(
+            cx,
+            async move { store.delete_host(id).await },
+            move |this, result, cx| {
+                match result {
+                    Ok(()) => cx.emit(HostEditorEvent::Deleted(id)),
+                    Err(error) => this.notice = Some(Notice::error(&error)),
+                }
+                cx.notify();
+            },
+        );
+    }
+}
+
+impl SaveJob {
+    /// Applies the form to the host as stored now, saves the proxy password, then the host.
+    async fn run(self) -> KResult<HostId> {
+        let current = match self.store.host(self.base.id).await {
+            Ok(current) if !self.is_new => current,
+            Ok(_) | Err(KError::NotFound(_)) => self.base,
+            Err(error) => return Err(error),
+        };
+        let mut host = (self.form)
+            .apply(current, &self.others, Utc::now())
+            .map_err(|_| KError::Conflict(t!("hosts.changed_meanwhile").into_owned()))?;
+        if let Some((label, password)) = self.proxy_password {
+            let id = (self.identities)
+                .add_identity(label, IdentityKind::Password, None, Some(password))
+                .await?;
+            set_proxy_identity(&mut host, id);
+        }
+        let id = host.id;
+        self.store.upsert_host(host).await?;
+        Ok(id)
+    }
+}
+
+/// Points the host's SOCKS5 or HTTP proxy at its password identity.
+fn set_proxy_identity(host: &mut Host, id: IdentityId) {
+    if let Some(ProxySpec::Socks5(server) | ProxySpec::Http(server)) = host.proxy.as_mut() {
+        server.identity = Some(id);
+    }
+}

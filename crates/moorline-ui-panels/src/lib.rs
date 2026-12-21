@@ -1,4 +1,44 @@
-//! moorline-ui-panels: gpui panels (hosts editor, SFTP, transfers, forwards, docker, snippets, import, keys).
+//! # moorline-ui-panels
 //!
-//! **Owner: P10 ui-panels** (see PLAN.md). Only that package edits this crate in round 1.
-//! Contracts: `moorline-api`. Read ARCHITECTURE.md before writing code.
+//! The gpui panels of Moorline, on any `moorline_api::core::Core` (real or `fake_core()`):
+//! [`HostEditor`], [`SftpPanel`] (two [`FilePane`]s and a [`TransferQueue`]), [`ForwardsPanel`],
+//! [`DockerPanel`], [`SnippetsPanel`], [`ImportWizard`] and [`KeyManager`].
+//!
+//! How the app uses them:
+//! 1. Enter the tokio runtime the core runs on, on the UI thread, before creating a panel
+//!    (`let _entered = runtime.enter();`): panels hand every core call to that runtime.
+//! 2. Call `gpui_component::init(cx)` and [`init`] (the panels' keys) once at startup.
+//! 3. Put each window under a `gpui_component::Root` (dropdowns open in its layer).
+//! 4. Create a panel with `cx.new(|cx| SftpPanel::new(core.clone(), None, Some(host), window, cx))`
+//!    and subscribe to its events ([`HostEditorEvent`], [`SnippetsEvent`], [`ImportEvent`],
+//!    [`KeyManagerEvent`]).
+//!
+//! Texts come from `locales/en.yml` and `locales/ru.yml` (rust-i18n); the app switches the
+//! language with `rust_i18n::set_locale`. Colors and sizes come from the gpui-component theme.
+
+rust_i18n::i18n!("locales", fallback = "en");
+
+mod actions;
+mod common;
+pub mod docker;
+mod forwards;
+mod host_editor;
+mod import;
+mod keys;
+#[cfg(test)]
+mod locale_tests;
+mod sftp;
+mod snippets;
+#[cfg(test)]
+mod test_support;
+
+pub use actions::init;
+pub use docker::DockerPanel;
+pub use forwards::ForwardsPanel;
+pub use host_editor::{HostEditor, HostEditorEvent};
+pub use import::{ImportEvent, ImportWizard};
+pub use keys::{KeyManager, KeyManagerEvent};
+pub use sftp::{
+    CopyItem, CopyTarget, DraggedFiles, FilePane, FilePaneEvent, Location, SftpPanel, TransferQueue,
+};
+pub use snippets::{SnippetsEvent, SnippetsPanel};
