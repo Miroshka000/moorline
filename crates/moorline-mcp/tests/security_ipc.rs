@@ -3,65 +3,26 @@
 //! - the agent token reaches no log line on either side, whatever the level, and no error text
 //!   or frame quotes a token a bridge presented;
 //! - the MCP client name, which a bridge reports about itself, reaches calls and the audit log
-//!   without control, bidi or zero-width characters.
+//!   without control, bidi or zero-width characters;
+//! - `Debug` of a `Hello` frame keeps the token out (open finding I5-06, pinned below).
 
 mod common;
+#[path = "../../moorline-agent/tests/security_support/log_capture.rs"]
+mod log_capture;
 
 use common::*;
+use log_capture::logged;
 use moorline_api::KError;
+use moorline_api::ipc::{ClientFrame, Hello, IPC_PROTOCOL_VERSION};
 use moorline_api::store::AuditLog;
 use moorline_mcp::AgentToken;
 use moorline_mcp::ipc::IpcClient;
 use moorline_testkit::FakeCore;
 use serde_json::json;
-use std::io;
-use std::sync::{Arc, Mutex, OnceLock};
-use tracing_subscriber::fmt::MakeWriter;
-
-/// Everything every test of this binary logs, at TRACE, from every thread.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for Captured {
-    type Writer = Captured;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-fn logs() -> &'static Captured {
-    static LOGS: OnceLock<Captured> = OnceLock::new();
-    LOGS.get_or_init(|| {
-        let captured = Captured::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(captured.clone())
-            .finish();
-        tracing::subscriber::set_global_default(subscriber).expect("one global subscriber");
-        captured
-    })
-}
-
-fn logged() -> String {
-    String::from_utf8_lossy(&logs().0.lock().unwrap()).into_owned()
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_token_reaches_a_log_line_an_error_or_a_frame() {
-    logs();
+    logged();
     let sandbox = Sandbox::new();
     let (token, right) = sandbox.token().await;
     let core = FakeCore::builder().build();
@@ -135,4 +96,21 @@ async fn a_client_name_reaches_audit_without_controls_bidi_or_zero_width() {
     for name in names {
         assert_eq!(name, "claudeedoc[2J-code", "{name:?}");
     }
+}
+
+#[test]
+#[should_panic(expected = "open finding I5-06")]
+fn a_hello_frame_prints_without_its_token() {
+    let token = "i5-token-in-a-debug-print";
+    let hello = Hello {
+        protocol: IPC_PROTOCOL_VERSION,
+        token: token.to_owned(),
+        client: "i5".to_owned(),
+        bridge_version: "0".to_owned(),
+    };
+    let printed = format!("{hello:?} {:?}", ClientFrame::Hello(hello.clone()));
+    assert!(
+        !printed.contains(token),
+        "open finding I5-06: `Debug` of a Hello frame prints the bridge token: {printed}"
+    );
 }

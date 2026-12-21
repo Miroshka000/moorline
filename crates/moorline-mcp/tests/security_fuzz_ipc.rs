@@ -1,9 +1,9 @@
-//! The IPC fuzz body (`fuzz/src/ipc_frames.rs`) on stable Rust: every seed with and without a
+//! The IPC fuzz body (`fuzz/src/ipc_frames/`) on stable Rust: every seed with and without a
 //! valid `Hello`, then all seeds on one authenticated connection. A panic in any server task fails
 //! the test (tokio would only log it). The nightly CI job runs the same body under libFuzzer
 //! (`docs/security/fuzzing.md`).
 
-#[path = "../fuzz/src/ipc_frames.rs"]
+#[path = "../fuzz/src/ipc_frames/mod.rs"]
 mod ipc_frames;
 
 use std::sync::Arc;

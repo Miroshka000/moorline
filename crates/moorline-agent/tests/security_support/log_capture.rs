@@ -1,6 +1,8 @@
 //! A `tracing` subscriber that keeps every event and span field logged anywhere in the test
-//! binary, at every level, so a test can look for secrets in it. Its own subscriber: the crates
-//! whose tests use it (moorline-agent, moorline-vault) have no `tracing-subscriber`.
+//! binary, at every level, so a test can look for secrets in it. Its own subscriber, so the crates
+//! whose tests use it (moorline-agent, moorline-vault and moorline-mcp, the last two through
+//! `#[path]`) need no `tracing-subscriber`. Until it moves to moorline-testkit
+//! (docs/interface-requests/I5.md §4) this is the one copy.
 
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};

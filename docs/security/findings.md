@@ -17,6 +17,16 @@
 падает с «did not panic», и атрибут надо снять. Так CI остаётся зелёным, а исправление нельзя «забыть
 проверить».
 
+| Находка | Закрепляющие тесты | Где идут |
+|---|---|---|
+| I5-01 | `crates/moorline-term/tests/security_terminal.rs`: `kitty_graphics_tell_nothing_about_local_files`, `kitty_graphics_never_show_a_local_file`, `kitty_graphics_never_delete_a_local_file` | все ОС (удаление — не на macOS) |
+| I5-02 | там же, `raw_paste_text_cannot_end_bracketed_paste_early` | все ОС |
+| I5-03 | `crates/moorline-ssh/tests/security_agent_forwarding.rs`: `exec_channels_never_carry_the_forwarded_agent`, `a_timed_grant_does_not_sign_for_other_programs_without_a_question` | testenv, `--ignored` |
+| I5-04 | `crates/moorline-ssh/tests/security_proxy_command.rs`: `a_host_address_never_runs_in_the_proxy_command_shell` | все ОС, без testenv |
+| I5-05 | `crates/moorline-agent/tests/security_audit_hashes.rs`: `audit_tail_shows_no_hash_of_written_text` | все ОС |
+| I5-06 | `crates/moorline-mcp/tests/security_ipc.rs`: `a_hello_frame_prints_without_its_token` | все ОС |
+| I5-07 | `crates/moorline-agent/tests/security_socket_dir.rs`: `the_fallback_socket_folder_is_moorlines` | только Linux (на macOS сокет в папке данных, на Windows — pipe) |
+
 ---
 
 ## I5-01. Kitty graphics: файлы этой машины по имени из вывода сервера — критическая
@@ -110,7 +120,9 @@
 `host.username` как есть, затем `/bin/sh -c 'exec …'` или `cmd /D /S /C`).
 
 **Суть.** Адрес или имя пользователя с `;`, `$()`, `` ` ``, `|`, `&` выполняются на этой машине, если у
-хоста `ProxyCommand` с `%h`/`%r`. Редактор хоста отвергает только пробелы; импорт `~/.ssh/config`
+хоста `ProxyCommand` с `%h`/`%r`. **Проверено тестом на Windows 11 и Linux**
+(`crates/moorline-ssh/tests/security_proxy_command.rs`): хост с адресом `127.0.0.1$(touch <файл>)`
+(Windows: `127.0.0.1&echo i5>"<файл>"`) и `ProxyCommand` `echo %h` при подключении создаёт файл. Редактор хоста отвергает только пробелы; импорт `~/.ssh/config`
 берёт `HostName`/`User` как есть. OpenSSH 9.6 (CVE-2023-51385) для того же случая отвергает такие
 имена из командной строки. Агенты хосты не создают, поэтому только низкая.
 
@@ -123,7 +135,8 @@
 
 **Суть.** `fs_read` нарочно не отдаёт `sha256`, если что-то отредактировано (короткий пароль
 подбирается по хешу офлайн). `fs_write` кладёт хеш всего текста в аудит, а `audit_tail` показывает
-записи всех MCP-клиентов, не только вызвавшего.
+записи всех MCP-клиентов, не только вызвавшего. Тест `security_audit_hashes.rs`: один клиент пишет
+`.env`, другой видит в `audit_tail` SHA-256 его текста.
 
 **Исправление:** не писать хеш, если в тексте есть то, что редакция заменила бы (или не писать
 никогда); либо отдавать в `audit_tail` только записи вызвавшего клиента.
@@ -133,7 +146,8 @@
 `moorline-api/src/ipc/frames.rs`: `#[derive(Debug)]` у `Hello { token: String }` и `ClientFrame`.
 Сейчас ни одно место кадр с токеном не логирует (все `tracing`-вызовы `moorline-mcp` просмотрены,
 токен после сравнения затирается; тест `security_ipc.rs` ловит токен в логах на уровне TRACE). Но
-первый же `debug!(?frame)` его выдаст. Запрос: `docs/interface-requests/I5.md` §1.
+первый же `debug!(?frame)` его выдаст. Тест `a_hello_frame_prints_without_its_token` в
+`security_ipc.rs`. Запрос: `docs/interface-requests/I5.md` §1.
 
 ## I5-07. Папка сокета без `XDG_RUNTIME_DIR` — низкая
 
@@ -141,7 +155,10 @@
 `dirs::runtime_dir()`, которого без `XDG_RUNTIME_DIR` нет, а сокет тогда лежит в
 `<tmp>/moorline-<uid>/agent.sock` (P7). Агент может скачать файл в эту папку и заменить сокет —
 мост перестанет находить приложение (отказ в обслуживании, не утечка). Уже отмечено в запросе P7 §4
-как задача I3: добавить запасную папку в `MoorlinePaths`.
+как задача I3: добавить запасную папку в `MoorlinePaths`. Тест `security_socket_dir.rs` (Linux):
+загрузка в `<tmp>/moorline-<uid>/agent.sock` не отклоняется политикой без вопроса, как в другие папки Moorline. Тест требует,
+чтобы запасная папка была папкой Moorline всегда, а не только без `XDG_RUNTIME_DIR`: так он не зависит
+от окружения CI.
 
 ## Проверено и закрыто тестами (находок нет)
 

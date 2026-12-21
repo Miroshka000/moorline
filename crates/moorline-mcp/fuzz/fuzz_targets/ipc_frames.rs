@@ -1,4 +1,4 @@
-//! Bytes on the app's agent socket, before and after `Hello` (body: `src/ipc_frames.rs`).
+//! Bytes on the app's agent socket, before and after `Hello` (body: `src/ipc_frames/`).
 
 #![no_main]
 

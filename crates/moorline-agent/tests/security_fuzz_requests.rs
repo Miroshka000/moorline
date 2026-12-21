@@ -88,89 +88,114 @@ fn hostile_values_in_any_field_keep_the_promises() {
 }
 
 /// Every string field of every tool that ends up in a command, a path or a pattern; `@` stands
-/// for a corpus entry. `staging` asks nothing but Dangerous calls, so most of them run.
-const CORPUS_FIELDS: &[(&str, &str)] = &[
-    ("hosts_list", r#"{"tag":"@","query":"@"}"#),
-    ("host_status", r#"{"host":"@"}"#),
+/// for a corpus entry. `staging` asks nothing but Dangerous calls, so most of them run. The flag
+/// marks templates where the entry lands in free text (a path, stdin, a pattern) rather than in a
+/// validated name: there most entries must reach a command, or the quoted-words check is empty.
+const CORPUS_FIELDS: &[(&str, &str, bool)] = &[
+    ("hosts_list", r#"{"tag":"@","query":"@"}"#, false),
+    ("host_status", r#"{"host":"@"}"#, false),
     (
         "exec",
         r#"{"host":"staging","command":"pwd","cwd":"/tmp/@"}"#,
+        true,
     ),
-    ("exec", r#"{"host":"staging","command":"cat","stdin":"@"}"#),
+    (
+        "exec",
+        r#"{"host":"staging","command":"cat","stdin":"@"}"#,
+        true,
+    ),
     (
         "exec",
         r#"{"host":"staging","command":"id","cwd":"/tmp/@","sudo":true}"#,
+        false,
     ),
-    ("fs_list", r#"{"host":"staging","path":"/tmp/@"}"#),
-    ("fs_read", r#"{"host":"staging","path":"/tmp/@"}"#),
+    ("fs_list", r#"{"host":"staging","path":"/tmp/@"}"#, false),
+    ("fs_read", r#"{"host":"staging","path":"/tmp/@"}"#, false),
     (
         "fs_write",
         r#"{"host":"staging","path":"/tmp/@","content":"@"}"#,
+        false,
     ),
     (
         "fs_op",
         r#"{"host":"staging","op":{"op":"mkdir","path":"/tmp/@","recursive":true}}"#,
+        false,
     ),
     (
         "fs_op",
         r#"{"host":"staging","op":{"op":"rename","from":"/tmp/@","to":"/tmp/@-2"}}"#,
+        false,
     ),
     (
         "transfer",
         r#"{"source":{"type":"remote","host":"staging","path":"/tmp/@"},"destination":{"type":"remote","host":"web-1","path":"/tmp/@"}}"#,
+        false,
     ),
     (
         "transfer",
         r#"{"source":{"type":"local","path":"@"},"destination":{"type":"remote","host":"staging","path":"/tmp/x"}}"#,
+        false,
     ),
     (
         "docker_logs",
         r#"{"host":"staging","container":"@","since":"@","grep":"@"}"#,
+        false,
     ),
     (
         "docker_logs",
         r#"{"host":"staging","container":"web","grep":"@"}"#,
+        true,
     ),
     (
         "docker_container_action",
         r#"{"host":"staging","container":"@","action":"restart"}"#,
+        false,
     ),
     (
         "docker_image_action",
         r#"{"host":"staging","action":{"action":"pull","image":"@"}}"#,
+        false,
     ),
     (
         "docker_image_action",
         r#"{"host":"staging","action":{"action":"build","context_dir":"/srv/@","tag":"app:1","dockerfile":"/srv/@/Dockerfile"}}"#,
+        true,
     ),
     (
         "docker_compose",
         r#"{"host":"staging","project_dir":"/srv/@","action":"ps","services":["@"]}"#,
+        false,
     ),
     (
         "docker_compose",
         r#"{"host":"staging","project_dir":"/srv/@","action":"ps"}"#,
+        true,
     ),
     (
         "docker_image_transfer",
         r#"{"from":"staging","to":"web-1","image":"@"}"#,
+        false,
     ),
-    ("service_status", r#"{"host":"staging","unit":"@"}"#),
+    ("service_status", r#"{"host":"staging","unit":"@"}"#, false),
     (
         "service_action",
         r#"{"host":"staging","unit":"@","action":"restart"}"#,
+        false,
     ),
     (
         "logs",
         r#"{"host":"staging","source":{"source":"file","path":"/var/log/@"},"grep":"@"}"#,
+        false,
     ),
     (
         "logs",
         r#"{"host":"staging","source":{"source":"journal","unit":"@"},"since":"@"}"#,
+        false,
     ),
     (
         "forward_open",
         r#"{"host":"staging","kind":{"type":"local","bind_addr":"@","bind_port":0,"target_host":"@","target_port":80}}"#,
+        false,
     ),
 ];
 
@@ -191,14 +216,23 @@ fn filled(template: &str, entry: &str) -> Value {
 
 #[test]
 fn the_injection_corpus_in_every_field_keeps_the_promises() {
-    for entry in corpus::all() {
-        for (tool, template) in CORPUS_FIELDS {
+    let entries = corpus::all().count();
+    for (tool, template, runs_commands) in CORPUS_FIELDS {
+        let mut ran = 0;
+        for entry in corpus::all() {
             let call = tool_requests::Call {
                 tool: tool.parse().expect("a tool name"),
                 params: filled(template, entry),
             };
-            tool_requests::run_calls(vec![call]);
+            let reached = tool_requests::run_calls(vec![call]);
+            if reached.iter().any(|line| line.contains("Command {")) {
+                ran += 1;
+            }
         }
+        assert!(
+            !runs_commands || ran * 2 > entries,
+            "{tool} {template}: only {ran} of {entries} corpus entries reached a command"
+        );
     }
 }
 
