@@ -20,6 +20,8 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Rc<PreparedFrame> {
+        let palette = TermPalette::from_theme(cx.theme());
+        self.report_theme_colours(&palette);
         let font = self.terminal_font(cx);
         let metrics = self.cell_metrics(&font, window);
         let geometry = self.fit_grid(bounds, &font, metrics, window);
@@ -30,7 +32,7 @@ impl TerminalView {
             scrollbar_thumb: self.place_scrollbar(bounds, &snapshot.viewport),
         };
         let style = RowStyle {
-            palette: TermPalette::from_theme(cx.theme()),
+            palette,
             font: font.font(),
             font_size: font.size,
             cell_width: metrics.size.width,

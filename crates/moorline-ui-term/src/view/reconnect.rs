@@ -57,8 +57,7 @@ impl TerminalView {
         }
         self.shell.last_auto_reopen = Some(now);
         let note = format!("\r\n\x1b[2m{}\x1b[0m\r\n", t!("note.reconnected"));
-        self.model.advance(note.as_bytes());
-        self.start_shell(window, cx);
+        self.restart_shell(Some(&note), window, cx);
     }
 
     pub(super) fn current_session_state(&self) -> Option<SessionState> {

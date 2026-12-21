@@ -2,6 +2,7 @@
 
 use super::HoveredLink;
 use super::SelectionDrag;
+use super::theme_colours::ThemeColours;
 use crate::render::{
     CellMetrics, GridGeometry, ImageCache, PreparedFrame, RowCache, ScrollbarLayout, Snapshot,
     TerminalFont,
@@ -38,6 +39,8 @@ pub(super) struct DrawState {
     pub image_cache: ImageCache,
     pub frame: Option<Rc<PreparedFrame>>,
     pub scrollbar: Option<ScrollbarLayout>,
+    /// The theme colours the model was told last.
+    pub theme_colours: Option<ThemeColours>,
 }
 
 /// Cell measured for one font.

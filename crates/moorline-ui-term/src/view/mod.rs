@@ -25,6 +25,7 @@ mod source;
 mod state;
 mod state_bar;
 mod terminal_view;
+mod theme_colours;
 mod tui_bar;
 mod view_api;
 

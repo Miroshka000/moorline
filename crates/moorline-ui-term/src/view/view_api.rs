@@ -77,7 +77,7 @@ impl TerminalView {
             self.state,
             ShellState::Exited { .. } | ShellState::Failed { .. }
         ) {
-            self.start_shell(window, cx);
+            self.restart_shell(None, window, cx);
         }
     }
 }

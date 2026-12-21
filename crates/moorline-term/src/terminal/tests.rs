@@ -503,3 +503,26 @@ fn the_command_is_looked_for_only_a_few_rows_above_the_cursor() {
     assert!(guessed(6));
     assert!(!guessed(9), "eight rows at most");
 }
+
+/// The view tells the model its theme's default colours with OSC 10/11/12 (TERM-2): queries then
+/// get the theme, and nothing on screen turns into fixed RGB.
+#[test]
+fn theme_colours_set_by_the_view_answer_colour_queries() {
+    let mut t = terminal();
+    t.advance(b"\x1b[32mok\x1b[0m plain");
+    let dark = String::from_utf8(t.advance(b"\x1b]11;?\x1b\\")).unwrap();
+    t.advance(b"\x1b]10;rgb:1010/2020/3030\x1b\\\x1b]11;rgb:fafa/f9f9/f8f8\x1b\\");
+    t.advance(b"\x1b]12;rgb:0101/0202/0303\x1b\\");
+    let replies = |t: &mut WeztermTerminal, query: &[u8]| String::from_utf8(t.advance(query));
+    let background = replies(&mut t, b"\x1b]11;?\x1b\\").unwrap();
+    assert_ne!(background, dark);
+    assert!(background.contains("fafa/f9f9/f8f8"), "{background:?}");
+    let foreground = replies(&mut t, b"\x1b]10;?\x07").unwrap();
+    assert!(foreground.contains("1010/2020/3030"), "{foreground:?}");
+    let cursor = replies(&mut t, b"\x1b]12;?\x07").unwrap();
+    assert!(cursor.contains("0101/0202/0303"), "{cursor:?}");
+    let runs = &t.visible_lines()[0].runs;
+    assert_eq!(runs[0].fg, TermColor::Indexed(2));
+    assert_eq!(runs[1].fg, TermColor::Default);
+    assert_eq!(runs[1].bg, TermColor::Default);
+}

@@ -1,11 +1,13 @@
 use super::state::{DrawState, PointerState, ShellRun};
 use super::{Prompt, SearchBar, ShellState, TerminalEvent, TerminalSource};
 use crate::notify::NotificationLimiter;
+use crate::render::TermPalette;
 use crate::shell::SharedModel;
 use crate::tui::TuiOverlay;
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Task, Window,
 };
+use gpui_component::ActiveTheme;
 use moorline_api::core::Core;
 use moorline_api::term::TermSize;
 use rust_i18n::t;
@@ -79,6 +81,7 @@ impl TerminalView {
         ];
         let mut view = Self::idle(core, source, model, focus_handle, cx);
         view._subscriptions = subscriptions;
+        view.report_theme_colours(&TermPalette::from_theme(cx.theme()));
         if view.runtime.is_none() {
             tracing::warn!("terminal view created outside a tokio runtime: backends cannot run");
         }
