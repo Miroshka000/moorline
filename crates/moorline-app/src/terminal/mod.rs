@@ -1,12 +1,8 @@
-//! Terminal panes: a shell (SSH or local) feeding a terminal model, and a stand-in view of the
-//! model until the `moorline-ui-term` view (P8) is wired in round 2.
+//! Terminal tabs on the `moorline-ui-term` view: how a shell's state looks on the tab strip,
+//! and files dropped on a remote shell, uploaded into its folder.
 
-mod key_input;
-mod line_runs;
-mod shell_link;
-mod terminal_pane;
+mod dropped_files;
+mod shell_look;
 
-pub use key_input::*;
-pub use line_runs::*;
-pub use shell_link::*;
-pub use terminal_pane::*;
+pub use dropped_files::*;
+pub use shell_look::*;

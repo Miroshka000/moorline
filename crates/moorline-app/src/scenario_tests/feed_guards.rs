@@ -3,6 +3,7 @@
 //! another. Each test clicks at the spot a button had before the cards moved.
 
 use super::*;
+use crate::workspace::FocusApprovals;
 use gpui::Focusable as _;
 use moorline_api::KError;
 use moorline_api::agent::{ApprovalOutcome, Approver as _};
@@ -140,7 +141,7 @@ fn the_keyboard_leaves_the_feed_with_the_card_it_was_on(cx: &mut TestAppContext)
     assert!(settle(cx, |cx| pending(&feed, cx) == 2));
     read_for_a_moment(cx);
 
-    cx.simulate_keystrokes("secondary-shift-y");
+    cx.simulate_keystrokes(keys_of::<FocusApprovals>());
     let first_id = cx.read(|cx| feed.read(cx).pending()[0].id);
     let on_first = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| feed.read(cx).items()[0].allow_focus.is_focused(window))

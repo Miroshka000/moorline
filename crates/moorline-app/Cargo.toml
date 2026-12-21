@@ -1,6 +1,6 @@
 [package]
 name = "moorline-app"
-description = "The moorline desktop app: window shell, sidebar, tabs/splits, palette, unlock, settings, approvals; also --headless-agent."
+description = "The moorline desktop app: window, left column (pages, hosts), tabs/splits, panels, palette, unlock, settings, approvals, agent bridge; also --headless-agent."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,10 +17,19 @@ path = "src/main.rs"
 
 [dependencies]
 moorline-api = { path = "../moorline-api" }
-# ARCHITECTURE §3 puts moorline-core, moorline-mcp, moorline-ui-term and moorline-ui-panels
-# under the app. In round 1 they are empty and cargo warns about unused dependencies
-# (cargo::unused_dependencies), so they come back with the code that calls them (I2):
-# launch::open_core, bridge::agent_bridge, terminal::TerminalPane, side_panel::context_panel.
+moorline-ui-term = { path = "../moorline-ui-term" }
+moorline-ui-panels = { path = "../moorline-ui-panels" }
+moorline-mcp = { path = "../moorline-mcp" }
+# Temporary (round 2): `launch::backends::open` wires the backends itself until I1's
+# `moorline_core::open` is merged; then these seven become one `moorline-core` dependency
+# (docs/interface-requests/I2.md).
+moorline-agent = { path = "../moorline-agent" }
+moorline-config = { path = "../moorline-config" }
+moorline-forward = { path = "../moorline-forward" }
+moorline-sftp = { path = "../moorline-sftp" }
+moorline-ssh = { path = "../moorline-ssh" }
+moorline-term = { path = "../moorline-term" }
+moorline-vault = { path = "../moorline-vault" }
 moorline-testkit = { path = "../moorline-testkit", optional = true }
 gpui.workspace = true
 gpui-component.workspace = true
@@ -34,22 +43,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
-bytes.workspace = true
 chrono.workspace = true
 dirs.workspace = true
-rand.workspace = true
-hex.workspace = true
 # The OS language, for "system" in Settings -> Appearance.
 sys-locale = "0.3"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_Security_Authorization",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Threading",
-] }
 
 [dev-dependencies]
 moorline-testkit = { path = "../moorline-testkit" }

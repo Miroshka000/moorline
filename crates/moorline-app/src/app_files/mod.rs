@@ -1,11 +1,6 @@
-//! Moorline's own files on disk: the folders, the bridge token and the app path.
+//! Moorline's folders on disk. The bridge token and the app path are written by `moorline-mcp`
+//! (`AgentToken`, `write_app_path`), the one implementation of those files.
 
-mod agent_token;
 mod app_dirs;
-mod app_path;
-mod private_file;
 
-pub use agent_token::*;
 pub use app_dirs::*;
-pub use app_path::*;
-pub use private_file::*;

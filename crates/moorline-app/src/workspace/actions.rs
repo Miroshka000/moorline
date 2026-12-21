@@ -1,4 +1,11 @@
-use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, actions};
+//! The workspace's actions and their keys (ARCHITECTURE §7, "Клавиатура").
+//!
+//! In a focused terminal the keys a shell needs go to the shell: Ctrl+K, Ctrl+T, Ctrl+D and
+//! every other Ctrl/Alt chord without Shift on Windows and Linux. Every app command has a chord
+//! that also works there: Ctrl+Shift or Alt+Shift on Windows and Linux, Cmd on macOS. None of
+//! them is taken by the terminal view (`moorline-ui-term`) or the panels (`moorline-ui-panels`).
+
+use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction, actions};
 use moorline_api::ids::{HostId, SnippetId};
 use std::rc::Rc;
 
@@ -8,15 +15,15 @@ pub const WORKSPACE_CONTEXT: &str = "Workspace";
 actions!(
     moorline,
     [
-        /// Ctrl/Cmd+K: hosts, commands, snippets and actions.
+        /// The palette: hosts, commands, snippets and pages.
         TogglePalette,
-        /// Ctrl/Cmd+T: the palette with hosts only.
+        /// Quick connect: the palette with hosts only.
         QuickConnect,
-        /// Ctrl/Cmd+D: a new pane right of the focused one.
+        /// A new pane right of the focused one.
         SplitRight,
-        /// Ctrl/Cmd+Shift+D: a new pane below the focused one.
+        /// A new pane below the focused one.
         SplitDown,
-        /// Ctrl/Cmd+Shift+W: closes the focused pane (the tab with its last pane).
+        /// Closes the focused pane (the tab with its last pane).
         ClosePane,
         /// Cmd+W on macOS: closes the active tab.
         CloseTab,
@@ -24,30 +31,46 @@ actions!(
         NextTab,
         /// Ctrl+Shift+Tab: the previous tab.
         PreviousTab,
-        /// Alt+Left: the pane to the left.
+        /// The pane to the left.
         FocusLeft,
-        /// Alt+Right: the pane to the right.
+        /// The pane to the right.
         FocusRight,
-        /// Alt+Up: the pane above.
+        /// The pane above.
         FocusUp,
-        /// Alt+Down: the pane below.
+        /// The pane below.
         FocusDown,
-        /// Ctrl/Cmd+Shift+A: the next agent mode of the focused host ("no questions" asks first).
+        /// The next agent mode of the focused host ("no questions" asks first).
         NextAgentMode,
-        /// Ctrl/Cmd+,: the settings tab.
+        /// The settings tab.
         OpenSettings,
         /// The settings tab at the agent rules (from the palette and the agent mode menus).
         OpenAgentSettings,
-        /// Ctrl/Cmd+Shift+T: a shell on this computer in a new tab.
+        /// A shell on this computer in a new tab.
         NewLocalTerminal,
-        /// Ctrl/Cmd+Shift+E: the host column open or folded to icons.
+        /// The left column open or folded to icons.
         ToggleSidebar,
-        /// Ctrl/Cmd+Shift+R: the right panel shown or hidden.
+        /// The right panel shown or hidden.
         ToggleContextPanel,
-        /// Ctrl/Cmd+Shift+Y: focus on the oldest waiting agent request.
+        /// Focus on the oldest waiting agent request.
         FocusApprovals,
-        /// Ctrl/Cmd+Shift+L: locks the vault (the unlock screen covers the window).
+        /// Locks the vault (the unlock screen covers the window).
         LockVault,
+        /// The SFTP page.
+        OpenSftp,
+        /// The keys page.
+        OpenKeys,
+        /// The forwards page.
+        OpenForwards,
+        /// The snippets page.
+        OpenSnippets,
+        /// The known hosts page.
+        OpenKnownHosts,
+        /// The journal page.
+        OpenJournal,
+        /// A new host in the host editor.
+        NewHost,
+        /// The `~/.ssh/config` import.
+        ImportSshConfig,
     ]
 );
 
@@ -72,45 +95,110 @@ pub struct InsertSnippet {
     pub snippet: SnippetId,
 }
 
-/// The workspace shortcuts. Those of ARCHITECTURE §7 as written (`secondary` is Cmd on macOS,
-/// Ctrl elsewhere); the rest use Ctrl/Cmd+Shift, which shells leave alone.
-pub fn bind_workspace_keys(cx: &mut App) {
-    let mut bindings: Vec<(&str, Box<dyn Action>)> = vec![
-        ("secondary-k", Box::new(TogglePalette)),
-        ("secondary-t", Box::new(QuickConnect)),
-        ("secondary-d", Box::new(SplitRight)),
-        ("secondary-shift-d", Box::new(SplitDown)),
-        ("secondary-shift-w", Box::new(ClosePane)),
-        ("ctrl-tab", Box::new(NextTab)),
-        ("ctrl-shift-tab", Box::new(PreviousTab)),
-        ("alt-left", Box::new(FocusLeft)),
-        ("alt-right", Box::new(FocusRight)),
-        ("alt-up", Box::new(FocusUp)),
-        ("alt-down", Box::new(FocusDown)),
-        ("secondary-shift-a", Box::new(NextAgentMode)),
-        ("secondary-,", Box::new(OpenSettings)),
-        ("secondary-shift-t", Box::new(NewLocalTerminal)),
-        ("secondary-shift-e", Box::new(ToggleSidebar)),
-        ("secondary-shift-r", Box::new(ToggleContextPanel)),
-        ("secondary-shift-y", Box::new(FocusApprovals)),
-        ("secondary-shift-l", Box::new(LockVault)),
-    ];
-    if cfg!(target_os = "macos") {
-        // Ctrl+W is delete-word in a shell; Cmd+W is free on macOS.
-        bindings.push(("cmd-w", Box::new(CloseTab)));
-    }
-    for (index, keys) in TAB_NUMBER_KEYS.iter().enumerate() {
-        bindings.push((keys, Box::new(ActivateTab { number: index + 1 })));
-    }
-    let loaded: Vec<KeyBinding> = bindings
-        .into_iter()
-        .filter_map(|(keys, action)| workspace_binding(keys, action, cx))
-        .collect();
-    cx.bind_keys(loaded);
+/// One row of the key table: the keys on Windows and Linux, on macOS, and the action.
+pub struct Shortcut {
+    pub other: &'static str,
+    pub macos: &'static str,
+    pub action: fn() -> Box<dyn Action>,
 }
 
-/// A binding in the workspace context, `secondary-` resolved for this OS.
-fn workspace_binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Option<KeyBinding> {
+/// Every app command and its chord; each one works in a focused terminal too.
+pub const SHORTCUTS: &[Shortcut] = &[
+    shortcut("ctrl-shift-k", "cmd-k", || Box::new(TogglePalette)),
+    shortcut("ctrl-shift-t", "cmd-t", || Box::new(QuickConnect)),
+    shortcut("alt-shift-t", "cmd-shift-t", || Box::new(NewLocalTerminal)),
+    shortcut("ctrl-shift-d", "cmd-d", || Box::new(SplitRight)),
+    shortcut("alt-shift-d", "cmd-shift-d", || Box::new(SplitDown)),
+    shortcut("ctrl-shift-w", "cmd-shift-w", || Box::new(ClosePane)),
+    shortcut("ctrl-tab", "ctrl-tab", || Box::new(NextTab)),
+    shortcut("ctrl-shift-tab", "ctrl-shift-tab", || Box::new(PreviousTab)),
+    shortcut("alt-shift-left", "cmd-alt-left", || Box::new(FocusLeft)),
+    shortcut("alt-shift-right", "cmd-alt-right", || Box::new(FocusRight)),
+    shortcut("alt-shift-up", "cmd-alt-up", || Box::new(FocusUp)),
+    shortcut("alt-shift-down", "cmd-alt-down", || Box::new(FocusDown)),
+    shortcut("ctrl-shift-a", "cmd-shift-a", || Box::new(NextAgentMode)),
+    shortcut("ctrl-,", "cmd-,", || Box::new(OpenSettings)),
+    shortcut("ctrl-shift-e", "cmd-shift-e", || Box::new(ToggleSidebar)),
+    shortcut("ctrl-shift-r", "cmd-shift-r", || {
+        Box::new(ToggleContextPanel)
+    }),
+    shortcut("ctrl-shift-y", "cmd-shift-y", || Box::new(FocusApprovals)),
+    shortcut("ctrl-shift-l", "cmd-shift-l", || Box::new(LockVault)),
+    shortcut("alt-shift-f", "cmd-alt-f", || Box::new(OpenSftp)),
+    shortcut("alt-shift-k", "cmd-alt-k", || Box::new(OpenKeys)),
+    shortcut("alt-shift-p", "cmd-alt-p", || Box::new(OpenForwards)),
+    shortcut("alt-shift-s", "cmd-alt-s", || Box::new(OpenSnippets)),
+    shortcut("alt-shift-h", "cmd-alt-h", || Box::new(OpenKnownHosts)),
+    shortcut("alt-shift-j", "cmd-alt-j", || Box::new(OpenJournal)),
+    shortcut("alt-shift-n", "cmd-alt-n", || Box::new(NewHost)),
+    shortcut("alt-shift-i", "cmd-alt-i", || Box::new(ImportSshConfig)),
+];
+
+/// Outside a terminal the palette and quick connect also answer to Ctrl+K and Ctrl+T, as in
+/// round 1; in a focused terminal these keys belong to the shell (kill-line, transpose).
+const OUTSIDE_TERMINAL: &[Shortcut] = &[
+    shortcut("ctrl-k", "", || Box::new(TogglePalette)),
+    shortcut("ctrl-t", "", || Box::new(QuickConnect)),
+];
+
+const fn shortcut(
+    other: &'static str,
+    macos: &'static str,
+    action: fn() -> Box<dyn Action>,
+) -> Shortcut {
+    Shortcut {
+        other,
+        macos,
+        action,
+    }
+}
+
+/// The keys of [`Shortcut`] on this OS (empty: none here).
+pub fn keys_here(shortcut: &Shortcut) -> &'static str {
+    if cfg!(target_os = "macos") {
+        shortcut.macos
+    } else {
+        shortcut.other
+    }
+}
+
+/// Binds the workspace keys: [`SHORTCUTS`], Ctrl/Cmd+1…9 for tabs, Cmd+W on macOS, and Ctrl+K
+/// and Ctrl+T outside terminals (in a terminal they reach the shell).
+pub fn bind_workspace_keys(cx: &mut App) {
+    let mut bindings: Vec<KeyBinding> = SHORTCUTS
+        .iter()
+        .chain(OUTSIDE_TERMINAL)
+        .filter(|shortcut| !keys_here(shortcut).is_empty())
+        .filter_map(|shortcut| binding(keys_here(shortcut), (shortcut.action)(), cx))
+        .collect();
+    let tab_modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    for number in 1..=9 {
+        let keys = format!("{tab_modifier}-{number}");
+        bindings.extend(binding(&keys, Box::new(ActivateTab { number }), cx));
+    }
+    if cfg!(target_os = "macos") {
+        // Ctrl+W is delete-word in a shell; Cmd+W is free on macOS.
+        bindings.extend(binding("cmd-w", Box::new(CloseTab), cx));
+    }
+    for shortcut in OUTSIDE_TERMINAL {
+        let keys = keys_here(shortcut);
+        if !keys.is_empty() {
+            bindings.push(KeyBinding::new(
+                keys,
+                NoAction,
+                Some(moorline_ui_term::TERMINAL_CONTEXT),
+            ));
+        }
+    }
+    cx.bind_keys(bindings);
+}
+
+/// A binding in the workspace context.
+fn binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Option<KeyBinding> {
     let context = KeyBindingContextPredicate::parse(WORKSPACE_CONTEXT)
         .ok()
         .map(Rc::new);
@@ -118,18 +206,6 @@ fn workspace_binding(keys: &str, action: Box<dyn Action>, cx: &App) -> Option<Ke
         .inspect_err(|error| tracing::error!(?error, keys, "invalid key binding"))
         .ok()
 }
-
-const TAB_NUMBER_KEYS: [&str; 9] = [
-    "secondary-1",
-    "secondary-2",
-    "secondary-3",
-    "secondary-4",
-    "secondary-5",
-    "secondary-6",
-    "secondary-7",
-    "secondary-8",
-    "secondary-9",
-];
 
 #[cfg(feature = "fake")]
 actions!(
@@ -139,3 +215,80 @@ actions!(
         DemoAgentRequests,
     ]
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Keys of the terminal view (`moorline-ui-term`) and the panels (`moorline-ui-panels`)
+    /// on Windows/Linux and macOS: none of the app's chords may take them.
+    const VIEW_KEYS: &[&str] = &[
+        "ctrl-shift-c",
+        "ctrl-shift-v",
+        "ctrl-shift-f",
+        "ctrl-shift-up",
+        "ctrl-shift-down",
+        "ctrl-shift-enter",
+        "ctrl-shift-backspace",
+        "ctrl-insert",
+        "shift-insert",
+        "cmd-c",
+        "cmd-v",
+        "cmd-a",
+        "cmd-shift-f",
+        "cmd-up",
+        "cmd-down",
+        "cmd-enter",
+        "cmd-backspace",
+        "ctrl-r",
+        "ctrl-n",
+        "ctrl-s",
+        "ctrl-a",
+        "ctrl-h",
+        "cmd-r",
+        "cmd-n",
+        "cmd-s",
+        "cmd-shift-.",
+    ];
+
+    #[test]
+    fn every_chord_is_terminal_safe_and_taken_once() {
+        let mut seen = HashSet::new();
+        for shortcut in SHORTCUTS {
+            for keys in [shortcut.other, shortcut.macos] {
+                assert!(!VIEW_KEYS.contains(&keys), "{keys} belongs to a view");
+            }
+            assert!(
+                seen.insert(("other", shortcut.other)),
+                "{} twice",
+                shortcut.other
+            );
+            assert!(
+                seen.insert(("macos", shortcut.macos)),
+                "{} twice",
+                shortcut.macos
+            );
+            let other = shortcut.other;
+            let shifted = other.contains("shift-")
+                && (other.starts_with("ctrl-") || other.starts_with("alt-"));
+            let free_in_shells = matches!(other, "ctrl-tab" | "ctrl-shift-tab" | "ctrl-,");
+            assert!(
+                shifted || free_in_shells,
+                "{other}: a shell needs Ctrl/Alt chords without Shift"
+            );
+            assert!(shortcut.macos.contains("cmd-") || shortcut.macos.starts_with("ctrl-"));
+        }
+    }
+
+    #[test]
+    fn every_chord_parses() {
+        for shortcut in SHORTCUTS.iter().chain(OUTSIDE_TERMINAL) {
+            for keys in [shortcut.other, shortcut.macos] {
+                if !keys.is_empty() {
+                    assert!(gpui::Keystroke::parse(keys).is_ok(), "{keys}");
+                }
+            }
+        }
+    }
+}

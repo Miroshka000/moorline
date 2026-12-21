@@ -1,11 +1,11 @@
 use super::{PaneContent, WORKSPACE_CONTEXT, Workspace, render_status_line, render_tab_strip};
 use crate::layout::PaneId;
 use crate::palette::CommandPalette;
-use crate::side_panel::{PanelKind, context_panel};
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Render, Styled, Window, deferred, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use rust_i18n::t;
 
@@ -69,7 +69,22 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// No tabs: one button, "New host" while there are none, "Connect" after.
     fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
+        let no_hosts = self.directory.read(cx).hosts().is_empty();
+        let button = if no_hosts {
+            Button::new("workspace-new-host")
+                .label(t!("workspace.new_host").into_owned())
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.open_host_editor(None, window, cx)),
+                )
+        } else {
+            Button::new("workspace-quick-connect")
+                .label(t!("workspace.quick_connect").into_owned())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_palette(crate::palette::PaletteScope::Hosts, window, cx);
+                }))
+        };
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -78,36 +93,14 @@ impl Workspace {
             .gap_2()
             .text_color(theme.muted_foreground)
             .child(t!("workspace.empty").into_owned())
-            .child(
-                gpui_component::button::Button::new("workspace-quick-connect")
-                    .label(t!("workspace.quick_connect").into_owned())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_palette(crate::palette::PaletteScope::Hosts, window, cx);
-                    })),
-            )
+            .child(button.primary())
             .into_any_element()
-    }
-
-    fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let kind = self.panel?;
-        let host_label = self
-            .tabs
-            .active()
-            .and_then(|tab| tab.host(cx))
-            .and_then(|host| self.directory.read(cx).host(host).map(|h| h.label.clone()));
-        let workspace = cx.weak_entity();
-        let on_pick = move |kind: PanelKind, _: &mut Window, cx: &mut gpui::App| {
-            let _gone = workspace.update(cx, |this, cx| {
-                this.panel = Some(kind);
-                cx.notify();
-            });
-        };
-        Some(context_panel(kind, host_label, on_pick, cx).into_any_element())
     }
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_columns(window, cx);
         let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
         let palette = self.palette.clone();
@@ -123,7 +116,7 @@ impl Render for Workspace {
             .w_full()
             .child(self.sidebar.clone())
             .child(center)
-            .children(self.render_panel(cx));
+            .children(self.render_context_panel(cx));
         let actions = self.bind_actions(
             v_flex()
                 .id("workspace")

@@ -1,6 +1,9 @@
+use crate::sections::Section;
 use crate::workspace::{
-    ConnectHost, FocusApprovals, InsertSnippet, LockVault, NewLocalTerminal, NextAgentMode,
-    OpenAgentSettings, OpenSettings, SplitDown, SplitRight, ToggleContextPanel, ToggleSidebar,
+    ConnectHost, FocusApprovals, ImportSshConfig, InsertSnippet, LockVault, NewHost,
+    NewLocalTerminal, NextAgentMode, OpenAgentSettings, OpenForwards, OpenJournal, OpenKeys,
+    OpenKnownHosts, OpenSettings, OpenSftp, OpenSnippets, SplitDown, SplitRight,
+    ToggleContextPanel, ToggleSidebar,
 };
 use gpui::Action;
 use moorline_api::model::{Host, Snippet};
@@ -12,9 +15,9 @@ const AGENT_SETTINGS_KEYWORDS: [&str; 3] = ["agents", "rules", "permissions"];
 /// What the palette lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteScope {
-    /// Ctrl/Cmd+K: hosts, actions, snippets.
+    /// The palette (Ctrl+Shift+K, Cmd+K): hosts, actions, snippets.
     Everything,
-    /// Ctrl/Cmd+T: hosts only.
+    /// Quick connect (Ctrl+Shift+T, Cmd+T): hosts only.
     Hosts,
 }
 
@@ -89,7 +92,22 @@ fn action_entries() -> Vec<PaletteEntry> {
         keywords: Vec::new(),
         action,
     };
+    let page = |section: Section, action: Box<dyn Action>| PaletteEntry {
+        group: PaletteGroup::Actions,
+        label: t!("actions.open_page", page = section.title()).into_owned(),
+        // The page's own name finds it, e.g. "sftp" or "journal".
+        keywords: vec![section.key().to_owned()],
+        action,
+    };
     vec![
+        action(t!("actions.new_host"), Box::new(NewHost)),
+        action(t!("actions.import_ssh_config"), Box::new(ImportSshConfig)),
+        page(Section::Sftp, Box::new(OpenSftp)),
+        page(Section::Keys, Box::new(OpenKeys)),
+        page(Section::Forwards, Box::new(OpenForwards)),
+        page(Section::Snippets, Box::new(OpenSnippets)),
+        page(Section::KnownHosts, Box::new(OpenKnownHosts)),
+        page(Section::Journal, Box::new(OpenJournal)),
         action(t!("actions.new_local_terminal"), Box::new(NewLocalTerminal)),
         action(t!("actions.split_right"), Box::new(SplitRight)),
         action(t!("actions.split_down"), Box::new(SplitDown)),
@@ -171,6 +189,27 @@ mod tests {
             hosts,
             ["backup", "bastion", "db-1", "staging", "web-1", "web-2"]
         );
+    }
+
+    #[test]
+    fn every_page_of_the_column_is_a_command() {
+        let entries = palette_entries(&[], &[], PaletteScope::Everything);
+        for action in [
+            Box::new(OpenSftp) as Box<dyn Action>,
+            Box::new(OpenKeys),
+            Box::new(OpenForwards),
+            Box::new(OpenSnippets),
+            Box::new(OpenKnownHosts),
+            Box::new(OpenJournal),
+            Box::new(NewHost),
+            Box::new(ImportSshConfig),
+        ] {
+            assert!(
+                entries.iter().any(|e| e.action.partial_eq(action.as_ref())),
+                "{} is in the palette",
+                action.name()
+            );
+        }
     }
 
     #[test]

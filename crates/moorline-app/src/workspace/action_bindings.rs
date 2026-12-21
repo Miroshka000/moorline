@@ -1,10 +1,9 @@
 use super::*;
 use crate::layout::{Direction, SplitAxis};
 use crate::palette::PaletteScope;
-use crate::side_panel::PanelKind;
-use crate::terminal::TerminalTarget;
+use crate::sections::Section;
 use gpui::{Context, Div, InteractiveElement as _, Stateful, prelude::FluentBuilder as _};
-use rust_i18n::t;
+use moorline_ui_term::TerminalSource;
 
 impl Workspace {
     /// Registers every workspace action on the root element.
@@ -14,6 +13,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let root = bind_layout_actions(root, cx);
+        let root = bind_page_actions(root, cx);
         bind_command_actions(root, cx).map(|root| bind_demo(root, cx))
     }
 }
@@ -51,6 +51,30 @@ fn bind_layout_actions(root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stat
     .on_action(cx.listener(|this, _: &FocusDown, w, cx| this.move_focus(Direction::Down, w, cx)))
 }
 
+/// The pages of the left column, the host editor and the import.
+fn bind_page_actions(root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    root.on_action(cx.listener(|this, _: &OpenSftp, w, cx| this.open_sftp(None, w, cx)))
+        .on_action(cx.listener(|this, _: &OpenKeys, w, cx| this.open_section(Section::Keys, w, cx)))
+        .on_action(
+            cx.listener(|this, _: &OpenForwards, w, cx| {
+                this.open_section(Section::Forwards, w, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &OpenSnippets, w, cx| {
+                this.open_section(Section::Snippets, w, cx)
+            }),
+        )
+        .on_action(cx.listener(|this, _: &OpenKnownHosts, w, cx| {
+            this.open_section(Section::KnownHosts, w, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &OpenJournal, w, cx| this.open_section(Section::Journal, w, cx)),
+        )
+        .on_action(cx.listener(|this, _: &NewHost, w, cx| this.open_host_editor(None, w, cx)))
+        .on_action(cx.listener(|this, _: &ImportSshConfig, w, cx| this.open_import(w, cx)))
+}
+
 /// Everything else: palette, hosts, settings, panels, the vault.
 fn bind_command_actions(root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
     root.on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
@@ -64,20 +88,13 @@ fn bind_command_actions(root: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     .on_action(cx.listener(|this, _: &OpenAgentSettings, w, cx| this.open_settings(true, w, cx)))
     .on_action(cx.listener(|this, _: &NewLocalTerminal, window, cx| {
         this.close_palette(window, cx);
-        let title = t!("tabs.local").into_owned();
-        this.open_terminal(TerminalTarget::Local, title, window, cx);
+        this.open_terminal(TerminalSource::local(), window, cx);
     }))
     .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
         this.sidebar
             .update(cx, |sidebar, cx| sidebar.toggle_collapsed(cx));
     }))
-    .on_action(cx.listener(|this, _: &ToggleContextPanel, _, cx| {
-        this.panel = match this.panel {
-            Some(_) => None,
-            None => Some(PanelKind::Sftp),
-        };
-        cx.notify();
-    }))
+    .on_action(cx.listener(|this, _: &ToggleContextPanel, _, cx| this.toggle_context_panel(cx)))
     .on_action(cx.listener(|this, _: &FocusApprovals, w, cx| this.focus_approvals(w, cx)))
     .on_action(cx.listener(|this, _: &LockVault, window, cx| this.lock_vault(window, cx)))
     .on_action(cx.listener(|this, action: &ConnectHost, window, cx| {

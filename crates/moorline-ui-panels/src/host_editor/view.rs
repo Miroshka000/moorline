@@ -183,3 +183,9 @@ fn new_host(agent_mode: AgentMode) -> Host {
         updated_at: now,
     }
 }
+
+impl gpui::Focusable for HostEditor {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}

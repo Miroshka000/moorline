@@ -1,6 +1,7 @@
 use super::{CoreCall, EventHub};
-use crate::app_files::{AgentTokenFile, AppDirs};
+use crate::app_files::AppDirs;
 use crate::approvals::ApprovalBroker;
+use crate::bridge::BridgeControl;
 use gpui::{App, AppContext as _, Entity, Global};
 use moorline_api::KResult;
 use moorline_api::core::Core;
@@ -9,12 +10,13 @@ use std::sync::Arc;
 use tokio::runtime::Handle;
 
 /// What every view of the window works with: the core, the runtime its backends run on, the
-/// approval broker and Moorline's files. One per app, as a gpui global.
+/// approval broker, Moorline's folders and the agent bridge. One per app, as a gpui global.
 pub struct Services {
     pub core: Core,
     pub approvals: Arc<ApprovalBroker>,
     pub dirs: AppDirs,
-    pub token: AgentTokenFile,
+    /// The agent bridge server (a rotated token goes there).
+    pub bridge: BridgeControl,
     /// Core events, delivered on the UI thread.
     pub events: Entity<EventHub>,
     runtime: Handle,
@@ -29,15 +31,15 @@ impl Services {
         runtime: Handle,
         approvals: Arc<ApprovalBroker>,
         dirs: AppDirs,
+        bridge: BridgeControl,
         cx: &mut App,
     ) {
         let events = cx.new(|cx| EventHub::new(&core, cx));
-        let token = AgentTokenFile::new(&dirs.config_dir);
         cx.set_global(Self {
             core,
             approvals,
             dirs,
-            token,
+            bridge,
             events,
             runtime,
         });

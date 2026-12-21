@@ -1,31 +1,37 @@
 use super::{PaneContent, Workspace, WorkspaceTab};
 use crate::layout::{Direction, PaneId, SplitAxis};
-use crate::terminal::{TerminalPane, TerminalTarget};
-use gpui::{AppContext as _, Context, Window};
+use crate::services::Services;
+use gpui::{AppContext as _, Context, Entity, Window};
 use moorline_api::ids::HostId;
+use moorline_ui_term::{TerminalSource, TerminalView};
 
 impl Workspace {
     /// Opens a terminal to a saved host in a new tab (all tabs of a host share its session).
     pub fn open_host(&mut self, host: HostId, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
-        let title = self
-            .directory
-            .read(cx)
-            .host(host)
-            .map_or_else(String::new, |h| h.label.clone());
-        self.open_terminal(TerminalTarget::Host(host), title, window, cx);
+        self.open_terminal(TerminalSource::Host(host), window, cx);
     }
 
-    /// Opens a terminal to `target` in a new tab.
-    pub(super) fn open_terminal(
+    /// Opens a terminal on `source` in a new tab.
+    pub fn open_terminal(
         &mut self,
-        target: TerminalTarget,
-        title: String,
+        source: TerminalSource,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let pane = cx.new(|cx| TerminalPane::new(target, title, window, cx));
-        self.open_tab(PaneContent::Terminal(pane), window, cx);
+        let terminal = self.new_terminal(source, window, cx);
+        self.open_tab(PaneContent::Terminal(terminal), window, cx);
+    }
+
+    /// A terminal view on `source`, created in the backends' runtime.
+    fn new_terminal(
+        &mut self,
+        source: TerminalSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalView> {
+        let core = Services::core(cx);
+        cx.new(|cx| TerminalView::new(core, source, window, cx))
     }
 
     /// Opens `content` in a new tab after the active one and focuses it.
@@ -36,7 +42,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let pane = self.next_pane_id();
-        self.watch_pane(pane, &content, cx);
+        self.watch_pane(pane, &content, window, cx);
         self.tabs.open(WorkspaceTab::new(pane, content));
         self.focus_active(window, cx);
         cx.notify();
@@ -53,14 +59,10 @@ impl Workspace {
         if !tab.grid.can_split(axis) {
             return;
         }
-        let (target, title) = {
-            let focused = focused.read(cx);
-            (focused.target().clone(), focused.title().to_owned())
-        };
+        let source = focused.read(cx).source().clone();
         let pane_id = self.next_pane_id();
-        let pane = cx.new(|cx| TerminalPane::new(target, title, window, cx));
-        let content = PaneContent::Terminal(pane);
-        self.watch_pane(pane_id, &content, cx);
+        let content = PaneContent::Terminal(self.new_terminal(source, window, cx));
+        self.watch_pane(pane_id, &content, window, cx);
         if let Some(tab) = self.tabs.active_mut()
             && tab.grid.split(axis, pane_id)
         {
@@ -92,7 +94,7 @@ impl Workspace {
 
     /// Closes the tab at `index` with all its panes.
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        // Dropping the panes closes their shells; a session idles out after its last lease.
+        // Dropping the views closes their shells; a session idles out after its last lease.
         if let Some(tab) = self.tabs.close(index) {
             for pane in tab.grid.panes() {
                 self.pane_subscriptions.remove(&pane);
@@ -114,7 +116,7 @@ impl Workspace {
         }
     }
 
-    /// Alt+arrows: the neighbouring pane.
+    /// Alt+Shift+arrows (Cmd+Alt on macOS): the neighbouring pane.
     pub(super) fn move_focus(
         &mut self,
         direction: Direction,
@@ -133,10 +135,11 @@ impl Workspace {
     /// The palette closes: focus leaves it for the pane.
     pub fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette = None;
-        let handle = self
-            .tabs
-            .active()
-            .and_then(|tab| tab.focused())
+        let content = self.focused_content().cloned();
+        if let Some(PaneContent::Terminal(terminal)) = &content {
+            self.last_terminal = Some(terminal.downgrade());
+        }
+        let handle = content
             .map(|content| content.focus_handle(cx))
             .unwrap_or_else(|| self.focus.clone());
         window.focus(&handle, cx);

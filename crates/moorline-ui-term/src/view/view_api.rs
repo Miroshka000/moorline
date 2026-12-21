@@ -1,11 +1,11 @@
 //! What the app can ask a terminal view and tell it to do: title, directory, session, screen
-//! text, scrolling, the TUI profile, typing a snippet, reopening the shell.
+//! text, scrolling, the TUI profile, typing a snippet, pressing a key, reopening the shell.
 
 use super::{ShellState, TerminalView};
 use crate::paste::PasteText;
 use gpui::{Context, Window};
 use moorline_api::ids::SessionId;
-use moorline_api::term::TuiProfile;
+use moorline_api::term::{Key, Modifiers, TuiProfile};
 
 impl TerminalView {
     /// The title the remote set (remote text).
@@ -59,6 +59,16 @@ impl TerminalView {
     /// snippet. It does not ask about line breaks: the caller chose the text.
     pub fn send_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.write_paste(&PasteText::new(text), cx);
+    }
+
+    /// Presses `key` in the shell as if it was typed, e.g. Enter after a snippet the user chose
+    /// to run. Nothing happens while no shell runs.
+    pub fn press_key(&mut self, key: &Key, mods: Modifiers, cx: &mut Context<Self>) {
+        if !self.state.is_running() {
+            return;
+        }
+        let bytes = self.model.lock().encode_key(key, mods);
+        self.send_input(bytes, cx);
     }
 
     /// Starts the shell again after it ended or failed to start.

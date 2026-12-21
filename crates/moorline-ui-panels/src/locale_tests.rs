@@ -17,6 +17,8 @@ const SECTIONS: &[&str] = &[
     "import",
     "hosts",
     "modes",
+    "known_hosts",
+    "logs",
 ];
 
 fn crate_dir() -> PathBuf {

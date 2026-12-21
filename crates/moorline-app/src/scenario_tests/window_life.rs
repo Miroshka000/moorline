@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::prefs::Prefs;
+use crate::workspace::LockVault;
 use moorline_api::KError;
 use moorline_api::settings::{Density, ThemeMode};
 use moorline_api::store::VaultStatus;
@@ -64,9 +65,9 @@ fn locking_shows_the_unlock_screen_and_unlocking_brings_the_tabs_back(cx: &mut T
         .expect("an open vault starts on the workspace");
     assert!(click(cx, "sidebar-host-web-1"));
     let live =
-        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
+        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(ShellState::Running);
     assert!(settle(cx, live));
-    cx.simulate_keystrokes("secondary-shift-l");
+    cx.simulate_keystrokes(keys_of::<LockVault>());
     let locked =
         |cx: &mut VisualTestContext| cx.read(|cx| app.shell.read(cx).unlock_view().is_some());
     assert!(

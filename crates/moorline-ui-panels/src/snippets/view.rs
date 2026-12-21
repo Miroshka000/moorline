@@ -155,3 +155,10 @@ pub(super) fn fill_error_text(error: &FillError) -> String {
         }
     }
 }
+
+impl gpui::Focusable for SnippetsPanel {
+    /// The search field: typing filters the snippets right away.
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        gpui::Focusable::focus_handle(self.search.read(cx), cx)
+    }
+}

@@ -1,9 +1,10 @@
-//! What the host column lists: group headings that fold, host rows with a menu, and the
-//! colored initials of the folded column.
+//! What the host part of the column lists: group headings that fold, host rows (color, session
+//! state, agent mode) with a menu, and the colored initials of the folded column.
 
 use super::{HostSection, HostSidebar, SidebarEvent};
 use crate::agent_modes::{mode_label, mode_menu};
 use crate::hosts::host_color;
+use crate::terminal::Liveness;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
@@ -93,6 +94,7 @@ impl HostSidebar {
         let mode = host.agent_mode;
         let label = host.label.clone();
         let sidebar = cx.weak_entity();
+        let liveness = self.directory.read(cx).liveness(id);
         let theme = cx.theme();
         let row = h_flex()
             .id(host_element_id(id))
@@ -108,10 +110,11 @@ impl HostSidebar {
         let color = host_color(host, cx);
         let row = if self.collapsed {
             row.justify_center()
-                .child(initial_badge(&host.label, color, cx))
+                .child(initial_badge(&host.label, color, liveness, cx))
         } else {
-            row.child(div().size(px(8.)).rounded_full().bg(color).flex_none())
+            row.child(div().size(px(8.)).rounded_sm().bg(color).flex_none())
                 .child(host_label(&host.label))
+                .children(state_dot(liveness, cx))
                 .child(
                     div()
                         .flex_none()
@@ -123,6 +126,17 @@ impl HostSidebar {
         row.context_menu(move |menu, _, _| host_menu(menu, id, mode, &sidebar))
             .into_any_element()
     }
+}
+
+/// The session dot of a host with a session; nothing without one.
+fn state_dot(liveness: Liveness, cx: &App) -> Option<impl IntoElement> {
+    (liveness != Liveness::None).then(|| {
+        div()
+            .size(px(7.))
+            .rounded_full()
+            .flex_none()
+            .bg(liveness.color(cx))
+    })
 }
 
 fn host_label(label: &str) -> impl IntoElement {
@@ -163,7 +177,7 @@ pub fn tag_menu(
     })
 }
 
-/// A host's menu: connect, then its agent mode.
+/// A host's menu: connect, SFTP, edit, then its agent mode.
 fn host_menu(
     menu: PopupMenu,
     host: HostId,
@@ -176,10 +190,19 @@ fn host_menu(
             let _gone = sidebar.update(cx, |_, cx| cx.emit(event.clone()));
         }
     };
-    let connect = PopupMenuItem::new(t!("sidebar.connect").into_owned())
-        .on_click(emit(SidebarEvent::Connect(host)));
     let menu = menu
-        .item(connect)
+        .item(
+            PopupMenuItem::new(t!("sidebar.connect").into_owned())
+                .on_click(emit(SidebarEvent::Connect(host))),
+        )
+        .item(
+            PopupMenuItem::new(t!("sidebar.sftp").into_owned())
+                .on_click(emit(SidebarEvent::OpenSftp(host))),
+        )
+        .item(
+            PopupMenuItem::new(t!("sidebar.edit").into_owned())
+                .on_click(emit(SidebarEvent::EditHost(host))),
+        )
         .separator()
         .label(t!("agent_mode.title").into_owned());
     let sidebar = sidebar.clone();
@@ -188,14 +211,15 @@ fn host_menu(
     })
 }
 
-/// The collapsed column's marker: the label's first letter on the host color.
-fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
+/// The folded column's marker: the label's first letter on the host color, with the session
+/// dot in its corner.
+fn initial_badge(label: &str, color: gpui::Hsla, liveness: Liveness, cx: &App) -> impl IntoElement {
     let initial: String = label
         .chars()
         .next()
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
-    div()
+    let badge = div()
         .size(px(26.))
         .flex()
         .items_center()
@@ -204,7 +228,11 @@ fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
         .bg(color)
         .text_color(gpui::white())
         .text_xs()
-        .child(initial)
+        .child(initial);
+    div().relative().child(badge).children(
+        state_dot(liveness, cx)
+            .map(|dot| div().absolute().bottom(px(-2.)).right(px(-2.)).child(dot)),
+    )
 }
 
 fn host_element_id(id: HostId) -> ElementId {

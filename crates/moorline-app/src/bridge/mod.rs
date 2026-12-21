@@ -1,5 +1,5 @@
-//! The agent bridge seen from the app: serving the socket, and the handover a starting GUI asks
-//! of a headless instance.
+//! The agent bridge seen from the app: the socket `moorline-mcp` connects to (served by its
+//! `IpcServer`), the token, and the handover from a headless instance to a starting window.
 
 mod agent_bridge;
 

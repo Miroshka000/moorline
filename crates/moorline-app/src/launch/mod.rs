@@ -1,6 +1,7 @@
-//! Starting the process: the command line, the backend runtime, then the window or the
+//! Starting the process: the command line, the backend runtime, the core, then the window or the
 //! headless agent host.
 
+pub mod backends;
 mod core_source;
 mod gui;
 mod headless;

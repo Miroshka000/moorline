@@ -269,3 +269,22 @@ modes.auto_edits_text: Агенты читают и меняют файлы; к�
 modes.bypass_text: Агенты делают всё без вопросов; опасные действия по умолчанию всё равно спрашивают.
 hosts.changed_meanwhile: Хост изменился за это время; проверьте и сохраните снова
 import.proxy_command: "запускает ProxyCommand %{command}"
+known_hosts.title: Известные хосты
+known_hosts.refresh: Обновить
+known_hosts.empty: Доверенных ключей хостов пока нет
+known_hosts.loading: Загрузка…
+known_hosts.no_host: "—"
+known_hosts.address: Адрес
+known_hosts.host: Хост
+known_hosts.key_type: Тип ключа
+known_hosts.fingerprint: Отпечаток
+known_hosts.confirm_forget: "Забыть ключи %{endpoint}? При следующем подключении ключ спросят заново."
+known_hosts.forgotten: "Ключи %{endpoint} забыты"
+logs.placeholder: "Юнит или файл: nginx.service, /var/log/syslog"
+logs.show: Показать
+logs.refresh: Обновить
+logs.loading: Загрузка…
+logs.nothing: Пока ничего не прочитано
+logs.journal: Системный журнал
+logs.empty: Строк нет
+logs.bad_source: "Введите юнит systemd (nginx.service) или абсолютный путь (/var/log/syslog)"

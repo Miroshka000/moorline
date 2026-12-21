@@ -269,3 +269,22 @@ modes.auto_edits_text: Agents read and change files; commands and dangerous step
 modes.bypass_text: Agents do everything without asking; dangerous steps still ask by default.
 hosts.changed_meanwhile: The host changed meanwhile; check it and save again
 import.proxy_command: "runs ProxyCommand %{command}"
+known_hosts.title: Known hosts
+known_hosts.refresh: Refresh
+known_hosts.empty: No trusted host keys yet
+known_hosts.loading: Loading…
+known_hosts.no_host: "—"
+known_hosts.address: Address
+known_hosts.host: Host
+known_hosts.key_type: Key type
+known_hosts.fingerprint: Fingerprint
+known_hosts.confirm_forget: "Forget the keys of %{endpoint}? The next connection asks about its key again."
+known_hosts.forgotten: "Keys of %{endpoint} forgotten"
+logs.placeholder: "Unit or file: nginx.service, /var/log/syslog"
+logs.show: Show
+logs.refresh: Refresh
+logs.loading: Loading…
+logs.nothing: Nothing read yet
+logs.journal: System journal
+logs.empty: No lines
+logs.bad_source: "Type a systemd unit (nginx.service) or an absolute path (/var/log/syslog)"

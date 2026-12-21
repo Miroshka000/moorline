@@ -7,7 +7,7 @@
 use super::*;
 use crate::prefs::Prefs;
 use crate::settings_ui::SettingsView;
-use crate::workspace::PaneContent;
+use crate::workspace::{NextAgentMode, PaneContent, SplitRight, TogglePalette};
 use gpui::Focusable as _;
 use moorline_api::store::VaultStatus;
 use moorline_testkit::FAKE_MASTER_PASSWORD;
@@ -49,18 +49,19 @@ fn create_the_vault(app: &TestApp, cx: &mut VisualTestContext) {
     assert_eq!(app.fake.core.vault.status(), VaultStatus::Unlocked);
 }
 
-/// Steps 2–5: a click on web-1 in the host column opens its terminal, Ctrl/Cmd+D splits it,
-/// the palette finds web-2 by name and opens it, Ctrl/Cmd+1 goes back to web-1.
+/// Steps 2–5: a click on web-1 in the host column opens its terminal, Ctrl+Shift+D (Cmd+D)
+/// splits it, the palette (Ctrl+Shift+K, Cmd+K) finds web-2 by name and opens it, Ctrl/Cmd+1
+/// goes back to web-1. The terminal has the keyboard all along: these chords pass it by.
 fn open_split_and_switch(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     let live =
-        |cx: &mut VisualTestContext| active_pane_state(workspace, cx) == Some(PaneState::Live);
+        |cx: &mut VisualTestContext| active_pane_state(workspace, cx) == Some(ShellState::Running);
     assert!(
         click(cx, "sidebar-host-web-1"),
         "web-1 is in the host column"
     );
     assert!(settle(cx, live), "the terminal connects");
 
-    cx.simulate_keystrokes("secondary-d");
+    cx.simulate_keystrokes(keys_of::<SplitRight>());
     let split = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
             let tabs = workspace.read(cx).tabs();
@@ -70,7 +71,7 @@ fn open_split_and_switch(workspace: &Entity<Workspace>, cx: &mut VisualTestConte
     assert!(settle(cx, split), "the split adds a pane");
     assert!(settle(cx, live), "the new pane connects too");
 
-    cx.simulate_keystrokes("secondary-k");
+    cx.simulate_keystrokes(keys_of::<TogglePalette>());
     assert!(
         cx.read(|cx| workspace.read(cx).palette().is_some()),
         "the palette opens"
@@ -99,7 +100,7 @@ fn open_split_and_switch(workspace: &Entity<Workspace>, cx: &mut VisualTestConte
     assert!(settle(cx, on_web_1), "Ctrl/Cmd+1 selects the first tab");
 }
 
-/// Step 6: Ctrl/Cmd+Shift+A on web-1 (auto edits) asks before "no questions": "cancel" and Enter
+/// Step 6: Ctrl+Shift+A (Cmd+Shift+A) on web-1 (auto edits) asks before "no questions": "cancel" and Enter
 /// change nothing, only the confirm button does; the change is audited as the user's.
 fn switch_web_1_to_no_questions(
     app: &TestApp,
@@ -116,13 +117,13 @@ fn switch_web_1_to_no_questions(
     };
     assert!(settle(cx, pane_focused), "the terminal has the keyboard");
 
-    cx.simulate_keystrokes("secondary-shift-a");
+    cx.simulate_keystrokes(keys_of::<NextAgentMode>());
     assert!(has_dialog(cx), "a confirmation opens");
     assert!(click(cx, "confirm-cancel"), "\"cancel\" is drawn");
     assert!(settle(cx, |cx| !has_dialog(cx)), "cancel closes it");
     assert_eq!(host_mode(workspace, WEB_1, cx), Some(AgentMode::AutoEdits));
 
-    cx.simulate_keystrokes("secondary-shift-a");
+    cx.simulate_keystrokes(keys_of::<NextAgentMode>());
     assert!(has_dialog(cx));
     cx.simulate_keystrokes("enter");
     frame(cx);
@@ -132,7 +133,7 @@ fn switch_web_1_to_no_questions(
         "Enter does not loosen permissions"
     );
     if !has_dialog(cx) {
-        cx.simulate_keystrokes("secondary-shift-a");
+        cx.simulate_keystrokes(keys_of::<NextAgentMode>());
     }
     assert!(click(cx, "confirm-ok"), "the confirm button is drawn");
     assert!(
@@ -172,7 +173,7 @@ fn add_a_rule_in_the_settings(
     let settings = |cx: &mut VisualTestContext| -> Option<Entity<SettingsView>> {
         cx.read(|cx| match workspace.read(cx).tabs().active()?.focused()? {
             PaneContent::Settings(settings) => Some(settings.clone()),
-            PaneContent::Terminal(_) => None,
+            PaneContent::Terminal(_) | PaneContent::Page(_) => None,
         })
     };
     assert!(
@@ -183,7 +184,7 @@ fn add_a_rule_in_the_settings(
         settle(cx, |cx| cx.read(|cx| Prefs::agent(cx).is_some())),
         "agent settings load"
     );
-    cx.simulate_keystrokes("secondary-k");
+    cx.simulate_keystrokes(keys_of::<TogglePalette>());
     cx.simulate_input("rules");
     cx.simulate_keystrokes("enter");
     assert!(

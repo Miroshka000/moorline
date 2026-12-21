@@ -21,10 +21,13 @@ fn a_new_host_key_is_asked_and_trust_once_connects(cx: &mut TestAppContext) {
         "staging is in the host column"
     );
     assert!(settle(cx, has_dialog), "the host key question opens");
-    assert_eq!(active_pane_state(&workspace, cx), Some(PaneState::Opening));
+    assert_eq!(
+        active_pane_state(&workspace, cx),
+        Some(ShellState::Starting)
+    );
     assert!(click(cx, "host-key-once"), "\"only this time\" is drawn");
     let live =
-        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(PaneState::Live);
+        |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(ShellState::Running);
     assert!(settle(cx, live), "trusted once: the shell opens");
     assert!(!has_dialog(cx));
 }
@@ -42,7 +45,7 @@ fn a_rejected_host_key_fails_the_connection(cx: &mut TestAppContext) {
     let failed = |cx: &mut VisualTestContext| {
         matches!(
             active_pane_state(&workspace, cx),
-            Some(PaneState::Failed(_))
+            Some(ShellState::Failed { .. })
         )
     };
     assert!(settle(cx, failed), "a rejected key stops the connection");

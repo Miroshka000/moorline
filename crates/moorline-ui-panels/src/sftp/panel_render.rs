@@ -4,15 +4,17 @@ use super::panel::SftpPanel;
 use crate::actions::PANEL;
 use crate::common::{element_id, render_notice, small_button};
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window, div, px,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme, h_flex, v_flex};
 use moorline_api::sftp::ConflictPolicy;
 use rust_i18n::t;
 
-/// Height of the transfer queue under the panes.
+/// Height of the transfer queue under the panes, side by side and stacked.
 const QUEUE_HEIGHT: f32 = 170.;
+const STACKED_QUEUE_HEIGHT: f32 = 120.;
 
 impl Render for SftpPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -23,23 +25,43 @@ impl Render for SftpPanel {
             .bg(cx.theme().background)
             .children(render_notice(&self.notice, cx))
             .children(self.render_conflict(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_start()
-                    .child(div().flex_1().min_w_0().h_full().child(self.left.clone()))
-                    .child(div().w(px(1.)).h_full().bg(cx.theme().border))
-                    .child(div().flex_1().min_w_0().h_full().child(self.right.clone())),
-            )
+            .child(self.render_panes(cx))
             .child(
                 div()
-                    .h(px(QUEUE_HEIGHT))
+                    .h(px(if self.stacked {
+                        STACKED_QUEUE_HEIGHT
+                    } else {
+                        QUEUE_HEIGHT
+                    }))
                     .flex_none()
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .child(self.queue.clone()),
             )
+    }
+}
+
+impl SftpPanel {
+    /// Side by side (left, right), or stacked with the right pane on top.
+    fn render_panes(&self, cx: &Context<Self>) -> AnyElement {
+        let border = cx.theme().border;
+        if self.stacked {
+            return v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(div().flex_1().min_h_0().w_full().child(self.right.clone()))
+                .child(div().h(px(1.)).w_full().bg(border))
+                .child(div().flex_1().min_h_0().w_full().child(self.left.clone()))
+                .into_any_element();
+        }
+        h_flex()
+            .flex_1()
+            .min_h_0()
+            .items_start()
+            .child(div().flex_1().min_w_0().h_full().child(self.left.clone()))
+            .child(div().w(px(1.)).h_full().bg(border))
+            .child(div().flex_1().min_w_0().h_full().child(self.right.clone()))
+            .into_any_element()
     }
 }
 
