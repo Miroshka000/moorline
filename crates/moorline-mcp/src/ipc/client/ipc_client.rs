@@ -258,7 +258,7 @@ async fn send_hello<W: AsyncWrite + Unpin>(
         client: identity.name.clone(),
         bridge_version: identity.version.clone(),
     });
-    let sent = writer.send(&hello).await;
+    let sent = writer.send_secret(&hello).await;
     if let ClientFrame::Hello(hello) = &mut hello {
         hello.token.zeroize();
     }
