@@ -46,7 +46,9 @@ pub enum ProxySpec {
     Socks5(ProxyServer),
     /// HTTP `CONNECT`.
     Http(ProxyServer),
-    /// `ProxyCommand` — executed locally, stdio becomes the transport.
+    /// `ProxyCommand` — executed locally, stdio becomes the transport. `command` keeps the ssh
+    /// `%` tokens as written (an import never expands them); the connector expands `%h`, `%p`,
+    /// `%r` and `%%` for the hop right before running it, like `ssh`.
     Command {
         command: String,
     },

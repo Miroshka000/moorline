@@ -17,6 +17,11 @@ use tokio::sync::broadcast;
 
 /// Everything the app and the agent bridge need. Cheap to clone. Secret getters
 /// ([`crate::store::SecretSource`]) are deliberately absent: only `moorline-ssh` receives them.
+///
+/// Runtime: the backends need tokio (sockets, timers, spawned tasks). The app builds one
+/// multi-thread runtime, calls `moorline_core::open` inside it and keeps it entered on the UI
+/// thread (`Runtime::enter`) for as long as views live. A UI crate runs core futures on
+/// `tokio::runtime::Handle::current()`, taken when its view is created.
 #[derive(Clone)]
 pub struct Core {
     pub vault: Arc<dyn Vault>,

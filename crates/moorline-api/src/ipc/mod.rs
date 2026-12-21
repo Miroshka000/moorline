@@ -3,6 +3,8 @@
 //!
 //! Transport: newline-delimited JSON, at most [`MAX_FRAME_BYTES`] per line, over a local socket:
 //! - Unix: `$XDG_RUNTIME_DIR/moorline/agent.sock` (macOS: `~/Library/Application Support/moorline/agent.sock`), mode 0600.
+//!   Without `XDG_RUNTIME_DIR`: `<temp_dir>/moorline-<uid>/agent.sock`, the folder 0700 and owned
+//!   by the user. The socket's folder is Moorline's: agents never reach it (`LocalPathKind::Moorline`).
 //! - Windows: named pipe `\\.\pipe\moorline-agent-<user SID>`. The app creates it with
 //!   `FILE_FLAG_FIRST_PIPE_INSTANCE` and a DACL for the current user only, and refuses to serve if
 //!   the name is already taken. Before sending the token the bridge checks that the server process

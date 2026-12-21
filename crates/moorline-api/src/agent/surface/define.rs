@@ -39,6 +39,11 @@ macro_rules! agent_tools {
         }
 
         /// One method per [`ToolName`]. Implemented by `moorline-agent`.
+        ///
+        /// A call is cancelled by dropping its future at any `.await` (IPC `Cancel`, a bridge
+        /// that went away). The implementation then withdraws the approval the call waits for
+        /// (`Approver::withdraw(id, ApprovalOutcome::Cancelled)`, from `Drop`) and audits the
+        /// cancel itself.
         #[::async_trait::async_trait]
         pub trait AgentService: Send + Sync + 'static {
             $(

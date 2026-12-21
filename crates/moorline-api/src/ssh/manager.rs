@@ -24,6 +24,8 @@ pub trait SessionManager: Send + Sync + 'static {
     async fn connect(&self, host: HostId, opts: ConnectOptions) -> KResult<SessionLease>;
     /// End the session now for every holder (the user pressed Disconnect).
     async fn disconnect(&self, session: SessionId) -> KResult<()>;
+    /// Live sessions by `connected_at`, then id. A session `connect` returned stays listed until
+    /// its `SessionState::Disconnected`, also while it is `Reconnecting`.
     fn sessions(&self) -> Vec<SessionInfo>;
 
     async fn open_shell(&self, session: SessionId, pty: PtyRequest) -> KResult<ShellHandle>;
