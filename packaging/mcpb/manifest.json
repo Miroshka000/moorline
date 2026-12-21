@@ -1,0 +1,142 @@
+{
+  "manifest_version": "0.3",
+  "name": "moorline",
+  "display_name": "Moorline",
+  "version": "0.1.0-beta.1",
+  "description": "Work on your saved SSH servers from Claude: status, logs, commands, files, Docker, services and port forwards, with approvals in the Moorline app.",
+  "long_description": "Moorline is a native SSH/SFTP client. This extension is its MCP bridge: it lists the tools of the running Moorline app and forwards every call to it. Keys and passwords never leave the app; each host has an agent mode chosen by you (hidden, read-only, ask, auto-edits, no questions), and calls that need a human are approved in the Moorline window. If the app is not running, the bridge starts it in the background without a window, where every call that needs approval is refused. Requires the Moorline app, started at least once.",
+  "author": {
+    "name": "Moorline"
+  },
+  "license": "GPL-3.0-only",
+  "keywords": [
+    "ssh",
+    "sftp",
+    "servers",
+    "docker",
+    "systemd",
+    "devops"
+  ],
+  "server": {
+    "type": "binary",
+    "entry_point": "server/moorline-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/moorline-mcp",
+      "args": [],
+      "env": {},
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/moorline-mcp.exe"
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "hosts_list",
+      "description": "List saved hosts you may use: id, label, address, mode. Filter by tag or text."
+    },
+    {
+      "name": "host_status",
+      "description": "OS, uptime, load, memory, disks and whether docker/systemd exist. Start here."
+    },
+    {
+      "name": "exec",
+      "description": "Run a shell command. Long runs turn into a job (poll job_status); output keeps head and tail."
+    },
+    {
+      "name": "job_status",
+      "description": "Output and state of a background job. Pass stdout_next/stderr_next back to continue."
+    },
+    {
+      "name": "job_cancel",
+      "description": "Stop a background job and kill its remote processes."
+    },
+    {
+      "name": "fs_list",
+      "description": "List a remote directory, paged by cursor."
+    },
+    {
+      "name": "fs_read",
+      "description": "Read a remote file by lines; continue with next_cursor. sha256 is set when the whole file came back."
+    },
+    {
+      "name": "fs_write",
+      "description": "Write a remote file atomically. Pass expect_sha256 from fs_read to keep others' changes."
+    },
+    {
+      "name": "fs_op",
+      "description": "mkdir, remove, rename or chmod a remote path."
+    },
+    {
+      "name": "transfer",
+      "description": "Copy files between hosts, or between a host and this computer. Returns a transfer id."
+    },
+    {
+      "name": "transfer_status",
+      "description": "Progress of a transfer."
+    },
+    {
+      "name": "docker_ps",
+      "description": "Containers on a host; all=true includes stopped ones."
+    },
+    {
+      "name": "docker_logs",
+      "description": "Logs of a container: tail, since, grep."
+    },
+    {
+      "name": "docker_container_action",
+      "description": "start, stop, restart, pause, unpause or remove a container."
+    },
+    {
+      "name": "docker_images",
+      "description": "Images on a host."
+    },
+    {
+      "name": "docker_image_action",
+      "description": "pull, push, remove, tag, build or prune images."
+    },
+    {
+      "name": "docker_compose",
+      "description": "docker compose up, down, ps, logs, pull, restart or config in a project directory."
+    },
+    {
+      "name": "docker_image_transfer",
+      "description": "Copy an image to another host (docker save | docker load), no registry. Returns a job."
+    },
+    {
+      "name": "service_status",
+      "description": "State of a systemd unit and its recent log."
+    },
+    {
+      "name": "service_action",
+      "description": "start, stop, restart, reload, enable or disable a systemd unit."
+    },
+    {
+      "name": "logs",
+      "description": "journald (optionally one unit) or a log file: since, lines, grep."
+    },
+    {
+      "name": "forward_open",
+      "description": "Open a port forward (local, remote or SOCKS). It closes itself after ttl_minutes."
+    },
+    {
+      "name": "forward_list",
+      "description": "Port forwards you may see."
+    },
+    {
+      "name": "forward_close",
+      "description": "Close a port forward you opened."
+    },
+    {
+      "name": "audit_tail",
+      "description": "Recent agent actions from the audit log."
+    }
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32"
+    ]
+  }
+}

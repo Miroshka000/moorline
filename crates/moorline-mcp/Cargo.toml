@@ -11,17 +11,45 @@ publish = false
 name = "moorline-mcp"
 path = "src/main.rs"
 
+[lib]
+path = "src/lib.rs"
+
+# Plays the headless app itself when the bridge starts it, so it has its own `main`.
+[[test]]
+name = "launch"
+path = "tests/launch.rs"
+harness = false
+
 [dependencies]
 moorline-api = { path = "../moorline-api" }
 tokio.workspace = true
+tokio-util.workspace = true
+futures.workspace = true
 rmcp.workspace = true
-schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-anyhow.workspace = true
 dirs.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zeroize.workspace = true
 
-[lib]
-path = "src/lib.rs"
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+rmcp = { workspace = true, features = ["client"] }
+tempfile.workspace = true
