@@ -118,3 +118,40 @@ fn a_new_snippet_is_saved_and_can_be_pinned(cx: &mut TestAppContext) {
         host.pinned_snippets
     );
 }
+
+#[gpui::test]
+fn the_panel_of_all_hosts_pastes_but_never_runs(cx: &mut TestAppContext) {
+    let _tokio = enter_tokio();
+    init(cx);
+    let fake = FakeCore::builder().build();
+    let core = fake.core.clone();
+    let (view, cx) = open(cx, move |window, cx| {
+        SnippetsPanel::new(core, None, window, cx)
+    });
+    let pasted: Pasted = Rc::default();
+    let sink = pasted.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, event: &SnippetsEvent, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+        .detach();
+    });
+    wait_until(cx, "the demo snippets", |cx| {
+        view.read_with(cx, |view, _| !view.visible.is_empty())
+    });
+    select_named(cx, &view, "Restart nginx");
+    draw_both_themes(cx);
+    assert!(
+        !view.read_with(cx, |view, _| view.can_run()),
+        "no host, no run"
+    );
+    let list_focus = view.read_with(cx, |view, _| view.list_focus.clone());
+    cx.update(|window, cx| window.focus(&list_focus, cx));
+    cx.dispatch_action(RunSnippet);
+    let events = pasted.borrow().clone();
+    assert_eq!(events.len(), 1);
+    assert!(
+        matches!(&events[0], SnippetsEvent::Paste { run: false, .. }),
+        "{events:?}"
+    );
+}

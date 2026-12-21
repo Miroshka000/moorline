@@ -53,9 +53,13 @@ fn forgetting_asks_first_and_cancel_keeps_the_key(cx: &mut TestAppContext) {
 
     click(cx, "known-host-forget-0");
     draw(cx);
-    assert_eq!(view.read_with(cx, |view, _| view.confirm_forget), Some(0));
+    let asked = view.read_with(cx, |view, _| view.confirm_forget.clone());
+    assert_eq!(asked.map(|place| place.endpoint), Some(first.clone()));
     click(cx, "known-host-forget-confirm-no");
-    assert_eq!(view.read_with(cx, |view, _| view.confirm_forget), None);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.confirm_forget.clone()),
+        None
+    );
     assert_eq!(endpoints(cx, &view).len(), DEMO_KEYS);
 
     click(cx, "known-host-forget-0");
@@ -80,9 +84,14 @@ fn arrows_and_delete_ask_about_the_selected_key(cx: &mut TestAppContext) {
     let focus = view.read_with(cx, |view, _| view.list_focus.clone());
     cx.update(|window, cx| window.focus(&focus, cx));
     cx.simulate_keystrokes("down down delete");
-    assert_eq!(view.read_with(cx, |view, _| view.confirm_forget), Some(1));
+    let second = endpoints(cx, &view)[1].clone();
+    let asked = view.read_with(cx, |view, _| view.confirm_forget.clone());
+    assert_eq!(asked.map(|place| place.endpoint), Some(second));
     cx.simulate_keystrokes("escape");
-    assert_eq!(view.read_with(cx, |view, _| view.confirm_forget), None);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.confirm_forget.clone()),
+        None
+    );
 }
 
 #[gpui::test]
@@ -100,4 +109,27 @@ fn a_locked_vault_empties_the_list_and_unlocking_fills_it(cx: &mut TestAppContex
     wait_until(cx, "the keys come back", |cx| {
         endpoints(cx, &view).len() == DEMO_KEYS
     });
+}
+
+#[gpui::test]
+fn a_reload_between_the_question_and_the_answer_forgets_the_asked_place(cx: &mut TestAppContext) {
+    let _tokio = enter_tokio();
+    let (fake, view, cx) = panel(cx);
+    let second = endpoints(cx, &view)[1].clone();
+    click(cx, "known-host-forget-1");
+    // Another key lands first in the list (a new trust), the rows move down.
+    let known = fake.core.known_hosts.clone();
+    let mut early = view.read_with(cx, |view, _| view.entries[0].clone());
+    early.host = None;
+    early.endpoint = "0.0.0.0:22".to_owned();
+    crate::test_support::on_tokio(async move { known.save(early).await }).expect("saved");
+    view.update(cx, |view, cx| view.reload(cx));
+    wait_until(cx, "the new row", |cx| {
+        endpoints(cx, &view).len() == DEMO_KEYS + 1
+    });
+    click(cx, "known-host-forget-confirm-yes");
+    wait_until(cx, "the asked place is gone", |cx| {
+        !endpoints(cx, &view).contains(&second)
+    });
+    assert!(endpoints(cx, &view).contains(&"0.0.0.0:22".to_owned()));
 }

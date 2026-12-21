@@ -1,6 +1,6 @@
 //! Drawing the known hosts page: a header, the column titles and one row per key.
 
-use super::view::KnownHostsPanel;
+use super::view::{KnownHostsPanel, Place};
 use crate::common::{
     confirm_row, element_id, empty_state, header, muted, render_notice, small_button,
 };
@@ -130,7 +130,8 @@ impl KnownHostsPanel {
         entry: &KnownHost,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if self.confirm_forget != Some(index) {
+        let place = Place::of(entry);
+        if self.confirm_forget.as_ref() != Some(&place) || !self.is_first_of(index, &place) {
             return None;
         }
         let question = t!("known_hosts.confirm_forget", endpoint = entry.endpoint).into_owned();
@@ -138,7 +139,7 @@ impl KnownHostsPanel {
             "known-host-forget-confirm",
             question,
             t!("common.delete").into_owned(),
-            cx.listener(move |this, _, _, cx| this.forget(index, cx)),
+            cx.listener(move |this, _, _, cx| this.forget(place.clone(), cx)),
             cx.listener(|this, _, _, cx| {
                 this.confirm_forget = None;
                 cx.notify();
@@ -172,4 +173,14 @@ fn row_frame() -> Div {
 
 fn fixed(width: f32) -> Div {
     div().w(px(width)).flex_none().min_w_0()
+}
+
+impl KnownHostsPanel {
+    /// Whether `index` is the first row of `place` (a place with several key types asks once).
+    fn is_first_of(&self, index: usize, place: &Place) -> bool {
+        self.entries
+            .iter()
+            .position(|entry| Place::of(entry) == *place)
+            == Some(index)
+    }
 }

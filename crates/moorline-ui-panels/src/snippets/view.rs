@@ -42,7 +42,7 @@ pub struct SnippetsPanel {
     pub(super) focus: FocusHandle,
     pub(super) list_focus: FocusHandle,
     pub(super) host: Option<Host>,
-    host_id: Option<HostId>,
+    pub(super) host_id: Option<HostId>,
     pub(super) snippets: Vec<Snippet>,
     /// Indices into `snippets` that match the search, pinned first.
     pub(super) visible: Vec<usize>,

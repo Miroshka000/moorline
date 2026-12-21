@@ -10,6 +10,24 @@ use moorline_api::model::{Host, KnownHost};
 use rust_i18n::t;
 use std::collections::HashMap;
 
+/// Where a key is trusted: the saved host (if any) and the address, as `KnownHosts::remove`
+/// takes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub host: Option<HostId>,
+    pub endpoint: String,
+}
+
+impl Place {
+    /// The place of `entry`.
+    pub fn of(entry: &KnownHost) -> Self {
+        Self {
+            host: entry.host,
+            endpoint: entry.endpoint.clone(),
+        }
+    }
+}
+
 /// Every trusted host key (`KnownHosts::list`): address, saved host, key type and fingerprint.
 /// Forgetting a place asks first; the next connection to it asks about its key again.
 pub struct KnownHostsPanel {
@@ -22,8 +40,8 @@ pub struct KnownHostsPanel {
     pub(super) labels: HashMap<HostId, String>,
     pub(super) loaded: bool,
     pub(super) cursor: Option<usize>,
-    /// The row waiting for "forget this key?".
-    pub(super) confirm_forget: Option<usize>,
+    /// The place waiting for "forget its keys?": a reload may move rows, the place stays.
+    pub(super) confirm_forget: Option<Place>,
     pub(super) notice: Option<Notice>,
     /// Bumped on every reload, so a slow answer never overwrites a newer one.
     generation: u64,
@@ -105,7 +123,8 @@ impl KnownHostsPanel {
                 self.labels = hosts.into_iter().map(|h| (h.id, h.label)).collect();
                 self.entries = entries;
                 self.cursor = self.cursor.filter(|at| *at < self.entries.len());
-                self.confirm_forget = self.confirm_forget.filter(|at| *at < self.entries.len());
+                let listed = |place: &Place| self.entries.iter().any(|e| Place::of(e) == *place);
+                self.confirm_forget = self.confirm_forget.take().filter(listed);
             }
             Err(error) => {
                 self.entries.clear();
@@ -133,28 +152,25 @@ impl KnownHostsPanel {
             .map(String::as_str)
     }
 
-    /// Asks "forget this key?" under the row at `index`.
+    /// Asks "forget its keys?" about the place of the row at `index`.
     pub(super) fn ask_forget(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.entries.len() {
+        if let Some(entry) = self.entries.get(index) {
             self.cursor = Some(index);
-            self.confirm_forget = Some(index);
+            self.confirm_forget = Some(Place::of(entry));
             cx.notify();
         }
     }
 
-    /// Forgets every key of the row's place (`KnownHosts::remove`), then reloads.
-    pub(super) fn forget(&mut self, index: usize, cx: &mut Context<Self>) {
+    /// Forgets every key of `place` (`KnownHosts::remove`), then reloads.
+    pub(super) fn forget(&mut self, place: Place, cx: &mut Context<Self>) {
         self.confirm_forget = None;
-        let Some(entry) = self.entries.get(index).cloned() else {
-            return;
-        };
         let known = self.core.known_hosts.clone();
-        let (host, endpoint) = (entry.host, entry.endpoint.clone());
+        let (host, endpoint) = (place.host, place.endpoint.clone());
         let work = async move { known.remove(host, &endpoint).await };
         self.runtime.run(cx, work, move |this, result, cx| {
             this.notice = Some(match result {
                 Ok(()) => Notice::info(
-                    t!("known_hosts.forgotten", endpoint = entry.endpoint).into_owned(),
+                    t!("known_hosts.forgotten", endpoint = place.endpoint).into_owned(),
                 ),
                 Err(error) => Notice::error(&error),
             });

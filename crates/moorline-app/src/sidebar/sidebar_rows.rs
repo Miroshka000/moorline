@@ -21,14 +21,16 @@ const HEADING_INDENT: (f32, f32) = (8., 12.);
 
 impl HostSidebar {
     /// A group heading and its hosts; `None` when a group around it is folded. While a search
-    /// or tag filter is on, nothing is folded.
+    /// or tag filter is on, or the column is folded to icons, no group is folded.
     pub(super) fn render_section(
         &self,
         section: HostSection,
         filtering: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let folded = |group: Option<GroupId>| !filtering && self.folded.contains(&group);
+        // The folded column has no headings to unfold a group with: it lists every host.
+        let folded =
+            |group: Option<GroupId>| !filtering && !self.collapsed && self.folded.contains(&group);
         if section.ancestors.iter().any(|g| folded(Some(*g))) {
             return None;
         }
@@ -63,8 +65,10 @@ impl HostSidebar {
             section.title.clone()
         };
         let indent = HEADING_INDENT.0 + HEADING_INDENT.1 * section.depth as f32;
+        let selector = format!("sidebar-group-{title}");
         h_flex()
             .id(group_element_id(group))
+            .debug_selector(move || selector)
             .gap_1()
             .pl(px(indent))
             .pr_2()

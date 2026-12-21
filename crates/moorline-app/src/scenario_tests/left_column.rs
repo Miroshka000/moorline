@@ -96,6 +96,14 @@ fn a_page_opens_once_and_the_column_highlights_it(cx: &mut TestAppContext) {
 fn the_folded_column_keeps_pages_and_hosts_one_click_away(cx: &mut TestAppContext) {
     let (app, workspace, cx) = open_workspace(cx);
     let _entered = app.runtime.enter();
+    assert!(
+        click(cx, "sidebar-group-Production"),
+        "the group heading is drawn"
+    );
+    assert!(
+        bounds(cx, "sidebar-host-web-1").is_none(),
+        "a folded group hides its hosts"
+    );
     cx.simulate_keystrokes(keys_of::<ToggleSidebar>());
     let folded = |cx: &mut VisualTestContext| {
         cx.read(|cx| workspace.read(cx).sidebar().read(cx).is_collapsed())
@@ -104,6 +112,7 @@ fn the_folded_column_keeps_pages_and_hosts_one_click_away(cx: &mut TestAppContex
     assert!(click(cx, "section-sftp"), "pages are icons");
     let sftp = PageKind::Section(Section::Sftp);
     assert!(settle(cx, |cx| page_tabs(&workspace, cx) == [sftp]));
+    // Folded to icons there are no headings to unfold with: every host shows.
     open_web_1(&workspace, cx);
     assert!(click(cx, "sidebar-collapse"), "the fold button is drawn");
     assert!(settle(cx, |cx| !folded(cx)), "the button unfolds it");
@@ -170,7 +179,7 @@ fn a_snippet_from_its_page_goes_to_the_last_terminal(cx: &mut TestAppContext) {
     snippets.update(cx, |_, cx| {
         cx.emit(SnippetsEvent::Paste {
             text: "echo from-the-snippets-page".to_owned(),
-            run: true,
+            run: false,
         })
     });
     let back = |cx: &mut VisualTestContext| {

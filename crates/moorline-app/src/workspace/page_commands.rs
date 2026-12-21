@@ -22,11 +22,11 @@ impl Workspace {
         self.open_tab(PaneContent::Page(page), window, cx);
     }
 
-    /// The SFTP page with this computer on the left and `host` on the right: the host of the
-    /// last terminal when `None`. An open SFTP page is pointed at the host.
+    /// The SFTP page with this computer on the left and `host` on the right (the host of the
+    /// last terminal when `None`). An open SFTP page is selected; an explicit `host` (the host
+    /// menu's "SFTP") is put on its right, a click on the page keeps what the user chose there.
     pub fn open_sftp(&mut self, host: Option<HostId>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
-        let host = host.or_else(|| self.context_host(cx));
         let kind = PageKind::Section(Section::Sftp);
         if self.select_page(kind, window, cx) {
             let panel = self
@@ -40,6 +40,7 @@ impl Workspace {
             }
             return;
         }
+        let host = host.or_else(|| self.context_host(cx));
         let core = Services::core(cx);
         let panel = cx.new(|cx| SftpPanel::new(core, None, host, window, cx));
         self.open_tab(PaneContent::Page(Page::new(kind, panel)), window, cx);

@@ -63,6 +63,12 @@ pub async fn serve_gui(agent: Arc<dyn AgentService>, config_dir: PathBuf, contro
             return;
         }
     };
+    // A takeover from a headless instance may take minutes; a token rotated in the meantime is
+    // the one bridges present now.
+    match AgentToken::load(&config_dir).await {
+        Ok(token) => server.control().set_token(token),
+        Err(error) => tracing::warn!(%error, "the bridge token could not be read again"),
+    }
     if control.server.set(server.control()).is_err() {
         tracing::warn!("the agent bridge was started twice; the second one stops");
         return;

@@ -57,11 +57,10 @@ impl HostDirectory {
             hosts: Vec::new(),
             groups: Vec::new(),
             snippets: Vec::new(),
-            sessions: HashMap::new(),
+            sessions: best_states(&Services::global(cx).core.sessions.sessions()),
             _loading: None,
             _events: events,
         };
-        directory.refresh_sessions(cx);
         directory.reload(cx);
         directory
     }

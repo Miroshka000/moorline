@@ -91,11 +91,11 @@ impl SnippetsPanel {
                     .tooltip(t!("snippets.paste_hint").into_owned())
                     .on_click(cx.listener(|this, _, _, cx| this.paste(false, cx))),
             )
-            .child(
+            .children(self.can_run().then(|| {
                 small_button("snippet-run", t!("snippets.run").into_owned())
                     .tooltip(t!("snippets.run_hint").into_owned())
-                    .on_click(cx.listener(|this, _, _, cx| this.paste(true, cx))),
-            )
+                    .on_click(cx.listener(|this, _, _, cx| this.paste(true, cx)))
+            }))
             .children(self.render_manage_buttons(id, cx))
             .into_any_element()
     }
