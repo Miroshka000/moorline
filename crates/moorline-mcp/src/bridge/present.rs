@@ -34,6 +34,11 @@ pub(super) fn builtin_catalog() -> Vec<CatalogEntry> {
 const NOBODY_TO_APPROVE: &str = "nobody could approve this call: Moorline runs in the \
 background without its window. Ask the user to open the Moorline app, then call again";
 
+/// What `vault_locked` means to the model: the app cannot tell it whether the vault is locked or
+/// was never created (first start), and both need the user at the app.
+const VAULT_NOT_OPEN: &str = "the Moorline vault is locked or not created yet. Ask the user to \
+open the Moorline app and unlock the vault (or create it, on the first start), then call again";
+
 pub(super) fn call_result(answer: Answer) -> CallToolResult {
     match answer.outcome {
         Ok(Value::Null) => CallToolResult::success(vec![ContentBlock::text(r#"{"ok":true}"#)]),
@@ -41,6 +46,7 @@ pub(super) fn call_result(answer: Answer) -> CallToolResult {
         Err(error) => {
             let message = match error {
                 KError::UserDenied if answer.headless => NOBODY_TO_APPROVE.to_owned(),
+                KError::VaultLocked => VAULT_NOT_OPEN.to_owned(),
                 _ => error.to_string(),
             };
             CallToolResult::error(vec![ContentBlock::text(error_json(&error, message))])
@@ -121,14 +127,29 @@ mod tests {
         assert_eq!(body["kind"], "user_denied");
         assert_eq!(body["message"], NOBODY_TO_APPROVE);
         let other = call_result(Answer {
-            outcome: Err(KError::VaultLocked),
+            outcome: Err(KError::Timeout { secs: 5 }),
             headless: true,
         });
         let body: Value = serde_json::from_str(text(&other)).unwrap();
         assert_eq!(
-            body["message"], "vault is locked",
+            body["message"], "timed out after 5s",
             "other errors stay as they are"
         );
+    }
+
+    #[test]
+    fn a_locked_vault_may_also_be_one_not_created_yet() {
+        for headless in [false, true] {
+            let locked = call_result(Answer {
+                outcome: Err(KError::VaultLocked),
+                headless,
+            });
+            let body: Value = serde_json::from_str(text(&locked)).unwrap();
+            assert_eq!(body["kind"], "vault_locked");
+            let message = body["message"].as_str().unwrap();
+            assert!(message.contains("not created yet"), "{message}");
+            assert!(message.contains("open the Moorline app"), "{message}");
+        }
     }
 
     #[test]
