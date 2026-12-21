@@ -89,10 +89,19 @@ fn read(path: &Path) -> CResult<Settings> {
     Ok(settings)
 }
 
-/// Keeps a file that is not TOML as `settings.toml.broken`, so the next save does not overwrite
-/// the user's text.
+/// How many set-aside copies are kept apart before the last name is reused.
+const MAX_SET_ASIDE: u32 = 100;
+
+/// Keeps a file that is not TOML as `settings.toml.broken` (`.broken.1`, `.broken.2`, … when
+/// that is taken), so neither the next save nor a later broken file overwrites the user's text.
 fn set_aside(path: &Path) {
-    let aside = path.with_extension("toml.broken");
+    let aside = (0..MAX_SET_ASIDE)
+        .map(|n| match n {
+            0 => path.with_extension("toml.broken"),
+            n => path.with_extension(format!("toml.broken.{n}")),
+        })
+        .find(|candidate| !candidate.exists())
+        .unwrap_or_else(|| path.with_extension(format!("toml.broken.{MAX_SET_ASIDE}")));
     match std::fs::rename(path, &aside) {
         Ok(()) => {
             tracing::warn!(kept = %aside.display(), "settings.toml is not TOML: using the defaults")
@@ -139,8 +148,24 @@ fn write(path: &Path, settings: &Settings) -> CResult<()> {
         std::io::Write::write_all(&mut file, text.as_bytes())?;
         file.sync_all()
     });
-    written.map_err(|e| ConfigError::file(&temp, &e))?;
-    std::fs::rename(&temp, path).map_err(|e| ConfigError::file(path, &e))
+    let replaced = written
+        .map_err(|e| ConfigError::file(&temp, &e))
+        .and_then(|()| std::fs::rename(&temp, path).map_err(|e| ConfigError::file(path, &e)));
+    if replaced.is_err() {
+        remove_temp(&temp);
+    }
+    replaced
+}
+
+/// Removes the temp file of a failed save: every failure would otherwise leave one behind.
+fn remove_temp(temp: &Path) {
+    match std::fs::remove_file(temp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            tracing::warn!(%error, file = %temp.display(), "could not remove a temp file")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +184,37 @@ mod tests {
         assert_eq!(settings.terminal_font_size, default_size);
         rejected.sort();
         assert_eq!(rejected, ["accent", "terminal_font_size"]);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        // A folder in the file's place: the rename over it fails on every OS.
+        std::fs::create_dir(&path).unwrap();
+        assert!(write(&path, &Settings::default()).is_err());
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from(SETTINGS_FILE_NAME)]);
+    }
+
+    #[test]
+    fn every_broken_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        for text in ["first [broken", "second [broken"] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(read(&path).unwrap(), Settings::default());
+            assert!(!path.exists());
+        }
+        let first = std::fs::read_to_string(path.with_extension("toml.broken")).unwrap();
+        let second = std::fs::read_to_string(path.with_extension("toml.broken.1")).unwrap();
+        assert_eq!(
+            (first.as_str(), second.as_str()),
+            ("first [broken", "second [broken")
+        );
     }
 
     #[test]

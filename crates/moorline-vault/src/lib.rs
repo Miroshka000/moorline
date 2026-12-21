@@ -11,7 +11,8 @@
 //!   in `meta`; appends run in `BEGIN IMMEDIATE`, so the GUI and a headless instance can share it.
 //! - `add_identity` reads OpenSSH, PEM and PPK private keys; `generate_key` makes ed25519 keys.
 //!
-//! The stores are async; SQLite, Argon2 and keyring calls run on blocking threads.
+//! The stores are async; SQLite and Argon2 run on blocking threads, keyring calls on their own
+//! thread with a timeout.
 
 mod audit;
 mod config;

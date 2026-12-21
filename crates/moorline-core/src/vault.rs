@@ -3,7 +3,7 @@
 use moorline_api::KResult;
 use moorline_api::event::CoreEvent;
 use moorline_api::store::{Vault, VaultStatus};
-use moorline_vault::{DeviceKeyStore, KdfParams, VaultConfig, VaultParts};
+use moorline_vault::{DEVICE_KEY_TIMEOUT, DeviceKeyStore, KdfParams, VaultConfig, VaultParts};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -21,14 +21,16 @@ pub(crate) async fn open_vault(
         events: events.clone(),
         kdf,
         device_keys,
+        device_key_timeout: DEVICE_KEY_TIMEOUT,
     })
     .await?;
     unlock_from_keyring(parts.vault.as_ref()).await;
     Ok(parts)
 }
 
-/// A keyring that fails only leaves the vault locked: the window can still ask for the master
-/// password, and a headless host answers `VaultLocked` until it does.
+/// A keyring that fails, or does not answer in [`DEVICE_KEY_TIMEOUT`], only leaves the vault
+/// locked: the window can still ask for the master password, and a headless host answers
+/// `VaultLocked` until it does.
 async fn unlock_from_keyring(vault: &dyn Vault) {
     if vault.status() != VaultStatus::Locked {
         return;

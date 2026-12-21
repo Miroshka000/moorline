@@ -21,6 +21,8 @@ tracing.workspace = true
 async-trait.workspace = true
 
 [dev-dependencies]
+# `start_paused`: a hanging keyring test skips the keyring timeout instead of sleeping through it.
+tokio = { workspace = true, features = ["test-util"] }
 moorline-testkit = { path = "../moorline-testkit" }
 tempfile.workspace = true
 serde_json.workspace = true

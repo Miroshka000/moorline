@@ -10,7 +10,9 @@ use moorline_api::store::{Vault, VaultStatus};
 
 /// Lock state machine. `unlock(…, remember_on_device)` saves the vault key in the device key
 /// store when `true` and forgets a saved one when `false`; a failing keyring only logs a warning,
-/// the vault stays unlocked. `lock` on a locked vault does nothing.
+/// the vault stays unlocked. Every keyring call waits at most `VaultConfig::device_key_timeout`:
+/// `unlock_from_keyring` then fails with `Io` and the vault stays locked. `lock` on a locked
+/// vault does nothing.
 #[async_trait]
 impl Vault for SqliteVault {
     fn status(&self) -> VaultStatus {
@@ -42,7 +44,8 @@ impl Vault for SqliteVault {
             return Ok(true);
         }
         let (db, keys, epoch) = (self.db(), self.device_keys(), self.epoch());
-        let Some(cipher) = blocking(move || device_unlock::load(&db, keys.as_ref())).await? else {
+        let load = move || device_unlock::load(&db, keys.as_ref());
+        let Some(cipher) = self.keyring().run(load).await? else {
             return Ok(false);
         };
         self.set_unlocked(cipher, epoch)?;
@@ -78,9 +81,10 @@ impl SqliteVault {
         let Opened { cipher, vault_id } = opened;
         self.set_unlocked(cipher.clone(), epoch)?;
         let keys = self.device_keys();
-        let remembered =
-            blocking(move || device_unlock::remember(keys.as_ref(), &vault_id, &cipher, remember))
-                .await;
+        let remembered = self
+            .keyring()
+            .run(move || device_unlock::remember(keys.as_ref(), &vault_id, &cipher, remember))
+            .await;
         if let Err(error) = remembered {
             tracing::warn!(%error, remember, "could not update the key remembered on this device");
         }

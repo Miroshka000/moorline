@@ -1,7 +1,7 @@
 use crate::config::{KdfParams, VaultConfig};
 use crate::crypto::RecordCipher;
 use crate::db::{Db, blocking};
-use crate::device_keys::DeviceKeyStore;
+use crate::device_keys::{DeviceKeyStore, KeyringCalls};
 use crate::error::{VResult, VaultError};
 use moorline_api::event::CoreEvent;
 use moorline_api::store::VaultStatus;
@@ -30,6 +30,7 @@ pub(crate) struct SqliteVault {
     events: broadcast::Sender<CoreEvent>,
     kdf: KdfParams,
     device_keys: Arc<dyn DeviceKeyStore>,
+    keyring: KeyringCalls,
 }
 
 impl SqliteVault {
@@ -45,6 +46,7 @@ impl SqliteVault {
             events: config.events,
             kdf: config.kdf,
             device_keys: config.device_keys,
+            keyring: KeyringCalls::new(config.device_key_timeout),
         }
     }
 
@@ -91,6 +93,11 @@ impl SqliteVault {
 
     pub(super) fn device_keys(&self) -> Arc<dyn DeviceKeyStore> {
         Arc::clone(&self.device_keys)
+    }
+
+    /// Where the device key store calls run, with their timeout.
+    pub(super) fn keyring(&self) -> &KeyringCalls {
+        &self.keyring
     }
 
     pub(super) fn epoch(&self) -> u64 {
