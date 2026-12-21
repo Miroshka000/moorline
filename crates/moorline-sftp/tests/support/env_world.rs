@@ -84,7 +84,7 @@ impl EnvWorld {
 
     /// A fresh `p2-` folder under `/tmp` on `host`, for one test.
     pub async fn scratch(&self, fs: &dyn RemoteFs, name: &str) -> String {
-        let dir = format!("/tmp/p2-{name}-{}", uuid_like());
+        let dir = format!("/tmp/r3-sftp-{name}-{}", uuid_like());
         fs.mkdir(&dir, true).await.unwrap();
         dir
     }

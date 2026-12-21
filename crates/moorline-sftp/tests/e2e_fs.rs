@@ -1,6 +1,6 @@
 //! e2e of `SftpFs` against OpenSSH (target-a of the docker testenv, `internal-sftp`): the
 //! `remote_fs` conformance suite and a recursive remove next to a symlink that points outward.
-//! Everything lives in `/tmp/p2-*` folders that the tests remove.
+//! Everything lives in `/tmp/r3-sftp-*` folders that the tests remove.
 //!
 //!   docker compose -f testenv/docker-compose.yml up -d --build --wait
 //!   MOORLINE_TESTENV_PROJECT=<project> cargo test -p moorline-sftp -- --ignored
