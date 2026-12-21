@@ -28,7 +28,7 @@ use moorline_api::KResult;
 use moorline_api::agent::{AgentMode, CallContext, ExecReq, ExecResult};
 use moorline_api::ids::HostId;
 use moorline_testkit::{FakeCore, VaultStart};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
@@ -37,6 +37,11 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Simulated time between two frames.
 const FRAME_TIME: Duration = Duration::from_millis(50);
 
+/// One window at a time: the UI language (`rust_i18n`) is global to the process, every window
+/// sets it when it opens and a test changes it, so windows of parallel tests would redraw each
+/// other's texts between a test's frames.
+static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 /// The app's window on a fake core, with what tests reach into.
 struct TestApp {
     fake: FakeCore,
@@ -44,10 +49,16 @@ struct TestApp {
     shell: Entity<AppShell>,
     interaction: Arc<InteractionBroker>,
     _dirs: tempfile::TempDir,
+    // Last field: released after the backend runtime has shut down.
+    _one_window: MutexGuard<'static, ()>,
 }
 
 /// Opens the window on a fake core whose vault starts as `start`.
 fn open_app(cx: &mut TestAppContext, start: VaultStart) -> (TestApp, &mut VisualTestContext) {
+    // A test that failed while holding the lock leaves nothing behind that matters here.
+    let one_window = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -85,6 +96,7 @@ fn open_app(cx: &mut TestAppContext, start: VaultStart) -> (TestApp, &mut Visual
         shell: shell.expect("the window built its shell"),
         interaction,
         _dirs: dirs,
+        _one_window: one_window,
     };
     (app, window)
 }
@@ -171,9 +183,16 @@ fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<P
     cx.debug_bounds(selector)
 }
 
-/// Clicks the element drawn with `selector`; `false` if it is not drawn.
+/// Clicks the element drawn with `selector` as soon as it is drawn: what the window shows comes
+/// from the backend runtime in its own time, as for a person waiting for the list to appear.
+/// `false` if it is never drawn.
 fn click(cx: &mut VisualTestContext, selector: &'static str) -> bool {
-    let Some(bounds) = bounds(cx, selector) else {
+    let mut drawn = None;
+    settle(cx, |cx| {
+        drawn = cx.debug_bounds(selector);
+        drawn.is_some()
+    });
+    let Some(bounds) = drawn else {
         return false;
     };
     click_at(cx, bounds.center());
