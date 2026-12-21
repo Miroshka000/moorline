@@ -1,19 +1,22 @@
 //! `advance` speed: 50 MB of typical output in `ADVANCE_CHUNK_BYTES` chunks within 2 s.
 //! Timing means something only in release, so the test exists only there: a debug build has
 //! nothing to run, rather than a test that passes without measuring.
+//! The clock is the thread's CPU time, so time the scheduler gave to other processes does not
+//! count, and the median of several runs must fit, not the luckiest one (TERM-1).
 //! `cargo test -p moorline-term --release --test throughput -- --ignored --nocapture`.
 #![cfg(not(debug_assertions))]
 
+use cpu_time::ThreadTime;
 use moorline_api::term::{ADVANCE_CHUNK_BYTES, TermSize, TerminalFactory};
 use moorline_term::WeztermTerminals;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TOTAL_BYTES: usize = 50 * 1000 * 1000;
 const BUDGET: Duration = Duration::from_secs(2);
 /// The scrollback the app gives every terminal.
 const SCROLLBACK_LINES: usize = 100_000;
-/// The best of a few runs counts: other processes on a busy machine only ever slow it down.
-const RUNS: usize = 3;
+/// Runs measured; their median counts.
+const RUNS: usize = 5;
 
 /// Coloured log lines, `ls --color` rows, Cyrillic and CJK text, plain lines.
 fn sample_output(total: usize) -> Vec<u8> {
@@ -48,7 +51,7 @@ fn feed_all(output: &[u8]) -> Duration {
         cell_height_px: 16,
     };
     let mut terminal = WeztermTerminals::new().create(size, SCROLLBACK_LINES);
-    let started = Instant::now();
+    let started = ThreadTime::now();
     for chunk in output.chunks(ADVANCE_CHUNK_BYTES) {
         assert!(terminal.advance(chunk).is_empty());
     }
@@ -61,16 +64,17 @@ fn feed_all(output: &[u8]) -> Duration {
 #[ignore = "timing: run with --release -- --ignored"]
 fn advance_50_mb_in_chunks_within_two_seconds() {
     let output = sample_output(TOTAL_BYTES);
-    let runs: Vec<Duration> = (0..RUNS).map(|_| feed_all(&output)).collect();
-    let best = runs.iter().min().copied().unwrap_or(Duration::MAX);
-    let mib_per_s = output.len() as f64 / 1_048_576.0 / best.as_secs_f64();
+    let mut runs: Vec<Duration> = (0..RUNS).map(|_| feed_all(&output)).collect();
+    runs.sort();
+    let median = runs[RUNS / 2];
+    let mib_per_s = output.len() as f64 / 1_048_576.0 / median.as_secs_f64();
     eprintln!(
-        "advance: {} bytes, runs {runs:?}, best {best:?} ({mib_per_s:.1} MiB/s)",
+        "advance: {} bytes, CPU time of runs {runs:?}, median {median:?} ({mib_per_s:.1} MiB/s)",
         output.len()
     );
     assert!(
-        best < BUDGET,
-        "best of {RUNS}: {best:?} for {} bytes",
+        median < BUDGET,
+        "median of {RUNS}: {median:?} for {} bytes",
         output.len()
     );
 }

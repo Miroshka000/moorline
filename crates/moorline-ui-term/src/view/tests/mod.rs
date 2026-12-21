@@ -114,4 +114,5 @@ mod probe_shells;
 mod questions;
 mod scrolling;
 mod search;
+mod theme_colours;
 mod tui;
