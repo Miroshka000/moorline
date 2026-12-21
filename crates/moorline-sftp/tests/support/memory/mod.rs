@@ -8,6 +8,7 @@ mod tree;
 pub use tree::{NodeKind, Tree};
 
 use handler::MemoryHandler;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -16,6 +17,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 pub struct MemoryServer {
     tree: Arc<Mutex<Tree>>,
     openssh: bool,
+    oversized_reads: Arc<AtomicBool>,
 }
 
 impl MemoryServer {
@@ -24,6 +26,7 @@ impl MemoryServer {
         Self {
             tree: Arc::new(Mutex::new(Tree::new(user))),
             openssh: true,
+            oversized_reads: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -40,8 +43,24 @@ impl MemoryServer {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let handler = MemoryHandler::new(Arc::clone(&self.tree), self.openssh);
+        let handler = MemoryHandler::new(
+            Arc::clone(&self.tree),
+            self.openssh,
+            Arc::clone(&self.oversized_reads),
+        );
         russh_sftp::server::run(stream, handler).await;
+    }
+
+    /// From now on every read is answered with more bytes than asked (the file's next bytes, or
+    /// filler at its end), like a broken server.
+    pub fn send_oversized_reads(&self) {
+        self.oversized_reads.store(true, Ordering::SeqCst);
+    }
+
+    /// The tree's name for the raw bytes of a name that need not be UTF-8: listings send it
+    /// back as exactly these bytes.
+    pub fn name_from_bytes(bytes: &[u8]) -> String {
+        handler::name_from_bytes(bytes)
     }
 
     pub fn tree(&self) -> MutexGuard<'_, Tree> {

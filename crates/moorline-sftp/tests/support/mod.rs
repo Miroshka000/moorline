@@ -10,4 +10,5 @@ pub mod memory;
 pub mod rss;
 pub mod served;
 pub mod testenv;
+pub mod transfers;
 pub mod world;

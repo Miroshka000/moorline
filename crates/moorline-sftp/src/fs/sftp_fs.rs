@@ -1,7 +1,7 @@
 //! [`SftpFs`]: `RemoteFs` over one SFTP channel.
 
 use super::{tree, write_file};
-use crate::channel::{PERMISSION_MASK, RemoteFile, SftpChannel, file_entry, kind_of};
+use crate::channel::{DirEntry, PERMISSION_MASK, RemoteFile, SftpChannel, file_entry, kind_of};
 use crate::path::{file_name, is_plain_name, join};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
@@ -34,6 +34,26 @@ impl SftpFs {
     }
 }
 
+impl SftpFs {
+    /// The target of each entry of `dir` that is a symlink (`None` for the others, and for a
+    /// link the server would not read).
+    async fn link_targets(&self, dir: &str, entries: &[DirEntry]) -> Vec<Option<String>> {
+        // Owned paths first: a stream of futures borrowing the entries trips the `Send` check.
+        let links: Vec<Option<String>> = entries
+            .iter()
+            .map(|entry| {
+                (kind_of(&entry.attrs) == FileKind::Symlink).then(|| join(dir, &entry.name))
+            })
+            .collect();
+        let channel = &self.channel;
+        futures::stream::iter(links)
+            .map(|link| async move { channel.readlink(&link?).await.ok() })
+            .buffered(READLINKS_IN_FLIGHT)
+            .collect()
+            .await
+    }
+}
+
 #[async_trait]
 impl RemoteFs for SftpFs {
     async fn canonicalize(&self, path: &str) -> KResult<String> {
@@ -58,23 +78,7 @@ impl RemoteFs for SftpFs {
             }
             plain
         });
-        let links: Vec<Option<String>> = entries
-            .iter()
-            .map(|entry| {
-                (kind_of(&entry.attrs) == FileKind::Symlink).then(|| join(path, &entry.name))
-            })
-            .collect();
-        let channel = &self.channel;
-        let targets: Vec<Option<String>> = futures::stream::iter(links)
-            .map(|link| async move {
-                match link {
-                    Some(link) => channel.readlink(&link).await.ok(),
-                    None => None,
-                }
-            })
-            .buffered(READLINKS_IN_FLIGHT)
-            .collect()
-            .await;
+        let targets = self.link_targets(path, &entries).await;
         let mut files: Vec<FileEntry> = entries
             .iter()
             .zip(targets)

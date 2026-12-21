@@ -8,8 +8,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::time::Instant;
 
 /// Shared by an [`ActivityStream`] and the channel that owns it.
 #[derive(Debug)]
@@ -18,6 +19,8 @@ pub(crate) struct Activity {
     /// Milliseconds after `origin` when the last byte arrived.
     last_read_ms: AtomicU64,
     closed: AtomicBool,
+    /// Given up after a stall: the connection under it is suspect too, not only the channel.
+    stalled: AtomicBool,
 }
 
 impl Activity {
@@ -26,6 +29,7 @@ impl Activity {
             origin: Instant::now(),
             last_read_ms: AtomicU64::new(0),
             closed: AtomicBool::new(false),
+            stalled: AtomicBool::new(false),
         }
     }
 
@@ -36,6 +40,18 @@ impl Activity {
 
     fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
+    }
+
+    /// The server stopped answering: the channel is given up like a closed one, so requests
+    /// waiting on it fail at once and the next caller reopens it instead of waiting again.
+    pub(crate) fn abandon(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
+        self.close();
+    }
+
+    /// The channel was given up because the server stopped answering (see [`Self::abandon`]).
+    pub(crate) fn is_stalled(&self) -> bool {
+        self.stalled.load(Ordering::SeqCst)
     }
 
     /// The stream ended or failed: every request on it fails, the channel must be reopened.

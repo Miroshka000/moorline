@@ -1,42 +1,18 @@
 //! `SftpTransferEngine` against in-memory servers: the testkit's `transfer_engine` conformance
-//! suite, then segmentation, retries, resume, links, preserve and the parallelism limit.
+//! suite, then segmentation, links, names, preserve and the parallelism limit. Interrupted
+//! copies are in `transfers_interrupted.rs`.
 
 mod support;
 
 use moorline_api::KError;
 use moorline_api::settings::Settings;
-use moorline_api::sftp::{
-    ConflictPolicy, Endpoint, SEGMENTED_FILE_BYTES, TransferEngine, TransferSpec, TransferState,
-};
+use moorline_api::sftp::{SEGMENTED_FILE_BYTES, TransferEngine, TransferState};
 use moorline_testkit::conformance::{RemoteSide, TransferFixture, transfer_engine};
-use std::path::Path;
 use std::time::Duration;
 use support::data::{content, sha256};
+use support::memory::MemoryServer;
+use support::transfers::{local, remote, spec};
 use support::world::World;
-
-fn remote(host: moorline_api::ids::HostId, path: &str) -> Endpoint {
-    Endpoint::Remote {
-        host,
-        path: path.to_owned(),
-    }
-}
-
-fn local(path: &Path) -> Endpoint {
-    Endpoint::Local {
-        path: path.to_string_lossy().into_owned(),
-    }
-}
-
-fn spec(source: Endpoint, destination: Endpoint) -> TransferSpec {
-    TransferSpec {
-        source,
-        destination,
-        recursive: false,
-        on_conflict: ConflictPolicy::Fail,
-        preserve: false,
-        verify: false,
-    }
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn transfer_engine_conformance() {
@@ -87,84 +63,7 @@ async fn big_files_are_split_across_the_host_connections() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_dropped_connection_is_retried_from_where_it_stopped() {
-    let world = World::new().await;
-    let data = content(24 * 1024 * 1024, 12);
-    world.server(world.a).write("/srv/f.bin", &data);
-    let local_dir = tempfile::tempdir().unwrap();
-    let target = local_dir.path().join("f.bin");
-    let id = world
-        .engine
-        .start(spec(remote(world.a, "/srv/f.bin"), local(&target)))
-        .await
-        .unwrap();
-    loop {
-        let progress = world.engine.status(id).unwrap();
-        if progress.bytes_done > 2 * 1024 * 1024
-            || progress.state != TransferState::Queued && progress.state != TransferState::Running
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    world.sessions.drop_host_connections(world.a);
-    let done = world.wait(id).await;
-    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
-    assert_eq!(
-        done.bytes_done,
-        data.len() as u64,
-        "retried chunks are not counted twice"
-    );
-    assert_eq!(sha256(&std::fs::read(&target).unwrap()), sha256(&data));
-}
-
-#[tokio::test]
-async fn resume_trusts_the_bytes_already_in_the_part() {
-    let world = World::new().await;
-    let data = content(3 * 1024 * 1024, 13);
-    world.server(world.a).write("/srv/r.bin", &data);
-    world.server(world.a).set_mtime("/srv/r.bin", 1_000_000);
-    let local_dir = tempfile::tempdir().unwrap();
-    let target = local_dir.path().join("r.bin");
-    // A part with a wrong first half: a real resume keeps it, a restart would not.
-    let half = data.len() / 2;
-    let mut part = vec![0xAA; half];
-    std::fs::write(local_dir.path().join("r.bin.moorline-part"), &part).unwrap();
-    let mut resume = spec(remote(world.a, "/srv/r.bin"), local(&target));
-    resume.on_conflict = ConflictPolicy::Resume;
-    let id = world.engine.start(resume).await.unwrap();
-    assert_eq!(world.wait(id).await.state, TransferState::Done);
-    part.extend_from_slice(&data[half..]);
-    assert_eq!(std::fs::read(&target).unwrap(), part);
-    assert!(!local_dir.path().join("r.bin.moorline-part").exists());
-}
-
-#[tokio::test]
-async fn a_part_older_than_the_source_is_not_resumed() {
-    let world = World::new().await;
-    let data = content(1024 * 1024, 14);
-    world.server(world.a).write("/srv/s.bin", &data);
-    let local_dir = tempfile::tempdir().unwrap();
-    let target = local_dir.path().join("s.bin");
-    std::fs::write(
-        local_dir.path().join("s.bin.moorline-part"),
-        vec![0xAA; 1000],
-    )
-    .unwrap();
-    // The source changed after the part was written.
-    let later = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as u32
-        + 3600;
-    world.server(world.a).set_mtime("/srv/s.bin", later);
-    let mut resume = spec(remote(world.a, "/srv/s.bin"), local(&target));
-    resume.on_conflict = ConflictPolicy::Resume;
-    let id = world.engine.start(resume).await.unwrap();
-    assert_eq!(world.wait(id).await.state, TransferState::Done);
-    assert_eq!(std::fs::read(&target).unwrap(), data);
-}
+// Paused clock: the 60 s stall detection passes in virtual time.
 
 #[tokio::test]
 async fn links_are_recreated_between_servers_and_skipped_with_this_machine() {
@@ -402,4 +301,55 @@ async fn transfer_engine_conformance_without_openssh_extensions() {
         local_dir: local_dir.path(),
     };
     transfer_engine(&fixture).await;
+}
+
+#[tokio::test]
+async fn names_that_are_not_utf8_are_skipped_not_mangled() {
+    let world = World::new().await;
+    let server = world.server(world.a);
+    server.write("/srv/names/ok.txt", b"ok");
+    let odd = MemoryServer::name_from_bytes(b"caf\xe9.txt");
+    server.write(&format!("/srv/names/{odd}"), b"latin-1");
+    let lossy = "/srv/names/caf\u{fffd}.txt";
+    let local_dir = tempfile::tempdir().unwrap();
+    let ends = [
+        remote(world.b, "/dst/names"),
+        local(&local_dir.path().join("names")),
+    ];
+    for destination in ends {
+        let mut copy = spec(remote(world.a, "/srv/names"), destination);
+        copy.recursive = true;
+        let id = world.engine.start(copy).await.unwrap();
+        let done = world.wait(id).await;
+        assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+        assert_eq!(done.files_total, 1);
+        assert_eq!(done.skipped, [lossy]);
+    }
+    assert_eq!(world.server(world.b).names("/dst/names"), ["ok.txt"]);
+    let local_names: Vec<_> = std::fs::read_dir(local_dir.path().join("names"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(local_names, ["ok.txt"]);
+}
+
+/// NTFS takes names that are not valid UTF-16 (a lone surrogate): they have no exact UTF-8 form.
+#[cfg(windows)]
+#[tokio::test]
+async fn local_names_that_are_not_unicode_are_skipped() {
+    use std::os::windows::ffi::OsStringExt;
+    let world = World::new().await;
+    let local_dir = tempfile::tempdir().unwrap();
+    let tree = local_dir.path().join("names");
+    std::fs::create_dir(&tree).unwrap();
+    std::fs::write(tree.join("ok.txt"), b"ok").unwrap();
+    let odd = std::ffi::OsString::from_wide(&[0x61, 0xD800, 0x62]);
+    std::fs::write(tree.join(&odd), b"odd").unwrap();
+    let mut copy = spec(local(&tree), remote(world.b, "/dst/names"));
+    copy.recursive = true;
+    let id = world.engine.start(copy).await.unwrap();
+    let done = world.wait(id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+    assert_eq!(done.skipped.len(), 1, "{:?}", done.skipped);
+    assert_eq!(world.server(world.b).names("/dst/names"), ["ok.txt"]);
 }

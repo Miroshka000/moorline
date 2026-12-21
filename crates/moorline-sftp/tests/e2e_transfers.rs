@@ -1,7 +1,7 @@
 //! e2e of `SftpTransferEngine` against the docker testenv (target-a and target-b): the
 //! `transfer_engine` conformance suite between two servers, a 200 MB file up and back, a folder
 //! from target-a to target-b, and a tree with a symlink that points outside it. Remote files live
-//! in `/tmp/p2-*` folders that the tests remove. Timings print with `--nocapture`.
+//! in `/tmp/r3-sftp-*` folders that the tests remove. Timings print with `--nocapture`.
 //!
 //!   docker compose -f testenv/docker-compose.yml up -d --build --wait
 //!   MOORLINE_TESTENV_PROJECT=<project> cargo test -p moorline-sftp -- --ignored --nocapture
@@ -177,6 +177,24 @@ async fn a_folder_is_copied_from_target_a_to_target_b() {
     fs_b.remove(&root_b, true).await.unwrap();
 }
 
+/// Every file and link under `root` on this machine, as `/`-separated paths relative to it.
+fn local_files(root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                dirs.push(entry.path());
+                continue;
+            }
+            let relative = entry.path().strip_prefix(root).unwrap().to_owned();
+            found.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    found
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs testenv"]
 async fn a_link_pointing_out_of_a_copied_tree_is_not_followed() {
@@ -209,21 +227,28 @@ async fn a_link_pointing_out_of_a_copied_tree_is_not_followed() {
         "between servers the link stays a link"
     );
     assert_eq!(link.symlink_target.as_deref(), Some(outside.as_str()));
-    let listed = fs_b.list(&root_b).await.unwrap();
-    assert_eq!(
-        listed.len(),
-        1,
-        "nothing but the copy on target-b: {listed:?}"
+    let through = fs_b.stat(&format!("{copy}/sub/out/secret.txt")).await;
+    assert!(
+        matches!(through, Err(moorline_api::KError::NotFound(_))),
+        "the linked folder was not copied: {through:?}"
     );
+    let listed = fs_b.list(&root_b).await.unwrap();
+    let names: Vec<_> = listed.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["copy"], "nothing but the copy on target-b");
 
     let local_dir = tempfile::tempdir().unwrap();
     let down = local_dir.path().join("tree");
     let (_, done, _) = run(&world, spec(remote(world.a, &tree), local(&down), true)).await;
     assert_eq!(done.files_total, 3);
+    // symlink_metadata, not exists(): a dangling link would pass `!exists()` too.
+    let out = std::fs::symlink_metadata(down.join("sub").join("out"));
     assert!(
-        !down.join("sub").join("out").exists(),
-        "the link is left out on this machine"
+        out.is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound),
+        "the link is left out on this machine, neither a link nor a folder"
     );
+    let mut copied = local_files(&down);
+    copied.sort();
+    assert_eq!(copied, ["a.txt", "sub/b.bin", "sub/deeper/c.txt"]);
     assert_eq!(done.skipped, [format!("{tree}/sub/out")]);
     assert_eq!(done.skipped_total, 1);
     fs_a.remove(&root_a, true).await.unwrap();

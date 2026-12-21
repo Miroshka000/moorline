@@ -12,7 +12,8 @@ use russh_sftp::extensions::{LIMITS, POSIX_RENAME};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// Name of the subsystem every server-side SFTP channel runs.
 pub(crate) const SFTP_SUBSYSTEM: &str = "sftp";
@@ -71,9 +72,15 @@ impl SftpChannel {
         })
     }
 
-    /// False once the stream has ended: the channel must be reopened.
+    /// False once the stream has ended or the server stopped answering: reopen the channel.
     pub(crate) fn is_alive(&self) -> bool {
         !self.activity.is_closed()
+    }
+
+    /// The channel was given up because the server stopped answering: its connection is
+    /// suspect too, so reopen on a new connection rather than on the same one.
+    pub(crate) fn is_stalled(&self) -> bool {
+        self.activity.is_stalled()
     }
 
     /// Bytes per read or write request on this channel.
@@ -133,11 +140,15 @@ async fn negotiate(
     })
 }
 
-/// Waits for `request` while the channel is alive and not silent for [`STALL_TIMEOUT`].
+/// Waits for `request` while the channel is alive and not silent for [`STALL_TIMEOUT`]. A stall
+/// gives the channel up ([`Activity::abandon`]): later requests on it fail at once.
 pub(super) async fn guarded<T>(
     activity: &Activity,
     request: impl Future<Output = T>,
 ) -> Result<T, SftpError> {
+    if activity.is_closed() {
+        return Err(SftpError::Closed);
+    }
     let started = Instant::now();
     let mut request = std::pin::pin!(request);
     loop {
@@ -147,6 +158,7 @@ pub(super) async fn guarded<T>(
             Err(_) => {
                 let silent = activity.silent_since(started);
                 if silent >= STALL_TIMEOUT {
+                    activity.abandon();
                     return Err(SftpError::Stalled(silent.as_secs()));
                 }
             }
@@ -181,6 +193,18 @@ mod tests {
             write_len: write,
             open_handles: None,
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stall_gives_the_channel_up_so_nothing_waits_on_it_again() {
+        let activity = Activity::new();
+        let stalled = guarded(&activity, std::future::pending::<()>()).await;
+        assert!(matches!(stalled, Err(SftpError::Stalled(_))), "{stalled:?}");
+        assert!(activity.is_closed() && activity.is_stalled());
+        let started = Instant::now();
+        let next = guarded(&activity, std::future::pending::<()>()).await;
+        assert!(matches!(next, Err(SftpError::Closed)), "{next:?}");
+        assert_eq!(started.elapsed(), Duration::ZERO, "fails at once");
     }
 
     #[test]

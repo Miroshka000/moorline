@@ -11,4 +11,5 @@ mod sftp_channel;
 pub(crate) use attrs::*;
 pub(crate) use error::*;
 pub(crate) use remote_file::*;
+pub(crate) use requests::DirEntry;
 pub(crate) use sftp_channel::*;

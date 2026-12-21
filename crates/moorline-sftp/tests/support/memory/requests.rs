@@ -9,6 +9,11 @@ use russh_sftp::protocol::{
     SftpString, Status, StatusCode, Version,
 };
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
+
+/// Extra bytes in a read reply of a server that sends more than asked.
+const OVERSIZE: usize = 100;
+const OVERSIZE_FILLER: u8 = 0xEE;
 
 impl russh_sftp::server::Handler for MemoryHandler {
     type Error = StatusCode;
@@ -63,10 +68,13 @@ impl russh_sftp::server::Handler for MemoryHandler {
             return Err(StatusCode::Eof);
         }
         let end = data.len().min(start + (len as u64).min(MAX_READ) as usize);
-        Ok(Data {
-            id,
-            data: data[start..end].to_vec(),
-        })
+        let mut reply = data[start..end].to_vec();
+        if self.oversized_reads.load(Ordering::SeqCst) {
+            let more = data.len().min(end + OVERSIZE);
+            reply.extend_from_slice(&data[end..more]);
+            reply.resize(reply.len() + OVERSIZE - (more - end), OVERSIZE_FILLER);
+        }
+        Ok(Data { id, data: reply })
     }
 
     async fn write(

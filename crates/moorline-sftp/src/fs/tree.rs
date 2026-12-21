@@ -1,7 +1,7 @@
 //! Folder operations: `mkdir -p` and a recursive remove that never follows symlinks.
 
 use crate::channel::{SftpChannel, SftpError, kind_of};
-use crate::path::{is_root, parent, trim_end_slashes};
+use crate::path::{is_plain_raw_name, is_root, parent, trim_end_slashes};
 use futures::future::BoxFuture;
 use futures::{StreamExt, TryStreamExt};
 use moorline_api::sftp::FileKind;
@@ -89,7 +89,15 @@ pub(super) async fn remove(channel: &SftpChannel, path: &str, recursive: bool) -
 /// Paths are raw bytes: names that are not UTF-8 are removed too.
 fn remove_tree(channel: &SftpChannel, dir: Vec<u8>) -> BoxFuture<'_, KResult<()>> {
     Box::pin(async move {
-        let entries = channel.read_dir(&dir).await?;
+        let mut entries = channel.read_dir(&dir).await?;
+        // `../x` from a lying server would remove outside the folder.
+        entries.retain(|entry| {
+            let plain = is_plain_raw_name(&entry.raw_name);
+            if !plain {
+                tracing::warn!(name = %entry.name.escape_debug(), "the server listed an impossible name");
+            }
+            plain
+        });
         let (folders, others): (Vec<_>, Vec<_>) = entries
             .into_iter()
             .partition(|entry| kind_of(&entry.attrs) == FileKind::Dir);

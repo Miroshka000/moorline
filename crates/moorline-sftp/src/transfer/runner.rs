@@ -84,15 +84,7 @@ async fn transfer(
     }
     job.set_totals(plan.files.len() as u64, plan.bytes_total, plan.skipped);
     control.proceed().await?;
-    if let Some(parent) = &plan.parent {
-        dest.ensure_dir(parent).await?;
-    }
-    let creator = &dest;
-    futures::stream::iter(plan.dirs)
-        .map(|dir| async move { creator.make_dirs(&dir).await })
-        .buffer_unordered(DIRS_IN_FLIGHT)
-        .try_collect::<()>()
-        .await?;
+    make_folders(&dest, plan.parent.as_deref(), plan.dirs).await?;
     for link in &plan.links {
         control.proceed().await?;
         place_link(&dest, link, spec.on_conflict).await?;
@@ -111,6 +103,18 @@ async fn transfer(
     copy_files(engine, ctx, plan.files).await
 }
 
+/// Makes the folder a single file lands in (`parent`) or the folders of a tree (`dirs`).
+async fn make_folders(dest: &Side, parent: Option<&str>, dirs: Vec<String>) -> KResult<()> {
+    if let Some(parent) = parent {
+        dest.ensure_dir(parent).await?;
+    }
+    futures::stream::iter(dirs)
+        .map(|dir| async move { dest.make_dirs(&dir).await })
+        .buffer_unordered(DIRS_IN_FLIGHT)
+        .try_collect::<()>()
+        .await
+}
+
 /// Starts each file when a slot is free; the first failure stops the rest.
 async fn copy_files(
     engine: &Arc<EngineInner>,
@@ -124,18 +128,14 @@ async fn copy_files(
     let mut control = ctx.control.clone();
     let mut tasks = JoinSet::new();
     for item in files {
-        control.proceed().await?;
         let slot = loop {
             tokio::select! {
-                slot = engine.slots.acquire() => break slot,
+                slot = control.acquire(&engine.slots) => break slot?,
                 Some(finished) = tasks.join_next(), if !tasks.is_empty() => joined(finished)?,
             }
         };
-        let ctx = Arc::clone(&ctx);
-        tasks.spawn(async move {
-            let _slot = slot;
-            copy_file(ctx, item).await
-        });
+        let file_control = ctx.control.with_slot(&engine.slots, slot);
+        tasks.spawn(copy_file(Arc::clone(&ctx), item, file_control));
     }
     while let Some(finished) = tasks.join_next().await {
         joined(finished)?;
