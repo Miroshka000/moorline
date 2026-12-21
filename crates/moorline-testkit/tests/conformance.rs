@@ -6,7 +6,9 @@ use moorline_testkit::conformance::{
     self, ForwardFixture, RemoteSide, SessionFixture, TransferFixture, VaultFixture,
 };
 use moorline_testkit::fixtures::ids::{WEB_1, WEB_2};
-use moorline_testkit::{FAKE_MASTER_PASSWORD, FakeAuditLog, FakeCore};
+use moorline_testkit::{
+    AutoInteraction, FAKE_MASTER_PASSWORD, FakeAuditLog, FakeCore, ScriptedApprover,
+};
 
 fn vault(core: &FakeCore) -> VaultFixture<'_> {
     VaultFixture {
@@ -115,4 +117,18 @@ async fn fake_session_manager_conforms() {
         host: WEB_1,
     };
     conformance::session_manager(&fixture).await;
+}
+
+#[tokio::test]
+async fn scripted_approver_conforms() {
+    let approver = ScriptedApprover::denying();
+    conformance::approver(&approver, Some(&approver)).await;
+    conformance::approver(&ScriptedApprover::denying(), None).await;
+}
+
+#[tokio::test]
+async fn auto_interaction_conforms() {
+    let auto = AutoInteraction::refusing();
+    conformance::interaction(&auto, Some(&auto)).await;
+    conformance::interaction(&AutoInteraction::refusing(), None).await;
 }

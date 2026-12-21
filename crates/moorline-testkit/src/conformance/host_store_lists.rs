@@ -122,6 +122,21 @@ pub(super) async fn forwards(store: &dyn HostStore, host: HostId) {
 
 pub(super) async fn agent_settings(store: &dyn HostStore, probe: &mut EventProbe) {
     let original = ok(store.agent_settings().await, "host_store: agent_settings");
+    let changed = set_settings(store, probe, &original).await;
+    update_settings(store, probe, changed).await;
+    concurrent_updates(store).await;
+    ok(
+        store.set_agent_settings(original).await,
+        "host_store: restore agent settings",
+    );
+}
+
+/// `set_agent_settings` round-trips and is announced; returns what it set.
+async fn set_settings(
+    store: &dyn HostStore,
+    probe: &mut EventProbe,
+    original: &AgentSettings,
+) -> AgentSettings {
     let mut changed_settings = AgentSettings {
         approval_timeout_secs: 30,
         ..original.clone()
@@ -139,6 +154,15 @@ pub(super) async fn agent_settings(store: &dyn HostStore, probe: &mut EventProbe
         .await;
     let read = ok(store.agent_settings().await, "host_store: agent_settings");
     assert_eq!(read, changed_settings, "{SUITE}: agent settings round trip");
+    changed_settings
+}
+
+/// `update_agent_settings` changes one field, keeps the rest and is announced.
+async fn update_settings(
+    store: &dyn HostStore,
+    probe: &mut EventProbe,
+    changed_settings: AgentSettings,
+) {
     let updated = store
         .update_agent_settings(Box::new(|settings| settings.approval_timeout_secs = 45))
         .await;
@@ -158,6 +182,10 @@ pub(super) async fn agent_settings(store: &dyn HostStore, probe: &mut EventProbe
     );
     let read = ok(store.agent_settings().await, "host_store: agent_settings");
     assert_eq!(read, expected, "{SUITE}: an update is saved");
+}
+
+/// Two updates at once both land.
+async fn concurrent_updates(store: &dyn HostStore) {
     let add = |path: &'static str| -> AgentSettingsChange {
         Box::new(move |settings| settings.sensitive_paths.push(path.to_owned()))
     };
@@ -174,8 +202,4 @@ pub(super) async fn agent_settings(store: &dyn HostStore, probe: &mut EventProbe
             "{SUITE}: concurrent updates both land: {path} missing"
         );
     }
-    ok(
-        store.set_agent_settings(original).await,
-        "host_store: restore agent settings",
-    );
 }

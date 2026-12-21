@@ -29,7 +29,8 @@ pub(super) enum Pass {
 impl Gate {
     /// Decides `plan`; a refusal is audited here and returned as the error.
     pub(super) async fn authorize(&self, cx: &CallContext, plan: &CallPlan) -> KResult<Pass> {
-        let settings = self.settings_with_grants().await?;
+        let settings = self.settings_with_grants().await;
+        let settings = self.audited(cx, plan, settings).await?;
         let call = PolicyCall {
             tool: plan.tool,
             client: cx.client.clone(),
@@ -78,6 +79,24 @@ impl Gate {
         };
         self.audit(cx, plan, outcome).await?;
         result
+    }
+
+    /// Hands `result` back; an error is audited first, so calls that fail before the policy
+    /// decides (a store, a session) still leave a record.
+    pub(super) async fn audited<T>(
+        &self,
+        cx: &CallContext,
+        plan: &CallPlan,
+        result: KResult<T>,
+    ) -> KResult<T> {
+        match result {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                let message = error.to_string();
+                self.refuse(cx, plan, AuditOutcome::Error { message }, error)
+                    .await
+            }
+        }
     }
 
     /// Audits a call refused before or by the policy and returns `error`.

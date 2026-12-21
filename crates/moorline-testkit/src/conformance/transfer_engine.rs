@@ -3,12 +3,12 @@
 //! `bytes_done == bytes_total`; it is in `list()` and `status()`; `Transfer` events come at most
 //! 4 a second while running (state changes always); a folder needs `recursive` and a missing
 //! source fails (`start` returns the error, or the transfer ends `Failed`); conflict policies,
-//! `Resume` from `<name>.moorline-part`, `verify`, pause/resume and cancel behave as in
-//! `transfer_checks`; unknown ids are `None` / `NotFound`.
+//! `Resume` from `<name>.moorline-part` and `verify` behave as in `transfer_checks`; pause,
+//! resume, cancel (also of a finished transfer) and unknown ids as in `transfer_control`.
 
-use super::transfer_checks;
 use super::transfer_wait::{read_remote, wait_done};
 use super::{EventProbe, ok, unique};
+use super::{transfer_checks, transfer_control};
 use bytes::Bytes;
 use moorline_api::event::CoreEvent;
 use moorline_api::ids::{HostId, TransferId};
@@ -57,9 +57,10 @@ pub async fn transfer_engine(fx: &TransferFixture<'_>) {
     transfer_checks::folders(fx, &dirs).await;
     transfer_checks::conflicts(fx, &dirs).await;
     transfer_checks::resume_and_verify(fx, &dirs).await;
-    transfer_checks::pause_resume(fx, &dirs).await;
-    transfer_checks::cancel(fx, &dirs).await;
-    transfer_checks::unknown_ids(fx).await;
+    transfer_control::pause_resume(fx, &dirs).await;
+    transfer_control::cancel(fx, &dirs).await;
+    transfer_control::finished(fx, &dirs).await;
+    transfer_control::unknown_ids(fx).await;
     clean_up(fx, &dirs).await;
 }
 
@@ -139,19 +140,16 @@ async fn server_to_server(fx: &TransferFixture<'_>, dirs: &Dirs) {
     event_rate(&mut probe, id, started.elapsed()).await;
 }
 
-/// A `Done` event came, and no more progress events than 4 a second (plus state changes).
-async fn event_rate(probe: &mut EventProbe, id: TransferId, elapsed: Duration) {
-    probe
-        .expect(
+/// A `Done` event came, and up to it no more progress events than 4 a second (plus state
+/// changes). The probe must have been made before the transfer started.
+pub(super) async fn event_rate(probe: &mut EventProbe, id: TransferId, elapsed: Duration) {
+    let count = probe
+        .count_until(
             "transfer_engine: a Done event",
+            |e| matches!(e, CoreEvent::Transfer(p) if p.id == id),
             |e| matches!(e, CoreEvent::Transfer(p) if p.id == id && p.state == TransferState::Done),
         )
         .await;
-    let events = probe.drain();
-    let count = events
-        .iter()
-        .filter(|e| matches!(e, CoreEvent::Transfer(p) if p.id == id))
-        .count();
     let allowed = (elapsed.as_secs_f64() * EVENTS_PER_SEC).ceil() as usize + EVENT_SLACK;
     assert!(
         count <= allowed,

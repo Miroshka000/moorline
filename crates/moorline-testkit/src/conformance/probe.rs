@@ -32,6 +32,39 @@ impl EventProbe {
         }
     }
 
+    /// How many events match `counted` up to and including the first that matches `stop`;
+    /// panics with `what` after [`WAIT`]. Events lost to a lagging receiver count as matches:
+    /// a flood that overruns the bus is exactly what a rate check is after.
+    pub async fn count_until(
+        &mut self,
+        what: &str,
+        counted: impl Fn(&CoreEvent) -> bool,
+        stop: impl Fn(&CoreEvent) -> bool,
+    ) -> usize {
+        let found = tokio::time::timeout(WAIT, async {
+            let mut count = 0usize;
+            loop {
+                match self.rx.recv().await {
+                    Ok(event) => {
+                        count += usize::from(counted(&event));
+                        if stop(&event) {
+                            return count;
+                        }
+                    }
+                    Err(RecvError::Lagged(missed)) => {
+                        count = count.saturating_add(usize::try_from(missed).unwrap_or(usize::MAX));
+                    }
+                    Err(RecvError::Closed) => panic!("{what}: the event bus closed"),
+                }
+            }
+        })
+        .await;
+        match found {
+            Ok(count) => count,
+            Err(_) => panic!("{what}: no such event within {WAIT:?}"),
+        }
+    }
+
     /// Everything received so far, without waiting.
     pub fn drain(&mut self) -> Vec<CoreEvent> {
         let mut events = Vec::new();

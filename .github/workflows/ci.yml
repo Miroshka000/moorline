@@ -104,22 +104,49 @@ jobs:
       - name: Rust toolchain from rust-toolchain.toml
         # rustup >= 1.28 installs what rust-toolchain.toml names; older ones do it on first use.
         run: rustup toolchain install || rustup show
+      - name: gpui system libraries, and the editors the local terminal e2e drives
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev \
+            libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev \
+            vim nano less
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: e2e
       - name: Start testenv
         run: docker compose -f testenv/docker-compose.yml up -d --build --wait
-      - name: e2e tests (#[ignore = "needs testenv"]), non-UI crates
-        run: >-
-          cargo test --workspace --locked --no-fail-fast
-          --exclude moorline-app --exclude moorline-ui-term --exclude moorline-ui-panels
-          -- --ignored
+      # Every crate, UI ones too: the window scenarios on real servers (real_servers,
+      # real_shell_keys, the bridge in the window) stand in for section 1 of docs/qa/manual.md.
+      - name: e2e tests (#[ignore = "needs testenv"]), all crates
+        run: cargo test --workspace --locked --no-fail-fast -- --ignored
+      - name: e2e of the terminal view on the real moorline-term backends
+        run: cargo test -p moorline-ui-term --features local-shell --locked --no-fail-fast -- --ignored
       - name: testenv logs
         if: failure()
         run: docker compose -f testenv/docker-compose.yml logs --no-color
       - name: Stop testenv
         if: always()
         run: docker compose -f testenv/docker-compose.yml down -v
+
+  # Timing, so release only and away from pull requests: shared runners are noisy, and a slow
+  # night shows up here without blocking anyone's change.
+  throughput:
+    name: nightly terminal throughput (release)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: throughput
+      - name: 50 MB through the terminal parser within the budget
+        run: cargo test -p moorline-term --release --locked --test throughput -- --ignored --nocapture
 
   fuzz:
     name: nightly fuzzing

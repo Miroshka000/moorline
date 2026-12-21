@@ -2,7 +2,9 @@
 //! Rules: a stored key needs its private key and a password identity its password (`Invalid`
 //! otherwise); secrets come back byte for byte; an identity without a secret answers `Ok(None)`,
 //! one without a private key `NotFound`; `generate_key` makes an ed25519 key whose public half
-//! is listed; deleted identities take their secrets with them.
+//! is listed; a key pair taken from the vault can be stored again as a `StoredKey`; deleted
+//! identities take their secrets with them; every call, `add_identity` too, is `VaultLocked`
+//! while the vault is locked.
 
 use super::{VaultFixture, expect_locked, ok, unique};
 use crate::ssh_keys::ed25519_key_bytes;
@@ -15,8 +17,6 @@ use moorline_api::store::{IdentityStore, SecretSource};
 const SUITE: &str = "identity_store";
 const PRIVATE_KEY_HEADER: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
 const PASSWORD: &str = "s3cr3t 'pw'";
-const KEY_BYTES: &[u8] =
-    b"-----BEGIN OPENSSH PRIVATE KEY-----\nconformance\n-----END OPENSSH PRIVATE KEY-----\n";
 
 /// Runs the `identity_store` suite. `store` and `secrets` must be views of the same vault.
 pub async fn identity_store(
@@ -25,10 +25,11 @@ pub async fn identity_store(
     fx: &VaultFixture<'_>,
 ) {
     let label = unique("conformance-identity");
+    let (generated, pair) = generated_key(store, secrets, &label).await;
     let ids = [
         password(store, secrets, &label).await,
-        stored_key(store, secrets, &label).await,
-        generated_key(store, secrets, &label).await,
+        stored_key(store, secrets, &label, pair).await,
+        generated,
     ];
     incomplete_material(store, &label).await;
     order(store).await;
@@ -63,16 +64,25 @@ async fn password(
     id
 }
 
+/// A real key pair: an implementation may check what it stores, so the suite never hands it a
+/// made-up key.
+struct KeyPair {
+    public_key: String,
+    private_key: Vec<u8>,
+}
+
+/// Stores the pair `generate_key` made as a key brought from outside.
 async fn stored_key(
     store: &dyn IdentityStore,
     secrets: &dyn SecretSource,
     label: &str,
+    pair: KeyPair,
 ) -> IdentityId {
     let kind = IdentityKind::StoredKey {
-        public_key: "ssh-ed25519 AAAA conformance".into(),
+        public_key: pair.public_key,
         has_passphrase: false,
     };
-    let key = Some(SecretBytes::new(KEY_BYTES.to_vec()));
+    let key = Some(SecretBytes::new(pair.private_key.clone()));
     let added = store
         .add_identity(format!("{label}-key"), kind, key, None)
         .await;
@@ -80,7 +90,7 @@ async fn stored_key(
     let private = ok(secrets.private_key(id).await, "identity_store: private_key");
     assert_eq!(
         private.expose(),
-        KEY_BYTES,
+        pair.private_key.as_slice(),
         "{SUITE}: the private key comes back"
     );
     let secret = ok(secrets.secret(id).await, "identity_store: secret");
@@ -95,7 +105,7 @@ async fn generated_key(
     store: &dyn IdentityStore,
     secrets: &dyn SecretSource,
     label: &str,
-) -> IdentityId {
+) -> (IdentityId, KeyPair) {
     let generated = store.generate_key(format!("{label}-generated")).await;
     let (id, public_key) = ok(generated, "identity_store: generate_key");
     let ed25519 = ed25519_key_bytes(&public_key).is_some();
@@ -120,7 +130,11 @@ async fn generated_key(
         openssh,
         "{SUITE}: a generated key is an OpenSSH private key"
     );
-    id
+    let pair = KeyPair {
+        public_key,
+        private_key: private.expose().to_vec(),
+    };
+    (id, pair)
 }
 
 async fn incomplete_material(store: &dyn IdentityStore, label: &str) {
@@ -177,6 +191,11 @@ async fn locked(store: &dyn IdentityStore, secrets: &dyn SecretSource, fx: &Vaul
     fx.lock(SUITE).await;
     let id = IdentityId::new();
     expect_locked(store.identities().await, "identity_store: identities()");
+    let password = Some(Secret::new(PASSWORD.into()));
+    let added = store
+        .add_identity("x".into(), IdentityKind::Password, None, password)
+        .await;
+    expect_locked(added, "identity_store: add_identity");
     expect_locked(
         store.generate_key("x".into()).await,
         "identity_store: generate_key",

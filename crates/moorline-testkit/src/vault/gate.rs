@@ -1,4 +1,5 @@
 use crate::sync::locked;
+use moorline_api::secret::Secret;
 use moorline_api::store::VaultStatus;
 use moorline_api::{KError, KResult};
 use std::sync::{Arc, Mutex};
@@ -11,8 +12,8 @@ pub struct VaultGate(Arc<Mutex<GateState>>);
 #[derive(Debug)]
 pub(super) struct GateState {
     pub(super) status: VaultStatus,
-    /// `None` until the vault is initialized.
-    pub(super) master: Option<String>,
+    /// `None` until the vault is initialized. A `Secret`, so `Debug` of the gate hides it.
+    pub(super) master: Option<Secret>,
     /// "Remember on this device": `unlock_from_keyring` succeeds.
     pub(super) remembered: bool,
 }
@@ -36,7 +37,7 @@ impl VaultGate {
     fn with(status: VaultStatus, master: Option<&str>) -> Self {
         Self(Arc::new(Mutex::new(GateState {
             status,
-            master: master.map(str::to_owned),
+            master: master.map(|m| Secret::new(m.to_owned())),
             remembered: false,
         })))
     }
@@ -55,5 +56,17 @@ impl VaultGate {
 
     pub(super) fn state(&self) -> std::sync::MutexGuard<'_, GateState> {
         locked(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VaultGate;
+
+    #[test]
+    fn debug_hides_the_master_password() {
+        let gate = VaultGate::unlocked("hunter2-master");
+        let printed = format!("{gate:?}");
+        assert!(!printed.contains("hunter2-master"), "{printed}");
     }
 }

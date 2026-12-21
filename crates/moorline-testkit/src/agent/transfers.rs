@@ -59,7 +59,7 @@ impl FakeAgentService {
                     .await?;
                 let path = path.as_str().to_owned();
                 let subject = RemoteSubject::Path(path.clone());
-                let plan = self.on_host(plan, &host, class, subject).await?;
+                let plan = self.on_host(cx, plan, &host, class, subject).await?;
                 Ok((
                     Endpoint::Remote {
                         host: host.id,

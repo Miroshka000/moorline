@@ -1,3 +1,4 @@
+use crate::conformance::{InteractionAnswer, InteractionHuman};
 use crate::sync::locked;
 use async_trait::async_trait;
 use moorline_api::interact::{
@@ -5,6 +6,7 @@ use moorline_api::interact::{
     PromptQuestion,
 };
 use moorline_api::secret::Secret;
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 /// A question [`AutoInteraction`] was asked.
@@ -15,13 +17,15 @@ pub enum Asked {
     AgentSignature(AgentSignQuestion),
 }
 
-/// [`Interaction`] with fixed answers that records every question.
+/// [`Interaction`] with fixed answers that records every question. Answers queued with
+/// [`InteractionHuman::answer_next`] go first, one per question.
 pub struct AutoInteraction {
     host_key: HostKeyDecision,
     /// Answers to prompts, one per prompt (the last repeats); `None` = the user cancels.
     answers: Option<Vec<String>>,
     signature: AgentSignDecision,
     asked: Mutex<Vec<Asked>>,
+    queued: Mutex<VecDeque<InteractionAnswer>>,
 }
 
 impl AutoInteraction {
@@ -32,6 +36,7 @@ impl AutoInteraction {
             answers: Some(vec![password.to_owned()]),
             signature: AgentSignDecision::Allow,
             asked: Mutex::new(Vec::new()),
+            queued: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -42,6 +47,7 @@ impl AutoInteraction {
             answers: None,
             signature: AgentSignDecision::Deny,
             asked: Mutex::new(Vec::new()),
+            queued: Mutex::new(VecDeque::new()),
         }
     }
 
@@ -66,21 +72,38 @@ impl AutoInteraction {
         locked(&self.asked).clone()
     }
 
-    fn record(&self, question: Asked) {
+    /// Records `question` and takes the answer queued for it, if any.
+    fn record(&self, question: Asked) -> Option<InteractionAnswer> {
         locked(&self.asked).push(question);
+        locked(&self.queued).pop_front()
+    }
+}
+
+impl InteractionHuman for AutoInteraction {
+    fn answer_next(&self, answer: InteractionAnswer) {
+        locked(&self.queued).push_back(answer);
     }
 }
 
 #[async_trait]
 impl Interaction for AutoInteraction {
     async fn confirm_host_key(&self, q: HostKeyQuestion) -> HostKeyDecision {
-        self.record(Asked::HostKey(q));
-        self.host_key
+        match self.record(Asked::HostKey(q)) {
+            Some(InteractionAnswer::HostKey(decision)) => decision,
+            Some(_) => HostKeyDecision::Reject,
+            None => self.host_key,
+        }
     }
 
     async fn prompt(&self, q: PromptQuestion) -> Option<Vec<Secret>> {
         let count = q.prompts.len();
-        self.record(Asked::Prompt(q));
+        match self.record(Asked::Prompt(q)) {
+            Some(InteractionAnswer::Prompt(typed)) => {
+                return Some(typed.into_iter().map(Secret::new).collect());
+            }
+            Some(_) => return None,
+            None => {}
+        }
         let answers = self.answers.as_ref()?;
         let last = answers.last()?;
         Some(
@@ -91,8 +114,11 @@ impl Interaction for AutoInteraction {
     }
 
     async fn confirm_agent_signature(&self, q: AgentSignQuestion) -> AgentSignDecision {
-        self.record(Asked::AgentSignature(q));
-        self.signature
+        match self.record(Asked::AgentSignature(q)) {
+            Some(InteractionAnswer::Signature(decision)) => decision,
+            Some(_) => AgentSignDecision::Deny,
+            None => self.signature,
+        }
     }
 }
 
