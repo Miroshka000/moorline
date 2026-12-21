@@ -3,15 +3,18 @@
 //!
 //! - [`round_one`]: the scenario of PLAN.md (P9).
 //! - [`feed_guards`]: the approval feed never answers a request the user did not read.
+//! - [`left_column`]: pages, folding, the host menu, the right panel and the keyboard rule.
 //! - [`questions`]: host keys, passwords and forwarded-agent signatures.
 //! - [`window_life`]: OS notifications, timeouts, locking, appearance.
-//! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers (ignored
-//!   without testenv).
+//! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers, and
+//!   [`real_terminal`]: terminal throughput on them (both ignored without testenv).
 
 mod feed_guards;
+mod left_column;
 mod questions;
 mod real_app;
 mod real_servers;
+mod real_terminal;
 mod round_one;
 mod window_life;
 

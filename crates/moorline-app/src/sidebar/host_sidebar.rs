@@ -240,6 +240,7 @@ impl HostSidebar {
     /// Settings and the fold button.
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let fold = Button::new("sidebar-collapse")
+            .debug_selector(|| "sidebar-collapse".to_owned())
             .icon(if self.collapsed {
                 IconName::PanelLeftOpen
             } else {
