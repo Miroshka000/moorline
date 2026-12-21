@@ -6,6 +6,7 @@ use crate::interaction::{InteractionBroker, Question};
 use crate::prefs::Prefs;
 use crate::services::Services;
 use crate::shell::AppShell;
+use crate::theme::AppAssets;
 use crate::workspace::bind_workspace_keys;
 use gpui::{
     App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
@@ -46,7 +47,7 @@ pub fn run_gui(dirs: AppDirs, runtime: Runtime) -> anyhow::Result<()> {
     let entered = runtime.enter();
     let closing = bridge.clone();
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(AppAssets)
         .run(move |cx| {
             init_ui(cx);
             Services::install(core, handle, approvals, dirs, bridge, cx);

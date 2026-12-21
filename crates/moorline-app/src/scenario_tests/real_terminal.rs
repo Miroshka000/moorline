@@ -5,7 +5,9 @@
 
 use super::real_app::{open_real_app, settle_real};
 use super::*;
-use moorline_api::model::IdentityKind;
+use moorline_api::core::Core;
+use moorline_api::ids::HostId;
+use moorline_api::model::{IdentityKind, KnownHost};
 use moorline_api::secret::Secret;
 use moorline_testkit::env::{Server, TestEnv, USER};
 use std::time::Instant;
@@ -22,32 +24,22 @@ fn a_hundred_thousand_lines_reach_the_screen_while_frames_keep_coming(cx: &mut T
     let env = TestEnv::from_env();
     let (app, cx) = open_real_app(cx);
     let _entered = app.runtime.enter();
-    create_vault(&app.shell, "i2-perf-master", cx);
-    let label = format!("i2-perf-{}", std::process::id());
-    let core = app.core.clone();
-    let mut host = env.host(Server::TargetA, USER);
-    host.label = label.clone();
-    let password = env.password().expect("the testenv password");
-    app.runtime
-        .block_on(async move {
-            let identity = core
-                .identities
-                .add_identity(
-                    "i2 perf password".to_owned(),
-                    IdentityKind::Password,
-                    None,
-                    Some(Secret::new(password.trim().to_owned())),
-                )
-                .await?;
-            host.identity = Some(identity);
-            core.hosts.upsert_host(host).await
-        })
-        .expect("the host is saved");
-    let row: &'static str = Box::leak(format!("sidebar-host-{label}").into_boxed_str());
-    assert!(click(cx, row), "the host is in the column");
-    assert!(settle_real(cx, has_dialog), "the new key is asked about");
-    assert!(click(cx, "host-key-once"));
-    let workspace = app.workspace(cx);
+    // No clicks: element selectors exist only in debug builds, and this test also runs in
+    // release (`cargo test --release`) to measure.
+    let host = app
+        .runtime
+        .block_on(prepare_host(app.core.clone(), &env))
+        .expect("the vault, the host and its key are ready");
+    let workspace =
+        |cx: &mut VisualTestContext| cx.read(|cx| app.shell.read(cx).workspace().cloned());
+    assert!(
+        settle_real(cx, |cx| workspace(cx).is_some()),
+        "the vault opened"
+    );
+    let workspace = workspace(cx).expect("the workspace");
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_host(host, window, cx)
+    });
     let running =
         |cx: &mut VisualTestContext| active_pane_state(&workspace, cx) == Some(ShellState::Running);
     assert!(settle_real(cx, running), "the shell runs");
@@ -62,8 +54,9 @@ fn a_hundred_thousand_lines_reach_the_screen_while_frames_keep_coming(cx: &mut T
     assert!(settle_real(cx, ready), "the prompt shows");
 
     cx.simulate_input(&format!("seq 1 {LINES}; echo i2-perf-$((40+2))"));
-    cx.simulate_keystrokes("enter");
+    // The clock starts at Enter: in a test the keystroke already runs the tasks it wakes.
     let started = Instant::now();
+    cx.simulate_keystrokes("enter");
     let (mut slowest_draw, mut slowest_tasks, mut frames) = (Duration::ZERO, Duration::ZERO, 0u32);
     loop {
         let drawing = Instant::now();
@@ -101,4 +94,44 @@ fn a_hundred_thousand_lines_reach_the_screen_while_frames_keep_coming(cx: &mut T
         scrollback >= LINES as usize - 100,
         "the lines are in the scrollback"
     );
+}
+
+/// Creates the vault, saves the testenv host with its password and trusts its key (no
+/// questions on the way).
+async fn prepare_host(core: Core, env: &TestEnv) -> moorline_api::KResult<HostId> {
+    let password = env.password().map_err(moorline_api::KError::from)?;
+    let fingerprint = env
+        .host_key_fingerprint(Server::TargetA)
+        .map_err(moorline_api::KError::from)?;
+    core.vault
+        .initialize(Secret::new("i2-perf-master".to_owned()), false)
+        .await?;
+    let identity = core
+        .identities
+        .add_identity(
+            "i2 perf password".to_owned(),
+            IdentityKind::Password,
+            None,
+            Some(Secret::new(password)),
+        )
+        .await?;
+    let mut host = env.host(Server::TargetA, USER);
+    host.label = format!("i2-perf-{}", std::process::id());
+    host.identity = Some(identity);
+    let id = host.id;
+    let endpoint = format!("{}:{}", host.address, host.port);
+    core.hosts.upsert_host(host).await?;
+    core.known_hosts
+        .save(KnownHost {
+            host: Some(id),
+            endpoint,
+            key_type: "ssh-ed25519".to_owned(),
+            fingerprint,
+            public_key: env
+                .host_key(Server::TargetA)
+                .map_err(moorline_api::KError::from)?,
+            first_seen: chrono::Utc::now(),
+        })
+        .await?;
+    Ok(id)
 }

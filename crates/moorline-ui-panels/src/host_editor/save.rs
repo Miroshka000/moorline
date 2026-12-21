@@ -148,7 +148,10 @@ fn set_proxy_identity(host: &mut Host, id: IdentityId) {
 }
 
 /// What was typed into a password field, `None` when it is empty.
-fn typed_secret(input: &gpui::Entity<gpui_component::input::InputState>, cx: &gpui::App) -> Option<Secret> {
+fn typed_secret(
+    input: &gpui::Entity<gpui_component::input::InputState>,
+    cx: &gpui::App,
+) -> Option<Secret> {
     let typed = input.read(cx).value().to_string();
     (!typed.is_empty()).then(|| Secret::new(typed))
 }

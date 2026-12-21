@@ -9,7 +9,10 @@ use crate::workspace::{PaneContent, ToggleContextPanel};
 use moorline_api::forward::ForwardState;
 use moorline_api::model::Host;
 use moorline_api::ssh::ConnectOptions;
-use moorline_testkit::env::{NGINX_HOST, NGINX_MARKER, NGINX_PORT, Server, TestEnv, USER};
+use moorline_testkit::env::{
+    ACTIVE_UNIT, APP_LOG, NGINX_HOST, NGINX_MARKER, NGINX_PORT, Server, TestEnv, USER,
+};
+use moorline_ui_panels::LogsPanel;
 use moorline_ui_term::TerminalView;
 use std::io::{Read as _, Write as _};
 
@@ -28,6 +31,7 @@ fn add_a_host_then_terminal_sftp_and_a_forward_on_real_servers(cx: &mut TestAppC
     let terminal = open_its_terminal(&app, &label, cx);
     copy_a_file_to_it(&app, host.id, cx);
     forward_a_port_to_nginx(&app, &terminal, cx);
+    read_its_logs(&app, cx);
 }
 
 /// "New host" in the empty column opens the editor; address, port, user and password are
@@ -237,4 +241,37 @@ fn http_get(port: u16) -> String {
     let mut page = String::new();
     let _read = stream.read_to_string(&mut page);
     page
+}
+
+/// The right panel's "Logs": the system journal first, then a unit's journal and a log file
+/// typed into its field.
+fn read_its_logs(app: &RealApp, cx: &mut VisualTestContext) {
+    assert!(click(cx, "panel-logs"), "the switcher shows \"logs\"");
+    let workspace = app.workspace(cx);
+    let logs = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let built = workspace.read(cx).context_panel().built.as_ref()?;
+            built.view.clone().downcast::<LogsPanel>().ok()
+        })
+    };
+    assert!(
+        settle(cx, |cx| logs(cx).is_some()),
+        "the logs panel is built"
+    );
+    let panel = logs(cx).expect("the logs panel");
+    let shown = |cx: &mut VisualTestContext| cx.read(|cx| panel.read(cx).text().map(str::to_owned));
+    assert!(
+        settle_real(cx, |cx| shown(cx).is_some()),
+        "the journal is read"
+    );
+    for source in [ACTIVE_UNIT, APP_LOG] {
+        let before = shown(cx);
+        type_into(cx, "logs-source", source);
+        cx.simulate_keystrokes("enter");
+        let changed = |cx: &mut VisualTestContext| {
+            let now = shown(cx);
+            now.as_deref().is_some_and(|text| !text.is_empty()) && now != before
+        };
+        assert!(settle_real(cx, changed), "{source} is shown");
+    }
 }

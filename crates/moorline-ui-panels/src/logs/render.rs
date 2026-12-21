@@ -40,6 +40,7 @@ impl LogsPanel {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .debug_selector(|| "logs-source".into())
                     .child(Input::new(&self.source_input).small()),
             )
             .child(

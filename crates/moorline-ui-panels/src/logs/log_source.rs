@@ -34,7 +34,8 @@ impl LogSource {
         SystemdUnit::new(typed).map(Self::Unit)
     }
 
-    /// The `journalctl` command line for a journal; `None` for a file.
+    /// The `journalctl` command line for a journal; `None` for a file. A unit is the value of
+    /// `-u` (a validated name never starts with `-`); every word is quoted.
     pub fn command(&self) -> Option<KResult<String>> {
         let lines = TAIL_LINES.to_string();
         let base = [
@@ -47,11 +48,7 @@ impl LogSource {
         ];
         match self {
             Self::Journal => Some(command_line(base)),
-            Self::Unit(unit) => Some(command_line(base.into_iter().chain([
-                "-u",
-                "--",
-                unit.as_str(),
-            ]))),
+            Self::Unit(unit) => Some(command_line(base.into_iter().chain(["-u", unit.as_str()]))),
             Self::File(_) => None,
         }
     }
@@ -96,7 +93,7 @@ mod tests {
         let command = source.command().unwrap().unwrap();
         assert_eq!(
             command,
-            "'journalctl' '--no-pager' '-o' 'short-iso' '-n' '200' '-u' '--' 'nginx.service'"
+            "'journalctl' '--no-pager' '-o' 'short-iso' '-n' '200' '-u' 'nginx.service'"
         );
         assert!(LogSource::parse("/var/log/x").unwrap().command().is_none());
     }
