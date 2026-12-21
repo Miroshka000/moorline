@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+/// The selected rows of a pane and its cursor.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
     selected: BTreeSet<usize>,
@@ -13,10 +14,12 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// The row the keyboard acts on.
     pub fn cursor(&self) -> Option<usize> {
         self.cursor
     }
 
+    /// Whether row `index` is selected.
     pub fn is_selected(&self, index: usize) -> bool {
         self.selected.contains(&index)
     }
@@ -67,10 +70,12 @@ impl Selection {
         self.cursor = Some(next);
     }
 
+    /// Selects every one of `len` rows.
     pub fn select_all(&mut self, len: usize) {
         self.selected = (0..len).collect();
     }
 
+    /// Nothing selected, no cursor.
     pub fn clear(&mut self) {
         *self = Self::default();
     }

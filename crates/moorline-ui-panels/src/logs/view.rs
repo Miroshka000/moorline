@@ -1,23 +1,14 @@
 //! The logs panel: what it reads, reading it, and where the text goes.
 
-use super::log_source::{LogSource, TAIL_BYTES, tail_lines};
+use super::log_source::LogSource;
+use super::read::read_log;
 use crate::common::{CoreRuntime, Notice, on_enter};
 use gpui::{App, AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, Window};
 use gpui_component::input::InputState;
 use moorline_api::core::Core;
 use moorline_api::ids::HostId;
-use moorline_api::shell::RemotePath;
-use moorline_api::ssh::{ConnectOptions, ExecRequest, SessionLease};
-use moorline_api::{KError, KResult};
+use moorline_api::ssh::SessionLease;
 use rust_i18n::t;
-use std::collections::BTreeMap;
-use std::time::Duration;
-
-/// A journal read may take this long before it is cut off.
-const READ_TIMEOUT_SECS: u64 = 30;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-/// Output kept from `journalctl`.
-const MAX_OUTPUT_BYTES: usize = 512 * 1024;
 
 /// The last lines of a host's logs: the system journal, a unit's journal or a file. Units go to
 /// `journalctl` as validated, quoted words; files are read over SFTP and cut here.
@@ -124,60 +115,4 @@ impl LogsPanel {
     pub fn text(&self) -> Option<&str> {
         self.shown.as_ref().map(|(_, text)| text.as_str())
     }
-}
-
-/// Connects (sharing the host's session) and reads the tail of `source`.
-async fn read_log(
-    core: Core,
-    host: HostId,
-    lease: Option<SessionLease>,
-    source: LogSource,
-) -> KResult<(SessionLease, String)> {
-    let lease = match lease {
-        Some(lease) => lease,
-        None => {
-            let options = ConnectOptions {
-                reuse: true,
-                timeout: Some(CONNECT_TIMEOUT),
-                initiator: None,
-            };
-            core.sessions.connect(host, options).await?
-        }
-    };
-    let text = match (&source, source.command()) {
-        (LogSource::File(path), _) => read_file_tail(&core, &lease, path).await?,
-        (_, Some(command)) => read_journal(&core, &lease, command?).await?,
-        (_, None) => String::new(),
-    };
-    Ok((lease, text))
-}
-
-async fn read_journal(core: &Core, lease: &SessionLease, command: String) -> KResult<String> {
-    let request = ExecRequest {
-        command,
-        cwd: None,
-        env: BTreeMap::new(),
-        stdin: None,
-        timeout_secs: Some(READ_TIMEOUT_SECS),
-        pty: false,
-        max_output_bytes: Some(MAX_OUTPUT_BYTES),
-    };
-    let output = core.sessions.exec(lease.id, request).await?;
-    if output.exit_code == Some(0) {
-        return Ok(output.stdout.trim_end().to_owned());
-    }
-    let detail = if output.stderr.trim().is_empty() {
-        format!("exit {:?}", output.exit_code)
-    } else {
-        output.stderr.trim().to_owned()
-    };
-    Err(KError::Remote(detail))
-}
-
-async fn read_file_tail(core: &Core, lease: &SessionLease, path: &RemotePath) -> KResult<String> {
-    let fs = core.fs.fs(lease.id).await?;
-    let size = fs.stat(path.as_str()).await?.size;
-    let offset = size.saturating_sub(TAIL_BYTES);
-    let bytes = fs.read_range(path.as_str(), offset, size - offset).await?;
-    Ok(tail_lines(&bytes, offset))
 }

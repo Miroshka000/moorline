@@ -5,6 +5,7 @@ use moorline_api::ids::HostId;
 use moorline_api::model::{Host, MAX_JUMP_DEPTH};
 use std::collections::HashMap;
 
+/// Why a jump chain cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JumpProblem {
     /// The chain comes back to a host already on the way (or to the host itself).

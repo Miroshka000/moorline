@@ -19,6 +19,7 @@ pub struct KeyImport {
     pub private_key: Option<SecretBytes>,
 }
 
+/// Why a key file cannot be added.
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyImportError {
     Read(String),

@@ -185,3 +185,19 @@ fn names_from_the_server_never_reach_a_command_unchecked(cx: &mut TestAppContext
         "an invalid name is refused before anything runs"
     );
 }
+
+#[gpui::test]
+fn a_name_that_is_not_an_image_keeps_what_was_typed(cx: &mut TestAppContext) {
+    let _tokio = enter_tokio();
+    let (_fake, view, cx) = panel(cx, ids::WEB_1);
+    wait_for_lists(cx, &view);
+    click(cx, "docker-tab-images");
+    let input = view.read_with(cx, |view, _| view.pull_input.clone());
+    input.update_in(cx, |input, window, cx| input.focus(window, cx));
+    cx.simulate_input("nginx; reboot");
+    click(cx, "image-pull");
+    let typed = input.read_with(cx, |input, _| input.value().to_string());
+    assert_eq!(typed, "nginx; reboot", "the text stays to be fixed");
+    let notice = view.read_with(cx, |view, _| view.notice.clone()).unwrap();
+    assert_eq!(notice.kind, NoticeKind::Error, "{notice:?}");
+}

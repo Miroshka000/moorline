@@ -63,12 +63,21 @@ impl DockerPanel {
         if image.is_empty() {
             return;
         }
+        // A name that is not an image stays in the field, to be fixed.
+        let reference = match ImageRef::new(image.clone()) {
+            Ok(reference) => reference,
+            Err(error) => {
+                self.show_error(&error);
+                cx.notify();
+                return;
+            }
+        };
         self.notice = Some(Notice::info(
             t!("docker.pulling", image = image).into_owned(),
         ));
         self.pull_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        let built = ImageRef::new(image).and_then(|image| command::pull_image(&image));
+        let built = command::pull_image(&reference);
         self.exec(
             built,
             PULL_TIMEOUT_SECS,

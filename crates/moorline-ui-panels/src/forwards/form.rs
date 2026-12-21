@@ -13,8 +13,10 @@ pub enum ForwardType {
 }
 
 impl ForwardType {
+    /// Every type, in the order the form offers them.
     pub const ALL: [ForwardType; 3] = [Self::Local, Self::Remote, Self::Dynamic];
 
+    /// Local and remote forwards lead to a target; SOCKS does not.
     pub fn needs_target(self) -> bool {
         !matches!(self, Self::Dynamic)
     }

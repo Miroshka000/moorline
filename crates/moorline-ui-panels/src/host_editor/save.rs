@@ -53,6 +53,17 @@ impl HostEditor {
             }
         };
         self.problems.clear();
+        let job = self.save_job(form, base, &checked, cx);
+        self.saving = true;
+        self.runtime
+            .run_in(window, cx, job.run(), |this, result, window, cx| {
+                this.saved(result, window, cx)
+            });
+        cx.notify();
+    }
+
+    /// The save of the checked host `checked`, with the passwords typed in the editor.
+    fn save_job(&self, form: HostForm, base: Host, checked: &Host, cx: &Context<Self>) -> SaveJob {
         let password = self.inputs.proxy_password.read(cx).value().to_string();
         let label = t!("hosts.proxy_password_label", host = checked.label).into_owned();
         let proxy_password = (!password.is_empty() && form.proxy.kind.is_server())
@@ -64,7 +75,7 @@ impl HostEditor {
         let (old, new) = (base.label.as_str(), checked.label.as_str());
         let proxy_labels = [old, new].map(|host| t!("hosts.proxy_password_label", host = host));
         let login_labels = [old, new].map(|host| t!("hosts.password_label", host = host));
-        let job = SaveJob {
+        SaveJob {
             store: self.core.hosts.clone(),
             identities: self.core.identities.clone(),
             form,
@@ -75,13 +86,7 @@ impl HostEditor {
             login_password,
             proxy_labels: proxy_labels.map(|label| label.into_owned()),
             login_labels: login_labels.map(|label| label.into_owned()),
-        };
-        self.saving = true;
-        self.runtime
-            .run_in(window, cx, job.run(), |this, result, window, cx| {
-                this.saved(result, window, cx)
-            });
-        cx.notify();
+        }
     }
 
     /// After a save: the editor shows the saved host (without the typed password) or the error.

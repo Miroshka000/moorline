@@ -42,6 +42,7 @@ impl PaneFs {
         })
     }
 
+    /// The folder the pane opens in: the home folder on either side.
     pub async fn home(&self) -> KResult<String> {
         match self {
             PaneFs::Local => dirs::home_dir()
@@ -118,6 +119,7 @@ impl PaneFs {
         }
     }
 
+    /// Creates the folder `path` (not its parents).
     pub async fn mkdir(&self, path: String) -> KResult<()> {
         match self {
             PaneFs::Local => {
@@ -127,6 +129,7 @@ impl PaneFs {
         }
     }
 
+    /// Renames or moves `from` to `to`.
     pub async fn rename(&self, from: String, to: String) -> KResult<()> {
         match self {
             PaneFs::Local => {

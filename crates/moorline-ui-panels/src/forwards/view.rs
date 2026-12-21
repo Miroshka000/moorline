@@ -2,6 +2,7 @@
 
 use super::form_view::FormInputs;
 use super::rows::{ForwardRow, merge};
+use super::start::start_forward;
 use crate::common::{BusEvent, CoreRuntime, Notice, listen};
 use gpui::{Context, FocusHandle, Task, Window};
 use moorline_api::KResult;
@@ -115,13 +116,19 @@ impl ForwardsPanel {
             .map_or_else(|| id.to_string(), |host| host.label.clone())
     }
 
-    pub(super) fn start(&mut self, spec: ForwardSpec, cx: &mut Context<Self>) {
-        let forwards = self.core.forwards.clone();
+    /// Starts the row's forward; a saved one keeps its vault id where the manager allows it.
+    pub(super) fn start(&mut self, row: &ForwardRow, cx: &mut Context<Self>) {
+        let core = self.core.clone();
+        let (saved, spec) = (row.saved, row.spec.clone());
+        let previous = row.live.as_ref().map(|live| live.id);
         self.runtime.run(
             cx,
-            async move { forwards.open(spec).await },
+            async move { Ok(start_forward(&core, saved, previous, spec).await) },
             |this, result, cx| {
-                this.notice = result.err().map(|error| Notice::error(&error));
+                this.notice = match result {
+                    Ok(started) => started.err().map(|error| error.notice()),
+                    Err(error) => Some(Notice::error(&error)),
+                };
                 this.refresh_live(cx);
             },
         );

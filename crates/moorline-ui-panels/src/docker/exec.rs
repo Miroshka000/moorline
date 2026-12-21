@@ -27,7 +27,11 @@ impl DockerPanel {
     ) {
         let command = match command {
             Ok(command) => command,
-            Err(error) => return done(self, Err(error), cx),
+            Err(error) => {
+                done(self, Err(error), cx);
+                cx.notify();
+                return;
+            }
         };
         let work = on_host(
             self.core.sessions.clone(),

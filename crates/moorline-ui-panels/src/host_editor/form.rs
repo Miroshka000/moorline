@@ -9,6 +9,7 @@ use moorline_api::ids::{GroupId, HostId, IdentityId};
 use moorline_api::model::{Host, ProxySpec};
 use std::collections::BTreeMap;
 
+/// The port a new host starts with.
 pub const DEFAULT_SSH_PORT: u16 = 22;
 
 /// A field the user has to fix, and why.
@@ -49,6 +50,7 @@ pub struct HostForm {
 }
 
 impl HostForm {
+    /// The fields of a saved host, for editing it.
     pub fn from_host(host: &Host) -> Self {
         Self {
             label: host.label.clone(),
