@@ -29,11 +29,13 @@ macro_rules! expect_err {
     };
 }
 
+mod approver;
 mod audit_log;
 mod forward_manager;
 mod host_store;
 mod host_store_lists;
 mod identity_store;
+mod interaction;
 mod known_hosts;
 mod probe;
 mod remote_fs;
@@ -49,10 +51,12 @@ mod vault;
 #[cfg(test)]
 mod event_rate_tests;
 
+pub use approver::{ApprovalHuman, approver};
 pub use audit_log::{AuditTamper, audit_log};
 pub use forward_manager::{ForwardFixture, forward_manager};
 pub use host_store::host_store;
 pub use identity_store::identity_store;
+pub use interaction::{InteractionAnswer, InteractionHuman, interaction};
 pub use known_hosts::known_hosts;
 pub use probe::EventProbe;
 pub use remote_fs::remote_fs;

@@ -177,3 +177,41 @@ async fn transfer_engine_rejects_a_pause_that_does_nothing() {
     };
     conformance::transfer_engine(&fixture).await;
 }
+
+/// Allows everything at once: it ignores the person and never waits.
+struct AllowsEverything;
+
+#[async_trait]
+impl moorline_api::agent::Approver for AllowsEverything {
+    async fn request(
+        &self,
+        _req: moorline_api::agent::ApprovalRequest,
+    ) -> moorline_api::agent::ApprovalDecision {
+        moorline_api::agent::ApprovalDecision::AllowOnce
+    }
+
+    fn withdraw(
+        &self,
+        _id: moorline_api::ids::ApprovalId,
+        _o: moorline_api::agent::ApprovalOutcome,
+    ) {
+    }
+}
+
+impl conformance::ApprovalHuman for AllowsEverything {
+    fn answer_next(&self, _decision: moorline_api::agent::ApprovalDecision) {}
+    fn ignore_next(&self) {}
+}
+
+#[tokio::test]
+#[should_panic(expected = "approver: ")]
+async fn approver_rejects_one_that_answers_by_itself() {
+    conformance::approver(&AllowsEverything, Some(&AllowsEverything)).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "unanswered host keys are rejected")]
+async fn interaction_rejects_trusting_with_nobody_there() {
+    let trusting = moorline_testkit::AutoInteraction::trusting("pw");
+    conformance::interaction(&trusting, None).await;
+}

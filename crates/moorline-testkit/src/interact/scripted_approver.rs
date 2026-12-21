@@ -147,3 +147,14 @@ impl Approver for ScriptedApprover {
         self.changed.notify_waiters();
     }
 }
+
+/// The script stands in for the person, so the fake passes the `approver` conformance suite.
+impl crate::conformance::ApprovalHuman for ScriptedApprover {
+    fn answer_next(&self, decision: ApprovalDecision) {
+        self.push(ApprovalStep::Answer(decision));
+    }
+
+    fn ignore_next(&self) {
+        self.push(ApprovalStep::Hang);
+    }
+}
