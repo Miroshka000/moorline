@@ -1,7 +1,8 @@
 # Упаковка
 
 Установщики собирает [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) 0.11.8
-через `package.sh`; в CI это делает `.github/workflows/release.yml`.
+через `package.sh`; в CI это делает `.github/workflows/release.yml` (пока только `.msi` и `.mcpb`
+для Windows).
 
 | Путь | Что |
 |---|---|

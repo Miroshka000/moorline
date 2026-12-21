@@ -24,14 +24,11 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
+  # Windows only for now: Linux and macOS are on hold.
   check:
-    name: fmt, clippy, test (${{ matrix.os }})
+    name: fmt, clippy, test (windows-latest)
     if: github.event_name != 'schedule'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,19 +37,8 @@ jobs:
       - name: Rust toolchain from rust-toolchain.toml
         # rustup >= 1.28 installs what rust-toolchain.toml names; older ones do it on first use.
         run: rustup toolchain install || rustup show
-      - name: gpui system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config \
-            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev \
-            libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev
-      - name: Metal toolchain for the gpui shaders (Xcode 26 downloads it separately)
-        if: runner.os == 'macOS'
-        run: xcrun -sdk macosx metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       # aws-lc assembles its Windows code with NASM, as release.yml does: CI checks that build path.
       - name: NASM for aws-lc
-        if: runner.os == 'Windows'
         uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all -- --check
@@ -94,9 +80,10 @@ jobs:
           command: check
           command-arguments: licenses sources
 
+  # Started by hand ("Run workflow"): testenv needs Linux containers, which Windows runners lack.
   e2e:
     name: e2e against testenv
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

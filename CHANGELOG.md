@@ -4,7 +4,7 @@
 
 ## [0.1.0-beta.1] — 2026-12-21
 
-Первая бета. Сборки не подписаны (Windows — SmartScreen, macOS — ad hoc без нотаризации).
+Первая бета, пока только для Windows. Установщик не подписан: SmartScreen покажет предупреждение.
 Подробности по каждому пакету — `docs/reports/*.md`, баги и их статус — `docs/qa/bugs.md`,
 находки безопасности — `docs/security/findings.md`.
 
@@ -67,10 +67,11 @@
 - Расширение `.mcpb` для Claude Desktop и навык `SKILL.md` для модели.
 
 **Сборка и выпуск**
-- Установщики через cargo-packager: msi (Windows x64), dmg (macOS arm64 и x86_64), deb и AppImage
-  (Linux x86_64), `SHA256SUMS`, лицензии сторонних крейтов в `THIRD-PARTY-LICENSES.txt`.
-- CI на Linux, macOS и Windows: fmt, clippy, тесты, `cargo deny`, e2e на testenv в Docker,
-  ночной фаззинг (кадры IPC, запросы инструментов, `advance` терминала).
+- Установщик msi для Windows x64 через cargo-packager, `SHA256SUMS`, лицензии сторонних крейтов
+  в `THIRD-PARTY-LICENSES.txt`. `packaging/package.sh` умеет и dmg, deb, AppImage, но сборки
+  для macOS и Linux на паузе.
+- CI на Windows: fmt, clippy, тесты. Там же `cargo deny`, проверка workflow и ночной фаззинг
+  (кадры IPC, запросы инструментов, `advance` терминала); e2e на testenv в Docker — вручную.
 
 ### Безопасность
 
@@ -95,7 +96,7 @@
 - Отказ в headless-режиме приходит агенту как `user_denied` (MCP-5).
 - Панель логов теряет первую строку при чтении с середины больших файлов (PAN-8); операции SFTP-панели
   на оборванной сессии не повторяются (PAN-9).
-- Сборки для macOS и живая связка с Claude Desktop и Claude Code на этой версии не проверены
-  вручную; список — `docs/reports/R3-release.md`.
+- Живая связка с Claude Desktop и Claude Code на этой версии не проверена вручную; список —
+  `docs/reports/R3-release.md`.
 
 [0.1.0-beta.1]: ../../releases/tag/v0.1.0-beta.1
