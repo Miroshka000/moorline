@@ -1,0 +1,36 @@
+# btop (and its predecessors bpytop and bashtop).
+name = "btop"
+
+[matcher]
+command = '^(btop|bpytop|bashtop)\b'
+
+[[buttons]]
+label = { en = "Filter", ru = "Фильтр" }
+keys = "f"
+
+[[buttons]]
+label = { en = "Tree", ru = "Дерево" }
+keys = "e"
+
+[[buttons]]
+label = { en = "Terminate", ru = "Завершить" }
+keys = "t"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "q"
+
+[[buttons]]
+label = { en = "Kill", ru = "Убить" }
+keys = "k"
+secondary = true
+
+[[buttons]]
+label = { en = "Menu", ru = "Меню" }
+keys = "m"
+secondary = true
+
+[[buttons]]
+label = { en = "Help", ru = "Справка" }
+keys = "h"
+secondary = true

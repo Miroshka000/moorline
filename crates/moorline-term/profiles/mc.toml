@@ -1,0 +1,44 @@
+# Midnight Commander. mc titles its window "mc [user@host]:/path".
+name = "mc"
+
+[matcher]
+command = '^mc\b'
+title = '^mc \['
+
+[[buttons]]
+label = { en = "View", ru = "Просмотр" }
+keys = "F3"
+
+[[buttons]]
+label = { en = "Edit", ru = "Правка" }
+keys = "F4"
+
+[[buttons]]
+label = { en = "Copy", ru = "Копировать" }
+keys = "F5"
+
+[[buttons]]
+label = { en = "Move", ru = "Переместить" }
+keys = "F6"
+
+[[buttons]]
+label = { en = "New folder", ru = "Новая папка" }
+keys = "F7"
+
+[[buttons]]
+label = { en = "Delete", ru = "Удалить" }
+keys = "F8"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "F10"
+
+[[buttons]]
+label = { en = "Menu", ru = "Меню" }
+keys = "F9"
+secondary = true
+
+[[buttons]]
+label = { en = "Help", ru = "Справка" }
+keys = "F1"
+secondary = true

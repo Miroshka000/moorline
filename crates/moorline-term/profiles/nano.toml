@@ -1,0 +1,49 @@
+# GNU nano. Save asks for the file name; Enter confirms it.
+name = "nano"
+
+[matcher]
+command = '^nano\b'
+
+[[buttons]]
+label = { en = "Save", ru = "Сохранить" }
+keys = "C-o"
+
+[[buttons]]
+label = { en = "Exit", ru = "Выход" }
+keys = "C-x"
+
+[[buttons]]
+label = { en = "Find", ru = "Найти" }
+keys = "C-w"
+
+[[buttons]]
+label = { en = "Replace", ru = "Заменить" }
+keys = "M-r"
+
+[[buttons]]
+label = { en = "Cut line", ru = "Вырезать строку" }
+keys = "C-k"
+
+[[buttons]]
+label = { en = "Paste", ru = "Вставить" }
+keys = "C-u"
+
+[[buttons]]
+label = { en = "Undo", ru = "Отменить" }
+keys = "M-u"
+secondary = true
+
+[[buttons]]
+label = { en = "Redo", ru = "Повторить" }
+keys = "M-e"
+secondary = true
+
+[[buttons]]
+label = { en = "Go to line", ru = "К строке" }
+keys = "C-_"
+secondary = true
+
+[[buttons]]
+label = { en = "Help", ru = "Справка" }
+keys = "C-g"
+secondary = true

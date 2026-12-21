@@ -1,0 +1,39 @@
+# htop: the function keys of its bottom bar.
+name = "htop"
+
+[matcher]
+command = '^htop\b'
+
+[[buttons]]
+label = { en = "Search", ru = "Поиск" }
+keys = "F3"
+
+[[buttons]]
+label = { en = "Filter", ru = "Фильтр" }
+keys = "F4"
+
+[[buttons]]
+label = { en = "Tree", ru = "Дерево" }
+keys = "F5"
+
+[[buttons]]
+label = { en = "Sort", ru = "Сортировка" }
+keys = "F6"
+
+[[buttons]]
+label = { en = "Kill", ru = "Завершить" }
+keys = "F9"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "q"
+
+[[buttons]]
+label = { en = "Help", ru = "Справка" }
+keys = "F1"
+secondary = true
+
+[[buttons]]
+label = { en = "Setup", ru = "Настройка" }
+keys = "F2"
+secondary = true

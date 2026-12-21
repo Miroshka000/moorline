@@ -1,0 +1,40 @@
+# less and the commands that page through it.
+name = "less"
+
+[matcher]
+command = '^(less|more|most|man)\b'
+
+[[buttons]]
+label = { en = "Page up", ru = "Страница вверх" }
+keys = "PgUp"
+
+[[buttons]]
+label = { en = "Page down", ru = "Страница вниз" }
+keys = "PgDn"
+
+[[buttons]]
+label = { en = "Find", ru = "Найти" }
+keys = "/"
+
+[[buttons]]
+label = { en = "Next match", ru = "Дальше" }
+keys = "n"
+
+[[buttons]]
+label = { en = "Quit", ru = "Выход" }
+keys = "q"
+
+[[buttons]]
+label = { en = "Previous match", ru = "Назад" }
+keys = "N"
+secondary = true
+
+[[buttons]]
+label = { en = "Top", ru = "В начало" }
+keys = "g"
+secondary = true
+
+[[buttons]]
+label = { en = "Bottom", ru = "В конец" }
+keys = "G"
+secondary = true
