@@ -15,3 +15,19 @@ async-trait.workspace = true
 bytes.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
+base64.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+futures.workspace = true
+rand.workspace = true
+zeroize.workspace = true
+# TCP keepalive with interval and probe time; already in the tree through tokio.
+socket2 = "0.6"
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+# Paused clocks for the timeout, backoff and idle tests.
+tokio = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

@@ -3457,12 +3457,23 @@ name = "moorline-ssh"
 version = "0.1.0-beta.1"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "bytes",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
  "moorline-api",
+ "moorline-testkit",
+ "rand 0.9.5",
  "russh",
+ "socket2",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
