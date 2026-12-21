@@ -156,6 +156,19 @@ async fn names_that_are_not_utf8_are_removed_too() {
 }
 
 #[tokio::test]
+async fn a_recursive_remove_ignores_names_pointing_outside() {
+    let world = World::new().await;
+    let server = world.server(world.a);
+    server.write("/srv/escaped.txt", b"keep");
+    server.write("/srv/tree/inside.txt", b"x");
+    server.forge_entry("/srv/tree", "../escaped.txt");
+    let (_lease, fs) = world.fs(world.a).await;
+    fs.remove("/srv/tree", true).await.unwrap();
+    assert!(!server.exists("/srv/tree"));
+    assert_eq!(server.read("/srv/escaped.txt").unwrap(), b"keep");
+}
+
+#[tokio::test]
 async fn a_read_reply_longer_than_asked_is_cut_to_the_request() {
     let world = World::new().await;
     let server = world.server(world.a);

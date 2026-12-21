@@ -50,7 +50,12 @@ pub(crate) fn is_root(path: &str) -> bool {
 /// A name a directory listing may honestly contain: not empty, not `.` or `..`, without `/`
 /// or NUL. A server sending anything else is pointing outside the folder it lists.
 pub(crate) fn is_plain_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0'])
+    is_plain_raw_name(name.as_bytes())
+}
+
+/// [`is_plain_name`] for a name as the server sent it, which need not be UTF-8.
+pub(crate) fn is_plain_raw_name(name: &[u8]) -> bool {
+    !name.is_empty() && name != b"." && name != b".." && !name.contains(&b'/') && !name.contains(&0)
 }
 
 #[cfg(test)]
@@ -82,5 +87,7 @@ mod tests {
         for odd in ["", ".", "..", "../x", "a/b", "/etc", "a\0b"] {
             assert!(!is_plain_name(odd), "{odd:?}");
         }
+        assert!(is_plain_raw_name(b"caf\xe9"));
+        assert!(!is_plain_raw_name(b"\xff/../x"));
     }
 }
