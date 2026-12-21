@@ -1,0 +1,22 @@
+/// Frames bridges send, well-formed and not: the starting points of the fuzzer.
+pub const SEEDS: &[&[u8]] = &[
+    b"{\"type\":\"list_tools\",\"id\":1}\n{\"type\":\"cancel\",\"id\":1}\n",
+    b"{\"type\":\"request\",\"id\":2,\"method\":\"hosts_list\",\"params\":{}}\n",
+    b"{\"type\":\"request\",\"id\":3,\"method\":\"exec\",\"params\":{\"host\":\"web-1\",\"command\":\"uptime\"}}\n",
+    b"{\"type\":\"request\",\"id\":4,\"method\":\"fs_read\",\"params\":{\"host\":\"web-1\",\"path\":\"/var/log/app.log\",\"max_lines\":5}}\n",
+    b"{\"type\":\"request\",\"id\":5,\"method\":\"exec\",\"params\":{\"host\":\"staging\",\"command\":\"sleep 30\",\"background_after_secs\":0}}\n{\"type\":\"cancel\",\"id\":5}\n",
+    b"{\"type\":\"request\",\"id\":6,\"method\":\"forward_open\",\"params\":{\"host\":\"web-1\",\"kind\":{\"type\":\"local\",\"bind_addr\":\"127.0.0.1\",\"bind_port\":0,\"target_host\":\"db\",\"target_port\":5432}}}\n",
+    b"{\"type\":\"request\",\"id\":7,\"method\":\"transfer\",\"params\":{\"source\":{\"host\":\"web-1\",\"path\":\"/var/log\"},\"destination\":{\"host\":\"staging\",\"path\":\"/tmp/x\"},\"recursive\":true}}\n",
+    b"{\"type\":\"request\",\"id\":8,\"method\":\"no_such_tool\",\"params\":null}\n{\"type\":\"request\",\"id\":9,\"method\":\"exec\",\"params\":[1,2,3]}\n",
+    b"{\"type\":\"hello\",\"protocol\":2,\"token\":\"wrong\",\"client\":\"x\\u202e\\n\",\"bridge_version\":\"0\"}\n",
+    b"{\"type\":\"hello\",\"protocol\":99,\"token\":\"\",\"client\":\"\",\"bridge_version\":\"\"}\n",
+    b"{\"type\":\"handover\"}\n",
+    b"{\"type\":\"request\",\"id\":18446744073709551615,\"method\":\"audit_tail\",\"params\":{\"limit\":500}}\n",
+    b"{not json\n\xff\xfe\n{\"type\":\"cancel\",\"id\":-1}\n",
+    b"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\n",
+    b"{\"type\":\"request\",\"id\":10,\"method\":\"docker_logs\",\"params\":{\"host\":\"web-2\",\"container\":\"web; reboot\"}}\n",
+    b"{\"type\":\"request\",\"id\":11,\"method\":\"service_action\",\"params\":{\"host\":\"staging\",\"unit\":\"nginx.service\",\"action\":\"restart\"}}\n",
+    b"{\"type\":\"request\",\"id\":12,\"method\":\"exec\",\"params\":{\"host\":\"staging\",\"command\":\"sleep 1\"}}\n{\"type\":\"request\",\"id\":12,\"method\":\"exec\",\"params\":{\"host\":\"staging\",\"command\":\"sleep 1\"}}\n",
+    b"{\"type\":\"request\",\"id\":13,\"method\":\"exec\",\"params\":{\"host\":\"backup\",\"command\":\"id\"}}\n",
+    b"{\"type\":\"hello\",\"protocol\":2,\"token\":\"x\",\"client\":\"c\",\"bridge_version\":\"0\"}\n",
+];

@@ -1,0 +1,2 @@
+# Patches apply byte for byte: keep their LF line endings on every checkout.
+*.patch -text
