@@ -52,9 +52,6 @@ hkdf = "0.13"
 hex = "0.4"
 base64 = "0.23"
 tokio-util = { version = "0.7", features = ["codec", "io"] }
-interprocess = { version = "2", features = ["tokio"] }
 windows-sys = "0.61"
 nix = "0.31"
 tempfile = "3"
-proptest = "1"
-insta = { version = "1", features = ["json"] }
