@@ -14,6 +14,7 @@ mod feed;
 mod image_cache;
 mod images;
 mod input;
+mod kitty_guard;
 mod kitty_keys;
 mod model;
 mod output_parser;

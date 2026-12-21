@@ -3,6 +3,7 @@
 //! action may have produced one, so plain output never waits for wezterm's writer thread.
 
 use super::command_line::guess_command;
+use super::kitty_guard;
 use super::model::WeztermTerminal;
 use super::viewport::oldest;
 use moorline_api::term::{Outbound, TermEvent};
@@ -26,6 +27,7 @@ impl WeztermTerminal {
     pub(super) fn feed(&mut self, bytes: &[u8]) -> Outbound {
         let mut actions = Vec::with_capacity(bytes.len() / BYTES_PER_ACTION_GUESS);
         self.output.parse(bytes, &mut actions);
+        actions.retain(kitty_guard::allowed);
         let replies_possible = actions.iter().any(may_reply);
         if actions.iter().any(|action| hook(action).is_some()) {
             self.perform_around_hooks(actions);

@@ -289,7 +289,7 @@ fn paste_mouse_and_focus_follow_the_modes() {
     let press = (MouseButton::Left, MouseAction::Press);
     assert!(t.encode_mouse(press.0, press.1, at(2, 4), NONE).is_none());
     t.advance(b"\x1b[?2004h\x1b[?1004h\x1b[?1000h");
-    assert_eq!(t.encode_paste("x\x1b[201~y"), b"\x1b[200~xy\x1b[201~");
+    assert_eq!(t.encode_paste("x\x1b[201~y"), b"\x1b[200~x[201~y\x1b[201~");
     assert_eq!(t.encode_focus(true).unwrap(), b"\x1b[I");
     assert_eq!(t.mouse_reporting(), MouseReporting::Click);
     let x10 = t.encode_mouse(press.0, press.1, at(2, 4), NONE).unwrap();

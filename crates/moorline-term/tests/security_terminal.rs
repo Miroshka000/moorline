@@ -3,8 +3,8 @@
 //! - Text the server chose never comes back as input to the remote shell: no title, icon,
 //!   clipboard, path or setting is echoed in a reply, and no reply ends a line.
 //! - OSC 52 writes reach the view as a question; the clipboard is never read back to the server.
-//! - Open findings are pinned by `#[should_panic]` tests that assert the safe behaviour: each
-//!   passes while the hole is there and fails once it is fixed; then drop the attribute.
+//! - Kitty graphics never read, show or delete a file of this machine (finding I5-01), and
+//!   pasted text never ends its bracketed paste early (finding I5-02).
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -167,7 +167,6 @@ fn kitty(keys: &str, path: &str) -> Vec<u8> {
 }
 
 #[test]
-#[should_panic(expected = "open finding I5-01")]
 fn kitty_graphics_tell_nothing_about_local_files() {
     let file = LocalFile::new();
     let mut term = term();
@@ -176,21 +175,20 @@ fn kitty_graphics_tell_nothing_about_local_files() {
     assert_eq!(
         existing,
         missing,
-        "open finding I5-01: the server learns which local files exist: {} / {}",
+        "finding I5-01: the server learns which local files exist: {} / {}",
         shown(&existing),
         shown(&missing)
     );
 }
 
 #[test]
-#[should_panic(expected = "open finding I5-01")]
 fn kitty_graphics_never_show_a_local_file() {
     let file = LocalFile::new();
     let mut term = term();
     term.advance(&kitty("a=T,i=2,t=f,f=32,s=2,v=2", &file.path));
     assert!(
         term.images().is_empty(),
-        "open finding I5-01: a local file was read and drawn as an image"
+        "finding I5-01: a local file was read and drawn as an image"
     );
 }
 
@@ -198,20 +196,18 @@ fn kitty_graphics_never_show_a_local_file() {
 // through `$TMPDIR` there, which this test does not build.
 #[cfg(not(target_os = "macos"))]
 #[test]
-#[should_panic(expected = "open finding I5-01")]
 fn kitty_graphics_never_delete_a_local_file() {
     let file = LocalFile::new();
     let mut term = term();
     term.advance(&kitty("a=q,i=3,t=t", &file.under_tmp()));
     assert!(
         file.exists(),
-        "open finding I5-01: server output deleted {}",
+        "finding I5-01: server output deleted {}",
         file.path
     );
 }
 
 #[test]
-#[should_panic(expected = "open finding I5-02")]
 fn raw_paste_text_cannot_end_bracketed_paste_early() {
     let mut term = term();
     term.advance(b"\x1b[?2004h");
@@ -223,7 +219,7 @@ fn raw_paste_text_cannot_end_bracketed_paste_early() {
         .expect("a bracketed paste");
     assert!(
         !contains(inner, b"\x1b[201~"),
-        "open finding I5-02: the paste ends early and its next line runs: {}",
+        "finding I5-02: the paste ends early and its next line runs: {}",
         shown(&bytes)
     );
 }

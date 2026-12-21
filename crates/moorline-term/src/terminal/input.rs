@@ -26,7 +26,14 @@ pub(super) fn encode_key(
 }
 
 pub(super) fn encode_paste(term: &mut Terminal, replies: &Replies, text: &str) -> Outbound {
-    if let Err(error) = term.send_paste(text) {
+    // wezterm drops paste brackets from the text in one pass, so `ESC[20` `ESC[201~` `1~` leaves
+    // an end bracket behind and the rest would run as typed: no control character but tab and
+    // line breaks goes in (security finding I5-02).
+    let text: String = text
+        .chars()
+        .filter(|&c| matches!(c, '\t' | '\n' | '\r') || !c.is_control())
+        .collect();
+    if let Err(error) = term.send_paste(&text) {
         tracing::warn!(%error, "paste was not encoded");
     }
     replies.collect(term)

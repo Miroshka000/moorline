@@ -28,10 +28,6 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 const DRAW_EVERY: usize = 8;
 /// Longest piece of the output that is also pasted.
 const PASTED_BYTES: usize = 256;
-/// Kitty graphics keys with which wezterm opens a local file or shared memory by name. Open
-/// finding I5-01 (`docs/security/findings.md`): until the model refuses them, input holding one
-/// is skipped, so a fuzzing run never reads or deletes files of the machine it runs on.
-const LOCAL_MEDIUMS: [&[u8]; 3] = [b"t=f", b"t=t", b"t=s"];
 
 /// Output servers print, queries included: the starting points of the fuzzer.
 pub const SEEDS: &[&[u8]] = &[
@@ -69,9 +65,6 @@ pub fn run(data: &[u8]) {
         .get(usize::from(*seed))
         .map_or_else(Vec::new, |seed| seed.to_vec());
     output.extend_from_slice(rest);
-    if LOCAL_MEDIUMS.iter().any(|key| contains(&output, key)) {
-        return;
-    }
     let mut term = WeztermTerminal::new(screen(*shape), SCROLLBACK_LINES);
     let chunk = usize::from(*cut % 128) + 1;
     for (n, piece) in output.chunks(chunk).enumerate() {
