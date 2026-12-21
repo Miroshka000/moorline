@@ -15,7 +15,7 @@
 //!
 //! Wiring (`moorline_core::open`):
 //!
-//! ```ignore
+//! ```text
 //! let fs = Arc::new(SftpFsFactory::new(SftpDeps { sessions: sessions.clone(), events: bus.clone() }));
 //! let transfers = SftpTransferEngine::new(TransferDeps { sessions, hosts, settings, events: bus });
 //! ```
