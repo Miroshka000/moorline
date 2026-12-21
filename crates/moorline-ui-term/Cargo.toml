@@ -11,3 +11,39 @@ publish = false
 moorline-api = { path = "../moorline-api" }
 gpui.workspace = true
 gpui-component.workspace = true
+tokio.workspace = true
+bytes.workspace = true
+futures.workspace = true
+regex.workspace = true
+rust-i18n.workspace = true
+tracing.workspace = true
+# The same image crate gpui decodes with: terminal images become `RenderImage` frames.
+image = { version = "0.25", default-features = false }
+# Eventually fair: the output task hands the model lock to the UI between chunks.
+parking_lot = "0.12"
+url = "2"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+# The real model and local shell for `examples/local_shell.rs` (PLAN.md, P8).
+moorline-term = { path = "../moorline-term" }
+gpui = { workspace = true, features = ["test-support"] }
+# Runs the examples in a real window (the app crate picks the platform the same way).
+gpui_platform = "=0.3.0"
+async-trait.workspace = true
+tempfile.workspace = true
+
+[features]
+# Builds `examples/local_shell.rs` and `tests/local_backends.rs`, which need the real
+# `moorline-term` backends (P5).
+local-shell = []
+
+[[example]]
+name = "local_shell"
+required-features = ["local-shell"]
+
+[[test]]
+name = "local_backends"
+required-features = ["local-shell"]
