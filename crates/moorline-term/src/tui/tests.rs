@@ -93,6 +93,8 @@ fn user_profiles_replace_builtins_and_broken_files_are_listed() {
     assert_eq!(nano.buttons[0].label, "Write");
     assert_eq!(set.problems().len(), 1, "{:?}", set.problems());
     assert!(set.problems()[0].file.ends_with("broken.toml"));
+    let shown = TuiProfiles::problems(&set);
+    assert!(shown[0].contains("broken.toml: "), "{shown:?}");
     let missing = TuiProfileSet::load(&dir.path().join("missing"));
     assert!(missing.problems().is_empty());
     assert!(missing.active_profile(Some("htop"), "", true).is_some());

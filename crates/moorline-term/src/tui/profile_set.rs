@@ -135,6 +135,13 @@ impl TuiProfiles for TuiProfileSet {
         Some(profile.to_api(&rust_i18n::locale()))
     }
 
+    fn problems(&self) -> Vec<String> {
+        TuiProfileSet::problems(self)
+            .iter()
+            .map(|problem| format!("{}: {}", problem.file.display(), problem.message))
+            .collect()
+    }
+
     fn encode_button(&self, model: &dyn TerminalModel, button: &TuiButton) -> KResult<Outbound> {
         let keys = parse_keys(&button.keys)?;
         Ok(keys

@@ -48,4 +48,9 @@ pub trait TuiProfiles: Send + Sync {
         model: &dyn TerminalModel,
         button: &TuiButton,
     ) -> crate::KResult<Outbound>;
+    /// User profile files that were skipped when the profiles were read, as
+    /// "<file>: <what is wrong>", for the settings screen.
+    fn problems(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
