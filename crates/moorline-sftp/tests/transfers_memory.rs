@@ -301,7 +301,13 @@ async fn names_pointing_outside_the_folder_are_never_followed() {
     let world = World::new().await;
     let server = world.server(world.a);
     server.write("/srv/tree/ok.txt", b"ok");
-    for forged in ["../escaped.txt", "..", "sub/../../x", "..\\escaped.txt"] {
+    let mut forged_names = vec!["../escaped.txt", "..", "sub/../../x"];
+    // `\` separates folders only on Windows; elsewhere `..\escaped.txt` is one plain file name
+    // that stays inside the folder.
+    if cfg!(windows) {
+        forged_names.push("..\\escaped.txt");
+    }
+    for forged in forged_names {
         server.forge_entry("/srv/tree", forged);
     }
     let local_dir = tempfile::tempdir().unwrap();
