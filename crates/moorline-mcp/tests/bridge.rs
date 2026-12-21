@@ -5,98 +5,22 @@
 
 mod common;
 
+use common::bridge_process::*;
 use common::*;
 use moorline_api::agent::{ApprovalOutcome, ToolName, tool_catalog};
 use moorline_testkit::{FakeCore, ScriptedApprover};
-use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
-    ProtocolVersion,
-};
-use rmcp::service::RunningService;
-use rmcp::{ClientLifecycleMode, ClientServiceExt, RoleClient};
-use serde_json::{Value, json};
-use std::process::Stdio;
+use rmcp::ClientLifecycleMode;
+use serde_json::json;
 use std::sync::Arc;
-use tokio::process::{Child, Command};
 
 const CLIENT_NAME: &str = "moorline-test";
-
-struct Bridge {
-    process: Child,
-    client: RunningService<RoleClient, ClientConfig>,
-}
-
-impl Bridge {
-    async fn start(sandbox: &Sandbox, lifecycle: ClientLifecycleMode) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_moorline-mcp"))
-            .arg("--config-dir")
-            .arg(sandbox.config_dir())
-            .arg("--endpoint")
-            .arg(sandbox.endpoint.as_os_str())
-            .arg("--no-launch")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let stdout = process.stdout.take().unwrap();
-        let stdin = process.stdin.take().unwrap();
-        let handler = ClientConfig::new(
-            ClientCapabilities::default(),
-            Implementation::new(CLIENT_NAME, "1.0"),
-        )
-        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE);
-        let client = handler
-            .serve_with_lifecycle((stdout, stdin), lifecycle)
-            .await
-            .unwrap();
-        Self { process, client }
-    }
-
-    async fn call(&self, tool: &'static str, arguments: Value) -> CallToolResult {
-        let Value::Object(arguments) = arguments else {
-            panic!("arguments are an object");
-        };
-        let request = CallToolRequestParams::new(tool).with_arguments(arguments);
-        self.client.call_tool(request).await.unwrap()
-    }
-
-    /// Closing stdin ends the bridge, as when Claude quits.
-    async fn stop(mut self) {
-        self.client.cancel().await.unwrap();
-        let status = tokio::time::timeout(WAIT, self.process.wait())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(status.success(), "{status}");
-    }
-}
-
-fn sessions() -> ClientLifecycleMode {
-    ClientLifecycleMode::Initialize
-}
-
-fn stateless() -> ClientLifecycleMode {
-    ClientLifecycleMode::Discover {
-        preferred_versions: vec![ProtocolVersion::V_2026_07_28],
-    }
-}
-
-fn text(result: &CallToolResult) -> Value {
-    let text = result.content[0]
-        .as_text()
-        .map(|t| t.text.as_str())
-        .unwrap();
-    serde_json::from_str(text).unwrap()
-}
 
 async fn tools_and_calls_reach_the_app(lifecycle: ClientLifecycleMode) {
     let sandbox = Sandbox::new();
     let (token, _) = sandbox.token().await;
     let core = FakeCore::builder().build();
     let served = Served::start(&sandbox, &token, &core, false).await;
-    let bridge = Bridge::start(&sandbox, lifecycle).await;
+    let bridge = Bridge::start(&sandbox, lifecycle, CLIENT_NAME).await;
 
     let tools = bridge.client.list_all_tools().await.unwrap();
     let catalog = tool_catalog();
@@ -142,16 +66,9 @@ async fn an_mcp_cancel_withdraws_the_pending_approval() {
     let approver = Arc::new(ScriptedApprover::hanging());
     let core = FakeCore::builder().approver(approver.clone()).build();
     let served = Served::start(&sandbox, &token, &core, false).await;
-    let bridge = Bridge::start(&sandbox, sessions()).await;
+    let bridge = Bridge::start(&sandbox, sessions(), CLIENT_NAME).await;
 
-    let peer = bridge.client.peer().clone();
-    let waiting = tokio::spawn(async move {
-        let Value::Object(arguments) = json!({"host": "web-2", "command": "reboot"}) else {
-            unreachable!()
-        };
-        peer.call_tool(CallToolRequestParams::new("exec").with_arguments(arguments))
-            .await
-    });
+    let waiting = bridge.spawn_call("exec", json!({"host": "web-2", "command": "reboot"}));
     let asked = approver
         .wait_for_requests(1, WAIT)
         .await
@@ -175,7 +92,7 @@ async fn an_mcp_cancel_withdraws_the_pending_approval() {
 async fn without_an_app_tools_are_listed_and_calls_explain_why_they_fail() {
     let sandbox = Sandbox::new();
     sandbox.token().await;
-    let bridge = Bridge::start(&sandbox, sessions()).await;
+    let bridge = Bridge::start(&sandbox, sessions(), CLIENT_NAME).await;
     let tools = bridge.client.list_all_tools().await.unwrap();
     assert_eq!(tools.len(), ToolName::ALL.len(), "the built-in catalog");
     let failed = bridge.call("hosts_list", json!({})).await;
@@ -187,4 +104,26 @@ async fn without_an_app_tools_are_listed_and_calls_explain_why_they_fail() {
         "{error}"
     );
     bridge.stop().await;
+}
+
+#[tokio::test]
+async fn a_refusal_of_a_headless_app_says_nobody_saw_the_question() {
+    let sandbox = Sandbox::new();
+    let (token, _) = sandbox.token().await;
+    let core = FakeCore::builder().build();
+    let asking = json!({"host": "web-2", "command": "reboot"});
+    for (headless, said) in [(true, "open the Moorline app"), (false, "denied by user")] {
+        let served = Served::start(&sandbox, &token, &core, headless).await;
+        let bridge = Bridge::start(&sandbox, sessions(), CLIENT_NAME).await;
+        let refused = bridge.call("exec", asking.clone()).await;
+        assert_eq!(refused.is_error, Some(true));
+        let error = text(&refused);
+        assert_eq!(error["kind"], "user_denied", "{error}");
+        assert!(
+            error["message"].as_str().unwrap().contains(said),
+            "headless {headless}: {error}"
+        );
+        bridge.stop().await;
+        served.shut_down().await;
+    }
 }

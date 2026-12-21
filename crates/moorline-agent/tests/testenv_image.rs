@@ -1,5 +1,5 @@
 //! e2e on the testenv: an image goes from `target-a` to `target-b` as `docker save | docker load`
-//! through this machine. The image gets a `p6-` tag first and is removed from both hosts after.
+//! through this machine. The image gets an `i3-` tag first and is removed from both hosts after.
 //!
 //! MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-agent -- --ignored
 
@@ -45,7 +45,7 @@ async fn image_action(e2e: &E2e, host: &str, action: Value) -> Value {
 async fn an_image_moves_from_target_a_to_target_b() {
     let e2e = E2e::start(ScriptedApprover::allowing()).await;
     let tag = uuid::Uuid::new_v4().simple().to_string()[..12].to_owned();
-    let image = format!("p6-busybox:{tag}");
+    let image = format!("i3-busybox:{tag}");
     image_action(
         &e2e,
         TARGET_A,
@@ -64,11 +64,11 @@ async fn an_image_moves_from_target_a_to_target_b() {
             .contains(&format!("Loaded image: {image}")),
         "{done}"
     );
-    assert!(has_image(&e2e, TARGET_B, "p6-busybox", &tag).await);
+    assert!(has_image(&e2e, TARGET_B, "i3-busybox", &tag).await);
 
     for host in [TARGET_B, TARGET_A] {
         image_action(&e2e, host, json!({"action": "remove", "image": image})).await;
-        assert!(!has_image(&e2e, host, "p6-busybox", &tag).await, "{host}");
+        assert!(!has_image(&e2e, host, "i3-busybox", &tag).await, "{host}");
     }
     let asked = e2e.approver.requests();
     assert_eq!(asked.len(), 2, "removing an image is Dangerous: {asked:?}");

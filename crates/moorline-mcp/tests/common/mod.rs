@@ -1,7 +1,11 @@
 //! Shared by the integration tests: a private endpoint per test, a token whose text the test
-//! knows, a server on the fake core, and raw NDJSON conversations for protocol edge cases.
+//! knows, a server on the fake core (or any agent), the bridge binary under an MCP client, and
+//! raw NDJSON conversations for protocol edge cases.
 #![allow(dead_code)] // each test binary uses its own subset
 
+pub mod bridge_process;
+
+use moorline_api::agent::AgentService;
 use moorline_mcp::AgentToken;
 use moorline_mcp::ipc::{
     ClientIdentity, IpcEndpoint, IpcServer, IpcServerConfig, ServeEnd, ServerControl,
@@ -48,7 +52,7 @@ impl Sandbox {
     }
 }
 
-/// A server on the fake core, serving in a task.
+/// A server serving in a task, the fake core's agent unless said otherwise.
 pub struct Served {
     pub control: ServerControl,
     pub task: JoinHandle<ServeEnd>,
@@ -68,8 +72,12 @@ impl Served {
     }
 
     pub fn run(server: IpcServer, core: &FakeCore) -> Self {
+        Self::serve(server, Arc::clone(&core.core.agent))
+    }
+
+    pub fn serve(server: IpcServer, agent: Arc<dyn AgentService>) -> Self {
         let control = server.control();
-        let task = tokio::spawn(server.serve(Arc::clone(&core.core.agent)));
+        let task = tokio::spawn(server.serve(agent));
         Self { control, task }
     }
 

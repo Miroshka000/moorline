@@ -53,3 +53,10 @@ windows-sys = { workspace = true, features = [
 moorline-testkit = { path = "../moorline-testkit" }
 rmcp = { workspace = true, features = ["client"] }
 tempfile.workspace = true
+# The chain e2e (tests/testenv_chain.rs): the real agent on the real backends behind the bridge,
+# built by moorline-agent's e2e support. The library itself depends on moorline-api alone.
+moorline-agent = { path = "../moorline-agent" }
+moorline-ssh = { path = "../moorline-ssh" }
+moorline-sftp = { path = "../moorline-sftp" }
+moorline-forward = { path = "../moorline-forward" }
+chrono.workspace = true
