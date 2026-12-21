@@ -324,10 +324,17 @@ fn key_files_and_the_preview() {
     assert_eq!(imported.import.preview.key_files, expected);
     let preview = imported.import.clone().into_preview();
     assert_eq!(preview.hosts, imported.import.preview.hosts);
-    let notes = &preview.warnings[imported.import.preview.warnings.len()..];
-    assert_eq!(notes.len(), 2, "{notes:?}");
-    assert!(notes[0].starts_with("host `app`: port forwards are not imported yet: LocalForward"));
-    assert!(notes[1].starts_with("key files are not linked to hosts yet: "));
+    assert_eq!(preview.warnings, imported.import.preview.warnings);
+    let kinds: Vec<_> = imported
+        .import
+        .forwards
+        .iter()
+        .map(|(_, f)| (f.host, &f.kind))
+        .collect();
+    let in_preview: Vec<_> = preview.forwards.iter().map(|f| (f.host, &f.kind)).collect();
+    assert_eq!(in_preview, kinds);
+    assert!(!preview.forwards.is_empty());
+    assert_eq!(preview.identity_files, imported.import.identity_files);
 }
 
 #[test]

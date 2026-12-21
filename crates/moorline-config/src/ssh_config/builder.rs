@@ -73,6 +73,7 @@ impl<'a> Builder<'a> {
                 hosts: self.hosts,
                 key_files,
                 warnings,
+                ..ImportPreview::default()
             },
             forwards: self.forwards,
             identity_files: self.identity_files,

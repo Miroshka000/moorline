@@ -42,5 +42,6 @@ pub fn demo_import_preview() -> ImportPreview {
         hosts: vec![gateway, hop, app],
         key_files: vec!["~/.ssh/id_ed25519".to_owned(), "~/.ssh/corp_rsa".to_owned()],
         warnings: vec!["line 14: `Match` blocks are not imported".to_owned()],
+        ..ImportPreview::default()
     }
 }

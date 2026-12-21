@@ -115,25 +115,3 @@ fn dynamic(listen: &ForwardListen, default_bind: &str) -> Option<ForwardKind> {
         bind_port,
     })
 }
-
-/// `ssh_config` wording of a forward, for warnings.
-pub(super) fn describe(kind: &ForwardKind) -> String {
-    match kind {
-        ForwardKind::Local {
-            bind_addr,
-            bind_port,
-            target_host,
-            target_port,
-        } => format!("LocalForward {bind_addr}:{bind_port} {target_host}:{target_port}"),
-        ForwardKind::Remote {
-            bind_addr,
-            bind_port,
-            target_host,
-            target_port,
-        } => format!("RemoteForward {bind_addr}:{bind_port} {target_host}:{target_port}"),
-        ForwardKind::Dynamic {
-            bind_addr,
-            bind_port,
-        } => format!("DynamicForward {bind_addr}:{bind_port}"),
-    }
-}
