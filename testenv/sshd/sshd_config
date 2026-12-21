@@ -24,6 +24,9 @@ PermitTunnel no
 MaxSessions 64
 MaxStartups 200:30:400
 MaxAuthTries 20
+# Tests reject host keys, cancel handshakes and fail logins on purpose; OpenSSH 9.8+ would
+# then refuse every later connection from the same source for a while.
+PerSourcePenalties no
 
 AcceptEnv LANG LC_* MOORLINE_*
 PrintMotd no
