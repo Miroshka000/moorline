@@ -68,7 +68,14 @@ pub(crate) async fn plan(
                 "{src} is a folder: set recursive to copy it"
             )));
         }
-        Kind::Dir => walk(&mut plan, source, src, dest, dst, control).await?,
+        Kind::Dir => {
+            let ends = Ends {
+                source,
+                dest,
+                links_copy: !source.is_local() && !dest.is_local(),
+            };
+            walk(&mut plan, &ends, src, dst, control).await?;
+        }
         Kind::File => {
             // Like a folder copy, a file copy creates the folders it lands in.
             plan.parent = dest.parent(dst);
@@ -83,58 +90,96 @@ pub(crate) async fn plan(
     Ok(plan)
 }
 
+/// The two ends of a folder copy.
+struct Ends<'a> {
+    source: &'a Side,
+    dest: &'a Side,
+    /// Links are recreated only between two servers.
+    links_copy: bool,
+}
+
 /// Walks the tree level by level, listing several folders of a level at once.
 async fn walk(
     plan: &mut Plan,
-    source: &Side,
+    ends: &Ends<'_>,
     src_root: &str,
-    dest: &Side,
     dst_root: &str,
     control: &mut ControlRx,
 ) -> KResult<()> {
-    let links_copy = !source.is_local() && !dest.is_local();
     let mut level = vec![(src_root.to_owned(), dst_root.to_owned())];
     while !level.is_empty() {
         control.proceed().await?;
         plan.dirs.extend(level.iter().map(|(_, dst)| dst.clone()));
-        let listings: Vec<(String, String, Vec<Child>)> = futures::stream::iter(level)
-            .map(|(src, dst)| async move {
-                let children = source.children(&src).await?;
-                Ok::<_, KError>((src, dst, children))
-            })
-            .buffered(LISTINGS_IN_FLIGHT)
-            .try_collect()
-            .await?;
-        let mut next = Vec::new();
-        let mut links = Vec::new();
-        for (src_dir, dst_dir, children) in listings {
+        let mut found = Found::default();
+        for (src_dir, dst_dir, children) in list_level(ends.source, level).await? {
             for child in children {
-                let src = source.join(&src_dir, &child.name);
-                if !addressable(&child, dest) {
-                    plan.skipped.push(src);
-                    continue;
-                }
-                let dst = dest.join(&dst_dir, &child.name);
-                match child.meta.kind {
-                    Kind::Dir => next.push((src, dst)),
-                    Kind::File => plan.add_file(src, dst, child.meta),
-                    Kind::Symlink if links_copy => links.push((src, dst)),
-                    Kind::Symlink | Kind::Other => plan.skipped.push(src),
-                }
+                found.sort(plan, ends, &src_dir, &dst_dir, child);
             }
         }
-        let resolved: Vec<LinkItem> = futures::stream::iter(links)
-            .map(|(src, dst)| async move {
-                let target = source.read_link(&src).await?;
-                Ok::<_, KError>(LinkItem { target, dst })
-            })
-            .buffered(LISTINGS_IN_FLIGHT)
-            .try_collect()
-            .await?;
-        plan.links.extend(resolved);
-        level = next;
+        plan.links
+            .extend(read_links(ends.source, found.links).await?);
+        level = found.next;
     }
     Ok(())
+}
+
+/// The entries of each `(source folder, destination folder)` of a level.
+async fn list_level(
+    source: &Side,
+    level: Vec<(String, String)>,
+) -> KResult<Vec<(String, String, Vec<Child>)>> {
+    futures::stream::iter(level)
+        .map(|(src, dst)| async move {
+            let children = source.children(&src).await?;
+            Ok::<_, KError>((src, dst, children))
+        })
+        .buffered(LISTINGS_IN_FLIGHT)
+        .try_collect()
+        .await
+}
+
+/// The targets of `(source link, destination)` pairs.
+async fn read_links(source: &Side, links: Vec<(String, String)>) -> KResult<Vec<LinkItem>> {
+    futures::stream::iter(links)
+        .map(|(src, dst)| async move {
+            let target = source.read_link(&src).await?;
+            Ok::<_, KError>(LinkItem { target, dst })
+        })
+        .buffered(LISTINGS_IN_FLIGHT)
+        .try_collect()
+        .await
+}
+
+/// What a level of the walk found besides files: folders to enter and links to read.
+#[derive(Default)]
+struct Found {
+    next: Vec<(String, String)>,
+    links: Vec<(String, String)>,
+}
+
+impl Found {
+    /// Puts `child` of `src_dir` (copied into `dst_dir`) where it belongs.
+    fn sort(
+        &mut self,
+        plan: &mut Plan,
+        ends: &Ends<'_>,
+        src_dir: &str,
+        dst_dir: &str,
+        child: Child,
+    ) {
+        let src = ends.source.join(src_dir, &child.name);
+        if !addressable(&child, ends.dest) {
+            plan.skipped.push(src);
+            return;
+        }
+        let dst = ends.dest.join(dst_dir, &child.name);
+        match child.meta.kind {
+            Kind::Dir => self.next.push((src, dst)),
+            Kind::File => plan.add_file(src, dst, child.meta),
+            Kind::Symlink if ends.links_copy => self.links.push((src, dst)),
+            Kind::Symlink | Kind::Other => plan.skipped.push(src),
+        }
+    }
 }
 
 /// Whether `child` can be copied under its own name: exact UTF-8, one plain name, also on this

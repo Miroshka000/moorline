@@ -5,7 +5,6 @@ mod handler;
 mod requests;
 mod tree;
 
-pub use handler::name_from_bytes;
 pub use tree::{NodeKind, Tree};
 
 use handler::MemoryHandler;
@@ -56,6 +55,12 @@ impl MemoryServer {
     /// filler at its end), like a broken server.
     pub fn send_oversized_reads(&self) {
         self.oversized_reads.store(true, Ordering::SeqCst);
+    }
+
+    /// The tree's name for the raw bytes of a name that need not be UTF-8: listings send it
+    /// back as exactly these bytes.
+    pub fn name_from_bytes(bytes: &[u8]) -> String {
+        handler::name_from_bytes(bytes)
     }
 
     pub fn tree(&self) -> MutexGuard<'_, Tree> {

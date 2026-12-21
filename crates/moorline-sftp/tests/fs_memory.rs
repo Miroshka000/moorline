@@ -7,7 +7,7 @@ use bytes::Bytes;
 use moorline_api::KError;
 use moorline_api::sftp::{FileKind, RemoteFsFactory};
 use support::data::content;
-use support::memory::{MemoryServer, NodeKind, name_from_bytes};
+use support::memory::MemoryServer;
 use support::world::World;
 
 #[tokio::test]
@@ -143,21 +143,10 @@ async fn names_that_are_not_utf8_are_removed_too() {
     let server = world.server(world.a);
     // Latin-1 `café` and a folder named `\xff`: the server lists the raw bytes, and only the
     // raw path (not its lossy UTF-8 form) names them.
-    let file = name_from_bytes(b"caf\xe9");
-    let folder = name_from_bytes(b"\xff");
-    server.mkdir_all(&format!("/srv/odd/{folder}"));
-    let mut tree = server.tree();
-    tree.put(
-        &format!("/srv/odd/{file}"),
-        NodeKind::File(b"x".to_vec()),
-        0o644,
-    );
-    tree.put(
-        &format!("/srv/odd/{folder}/{file}"),
-        NodeKind::File(b"y".to_vec()),
-        0o644,
-    );
-    drop(tree);
+    let file = MemoryServer::name_from_bytes(b"caf\xe9");
+    let folder = MemoryServer::name_from_bytes(b"\xff");
+    server.write(&format!("/srv/odd/{file}"), b"x");
+    server.write(&format!("/srv/odd/{folder}/{file}"), b"y");
     let (_lease, fs) = world.fs(world.a).await;
     let listed = fs.list("/srv/odd").await.unwrap();
     assert_eq!(listed.len(), 2, "{listed:?}");

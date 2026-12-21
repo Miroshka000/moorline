@@ -71,7 +71,7 @@ pub(super) fn raw(path: &str) -> SftpString {
 }
 
 /// The tree's name for raw `bytes` (see [`text`]).
-pub fn name_from_bytes(bytes: &[u8]) -> String {
+pub(super) fn name_from_bytes(bytes: &[u8]) -> String {
     text(&SftpString::from(bytes.to_vec()))
 }
 

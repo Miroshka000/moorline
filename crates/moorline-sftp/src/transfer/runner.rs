@@ -84,15 +84,7 @@ async fn transfer(
     }
     job.set_totals(plan.files.len() as u64, plan.bytes_total, plan.skipped);
     control.proceed().await?;
-    if let Some(parent) = &plan.parent {
-        dest.ensure_dir(parent).await?;
-    }
-    let creator = &dest;
-    futures::stream::iter(plan.dirs)
-        .map(|dir| async move { creator.make_dirs(&dir).await })
-        .buffer_unordered(DIRS_IN_FLIGHT)
-        .try_collect::<()>()
-        .await?;
+    make_folders(&dest, plan.parent.as_deref(), plan.dirs).await?;
     for link in &plan.links {
         control.proceed().await?;
         place_link(&dest, link, spec.on_conflict).await?;
@@ -109,6 +101,18 @@ async fn transfer(
         connections,
     });
     copy_files(engine, ctx, plan.files).await
+}
+
+/// Makes the folder a single file lands in (`parent`) or the folders of a tree (`dirs`).
+async fn make_folders(dest: &Side, parent: Option<&str>, dirs: Vec<String>) -> KResult<()> {
+    if let Some(parent) = parent {
+        dest.ensure_dir(parent).await?;
+    }
+    futures::stream::iter(dirs)
+        .map(|dir| async move { dest.make_dirs(&dir).await })
+        .buffer_unordered(DIRS_IN_FLIGHT)
+        .try_collect::<()>()
+        .await
 }
 
 /// Starts each file when a slot is free; the first failure stops the rest.

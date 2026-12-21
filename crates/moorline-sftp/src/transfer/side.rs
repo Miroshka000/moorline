@@ -4,10 +4,9 @@
 use super::local::{self, blocking};
 pub(crate) use super::meta::{Child, Kind, Meta};
 use super::pool::HostUse;
-use crate::channel::{PERMISSION_MASK, SftpChannel, SftpError, kind_of, mode_of};
+use crate::channel::{PERMISSION_MASK, SftpChannel, SftpError};
 use crate::hash::{sha256_local, sha256_remote};
 use crate::path;
-use moorline_api::sftp::FileKind;
 use moorline_api::{KError, KResult};
 use russh_sftp::protocol::FileAttributes;
 use std::path::PathBuf;
@@ -24,22 +23,6 @@ pub(crate) struct RemoteSide {
 pub(crate) enum Side {
     Local,
     Remote(RemoteSide),
-}
-
-fn remote_meta(attrs: &FileAttributes) -> Meta {
-    let kind = match kind_of(attrs) {
-        FileKind::File => Kind::File,
-        FileKind::Dir => Kind::Dir,
-        FileKind::Symlink => Kind::Symlink,
-        FileKind::Other => Kind::Other,
-    };
-    Meta {
-        kind,
-        size: attrs.size.unwrap_or(0),
-        mode: mode_of(attrs),
-        mtime: attrs.mtime,
-        atime: attrs.atime,
-    }
 }
 
 impl Side {
@@ -88,7 +71,7 @@ impl Side {
             channel.lstat(path).await
         };
         match found {
-            Ok(attrs) => Ok(Some(remote_meta(&attrs))),
+            Ok(attrs) => Ok(Some(Meta::from_remote(&attrs))),
             Err(SftpError::NotFound(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -104,7 +87,7 @@ impl Side {
         let mut children: Vec<Child> = entries
             .into_iter()
             .map(|entry| Child {
-                meta: remote_meta(&entry.attrs),
+                meta: Meta::from_remote(&entry.attrs),
                 name: entry.name,
                 exact: entry.exact,
             })
