@@ -3445,11 +3445,20 @@ version = "0.1.0-beta.1"
 dependencies = [
  "async-trait",
  "bytes",
+ "chrono",
+ "futures",
+ "hex",
  "moorline-api",
+ "moorline-testkit",
+ "rand 0.9.5",
+ "russh",
  "russh-sftp",
+ "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

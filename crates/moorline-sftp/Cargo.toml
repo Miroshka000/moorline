@@ -10,8 +10,22 @@ publish = false
 [dependencies]
 moorline-api = { path = "../moorline-api" }
 tokio.workspace = true
-russh-sftp.workspace = true
+# raw-string: file names that are not UTF-8 stay exact instead of being decoded lossily.
+russh-sftp = { workspace = true, features = ["raw-string"] }
 async-trait.workspace = true
 bytes.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
+futures.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+russh.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
