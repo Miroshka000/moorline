@@ -18,10 +18,14 @@ use moorline_testkit::ScriptedApprover;
 use rmcp::model::CallToolResult;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 
 /// How long the command in flight runs on the server.
-const IN_FLIGHT_SECS: u64 = 3;
+const IN_FLIGHT_SECS: u64 = 4;
+/// Well inside the command's run, even counting the probe's own round trip: the window's bind
+/// must still be waiting then.
+const STILL_RUNNING_AFTER: Duration = Duration::from_secs(2);
 
 fn body(result: &CallToolResult, ok: bool) -> Value {
     let body = text(result);
@@ -52,19 +56,20 @@ async fn the_headless_app_reads_and_refuses_questions(bridge: &Bridge) {
     assert!(message.contains("runs in the background"), "{refused}");
 }
 
-/// Starts a command that leaves `marker` and then runs a few seconds; returns once it runs.
+/// Starts a command that leaves `marker` and then runs a few seconds; returns once it runs, with
+/// the moment it was seen running.
 async fn start_a_slow_command(
     bridge: &Bridge,
     headless: &E2e,
     marker: &str,
-) -> JoinHandle<CallToolResult> {
+) -> (JoinHandle<CallToolResult>, Instant) {
     let command = format!("touch {marker} && sleep {IN_FLIGHT_SECS} && echo slept");
     let in_flight = bridge.spawn_call("exec", json!({"host": TARGET_A, "command": command}));
     let running =
         format!("for i in $(seq 100); do test -e {marker} && exit 0; sleep 0.1; done; exit 1");
     let probe = headless.sh(TARGET_A, &running).await;
     assert_eq!(probe.exit_code, Some(0), "the command runs");
-    in_flight
+    (in_flight, Instant::now())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -84,11 +89,31 @@ async fn a_window_takes_over_from_the_headless_app_after_the_command_in_flight()
     the_headless_app_reads_and_refuses_questions(&bridge).await;
 
     let marker = format!("/tmp/i3-handover-{:08x}", rand::random::<u32>());
-    let in_flight = start_a_slow_command(&bridge, &headless, &marker).await;
-    let window_server = IpcServer::bind(config(&sandbox, &token, false))
-        .await
-        .unwrap();
+    let (in_flight, running_since) = start_a_slow_command(&bridge, &headless, &marker).await;
+    let window_config = config(&sandbox, &token, false);
+    let window_bind = tokio::spawn(async move {
+        let server = IpcServer::bind(window_config).await;
+        (server, Instant::now())
+    });
+    tokio::time::sleep_until((running_since + STILL_RUNNING_AFTER).into()).await;
+    assert!(
+        !window_bind.is_finished(),
+        "the window waits while the command runs"
+    );
     let slept = in_flight.await.unwrap();
+    let answered_at = Instant::now();
+    let (window_server, bound_at) = tokio::time::timeout(WAIT, window_bind)
+        .await
+        .unwrap()
+        .unwrap();
+    let window_server = window_server.unwrap();
+    // The answer and the handover race to this test by milliseconds; the bind cannot have ended
+    // long before the command did.
+    assert!(
+        bound_at + Duration::from_secs(1) >= answered_at,
+        "the window bound {:?} before the command's answer",
+        answered_at.saturating_duration_since(bound_at)
+    );
     let ended_in_headless = "it ran to its end in the headless app";
     assert_eq!(
         body(&slept, true)["stdout"],
