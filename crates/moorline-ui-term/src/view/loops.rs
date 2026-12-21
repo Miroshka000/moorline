@@ -94,6 +94,9 @@ impl TerminalView {
     }
 
     fn blink(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.typed_since_blink) {
+            return;
+        }
         let blinking = self
             .draw
             .snapshot
@@ -108,8 +111,9 @@ impl TerminalView {
         }
     }
 
-    /// Shows the cursor right away (after input) and restarts its blink phase.
+    /// Shows the cursor right away (after input), and for a whole beat of its blinking at least.
     pub(super) fn keep_cursor_visible(&mut self) {
         self.blink_on = true;
+        self.typed_since_blink = true;
     }
 }

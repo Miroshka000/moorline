@@ -1,5 +1,6 @@
 //! The shell's life: start, run and end (reconnects are in `reconnect.rs`).
 
+use super::error_words::start_error;
 use super::{ShellState, TerminalSource, TerminalView};
 use crate::shell::{OpenedShell, ShellWriter, open_shell, pty_request, pump_output};
 use futures::future::select;
@@ -98,7 +99,7 @@ impl TerminalView {
                 tracing::debug!(%error, "terminal shell did not start");
                 self.set_state(
                     ShellState::Failed {
-                        message: error.to_string(),
+                        message: start_error(&error),
                     },
                     cx,
                 );

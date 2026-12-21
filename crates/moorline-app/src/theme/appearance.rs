@@ -1,15 +1,24 @@
-use super::{apply_accent, parse_accent};
-use gpui::{App, Pixels, WindowAppearance, px};
+use super::{apply_accent, mono_family, parse_accent, ui_family};
+use gpui::{Anchor, App, Pixels, WindowAppearance, px};
 use gpui_component::{Theme, ThemeMode as ComponentMode};
 use moorline_api::settings::{Density, Settings, ThemeMode};
 
-/// The base font size of each density: every rem-based size in the UI follows it.
+/// How far above the window's lower edge messages stand: the status line and a little air.
+const MESSAGE_BOTTOM: Pixels = px(38.);
+/// The family gpui resolves to the system's interface font on every OS.
+const SYSTEM_UI_FONT: &str = ".SystemUIFont";
+/// Body text is `text_sm`, seven eighths of a rem; captions are `text_xs`, three quarters.
+const BODY_PER_REM: f32 = 0.875;
+
+/// The rem of each density, which every size in the UI follows. It is chosen so that body text
+/// comes out in whole pixels (13, 14 or 16): fractional sizes blur.
 pub fn density_font_size(density: Density) -> Pixels {
-    match density {
-        Density::Compact => px(13.),
-        Density::Comfortable => px(14.),
-        Density::Spacious => px(16.),
-    }
+    let body = match density {
+        Density::Compact => 13.,
+        Density::Comfortable => 14.,
+        Density::Spacious => 16.,
+    };
+    px(body / BODY_PER_REM)
 }
 
 /// Light or dark for the setting, asking the system when it says "system".
@@ -29,17 +38,21 @@ pub fn apply_appearance(settings: &Settings, cx: &mut App) {
     Theme::change(mode, None, cx);
     let accent = settings.accent.as_deref().and_then(parse_accent);
     let font_size = density_font_size(settings.density);
+    let ui_font = ui_family(settings.ui_font.as_deref(), cx);
+    let mono_font = mono_family(&settings.terminal_font, cx);
     Theme::update(cx, |theme| {
         if let Some(accent) = accent {
-            apply_accent(&mut theme.colors, accent, mode.is_dark());
+            apply_accent(&mut theme.colors, accent);
         }
         theme.font_size = font_size;
-        if let Some(font) = settings.ui_font.as_ref().filter(|f| !f.trim().is_empty()) {
-            theme.font_family = font.clone().into();
-        }
-        theme.mono_font_family = settings.terminal_font.clone().into();
+        theme.font_family = ui_font.unwrap_or_else(|| SYSTEM_UI_FONT.into());
+        theme.mono_font_family = mono_font;
         theme.mono_font_size = px(settings.terminal_font_size);
-        theme.shadow = false;
+        // Focus shows as a colored border, without the soft halo around the field.
+        theme.focus_ring = false;
+        // Messages come up above the status line, not over the tabs and the title of a page.
+        theme.notification.placement = Anchor::BottomRight;
+        theme.notification.margins.bottom = MESSAGE_BOTTOM;
     });
 }
 
@@ -67,5 +80,15 @@ mod tests {
     fn denser_layouts_use_smaller_type() {
         assert!(density_font_size(Density::Compact) < density_font_size(Density::Comfortable));
         assert!(density_font_size(Density::Comfortable) < density_font_size(Density::Spacious));
+    }
+
+    #[test]
+    fn body_text_is_whole_pixels_in_every_density() {
+        for density in [Density::Compact, Density::Comfortable, Density::Spacious] {
+            let body = f32::from(density_font_size(density)) * BODY_PER_REM;
+            assert!((body - body.round()).abs() < 0.001, "{density:?}: {body}");
+        }
+        let caption = f32::from(density_font_size(Density::Comfortable)) * 0.75;
+        assert_eq!(caption, 12.);
     }
 }

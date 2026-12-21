@@ -1,23 +1,31 @@
-//! Drawing the known hosts page: a header, the column titles and one row per key.
+//! Drawing the known hosts page: the search and one row per trusted key.
 
 use super::view::{KnownHostsPanel, Place};
-use crate::common::{
-    confirm_row, element_id, empty_state, header, muted, render_notice, small_button,
+use crate::common::{HostLines, confirm_row, element_id, empty_state, render_page_notice};
+use crate::look::{
+    Column, IconName, SoftButton, Touch, cell, end_cell, icon_button, mono_text, page_bar,
+    quiet_text, row_end, row_line, row_note, soft_scroll, table_row, table_titles, text_field,
+    unfold,
 };
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
+    SharedString, StatefulInteractiveElement, Styled, Window, container_query, div, px,
 };
-use gpui_component::button::ButtonVariants as _;
-use gpui_component::{ActiveTheme, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, Sizable as _, h_flex, v_flex};
 use moorline_api::model::KnownHost;
 use rust_i18n::t;
 
-/// Widths of the fixed columns: host, key type and the forget button.
-const HOST_WIDTH: f32 = 160.;
-const TYPE_WIDTH: f32 = 150.;
-const ACTION_WIDTH: f32 = 90.;
+/// From this width on a key is one line in columns, its whole fingerprint in it.
+const ROOM_FOR_COLUMNS: Pixels = px(860.);
+const SEARCH_WIDTH: f32 = 300.;
+
+const ADDRESS: Column = Column::Share(1.);
+const HOST: Column = Column::Fixed(150.);
+const KEY_TYPE: Column = Column::Fixed(150.);
+/// `SHA256:` and 43 characters.
+const FINGERPRINT: Column = Column::Fixed(372.);
+const BUTTONS: u8 = 1;
 
 impl Render for KnownHostsPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -25,100 +33,115 @@ impl Render for KnownHostsPanel {
             .id("known-hosts")
             .size_full()
             .bg(cx.theme().background);
+        let panel = cx.entity();
+        let list = container_query(move |size, _, cx| {
+            let columns = size.width >= ROOM_FOR_COLUMNS;
+            panel.update(cx, |panel, cx| panel.render_list(columns, cx))
+        });
         self.actions(root, cx)
-            .child(self.render_header(cx))
-            .children(render_notice(&self.notice, cx))
-            .child(self.render_body(cx))
+            .child(self.render_search(cx))
+            .child(div().flex_1().min_h_0().w_full().child(list))
+            .child(render_page_notice(&self.notice, cx))
     }
 }
 
 impl KnownHostsPanel {
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        header(t!("known_hosts.title").into_owned(), cx).child(
-            small_button(
-                "known-hosts-refresh",
-                t!("known_hosts.refresh").into_owned(),
-            )
-            .ghost()
-            .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+    fn render_search(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let glass = Icon::new(IconName::Search)
+            .small()
+            .text_color(cx.theme().muted_foreground);
+        page_bar(cx).child(
+            div()
+                .w_full()
+                .max_w(px(SEARCH_WIDTH))
+                .child(text_field(&self.search).prefix(glass).cleanable(true)),
         )
     }
 
-    fn render_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.entries.is_empty() {
-            let text = if self.loaded {
-                t!("known_hosts.empty")
-            } else {
-                t!("known_hosts.loading")
+    fn render_list(&self, columns: bool, cx: &mut Context<Self>) -> AnyElement {
+        let visible = self.visible(cx);
+        if visible.is_empty() {
+            let text = match (self.loaded, self.entries.is_empty()) {
+                (false, _) => t!("known_hosts.loading"),
+                (true, true) => t!("known_hosts.empty"),
+                (true, false) => t!("known_hosts.nothing_found"),
             };
-            return empty_state(text.into_owned(), None, cx).into_any_element();
+            return empty_state(text.into_owned(), cx).into_any_element();
         }
-        let rows: Vec<AnyElement> = self
-            .entries
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| self.render_row(index, entry, cx))
+        let lines = HostLines::now(&self.core);
+        let rows: Vec<AnyElement> = visible
+            .into_iter()
+            .map(|index| self.render_row(index, &self.entries[index], columns, &lines, cx))
             .collect();
-        let list = div()
-            .id("known-hosts-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let list = div().id("known-hosts-list").flex_1().min_h_0();
+        let list = self.list_actions(list, cx).children(rows);
         v_flex()
-            .flex_1()
-            .min_h_0()
-            .child(column_titles(cx))
-            .child(self.list_actions(list, cx).children(rows))
+            .size_full()
+            .when(columns, |body| body.child(column_titles(cx)))
+            .child(soft_scroll(list))
             .into_any_element()
     }
 
-    fn render_row(&self, index: usize, entry: &KnownHost, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        index: usize,
+        entry: &KnownHost,
+        columns: bool,
+        lines: &HostLines,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let selected = self.cursor == Some(index);
-        let host = self
-            .host_label(entry)
-            .map_or_else(|| t!("known_hosts.no_host").into_owned(), str::to_owned);
-        let line = row_frame()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(entry.endpoint.clone()),
-            )
-            .child(fixed(HOST_WIDTH).child(muted(host, cx).truncate()))
-            .child(fixed(TYPE_WIDTH).child(muted(entry.key_type.clone(), cx).truncate()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(entry.fingerprint.clone()),
-            )
-            .child(fixed(ACTION_WIDTH).child(self.forget_button(index, cx)));
-        v_flex()
-            .id(element_id("known-host", index))
-            .w_full()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .when(selected, |this| this.bg(cx.theme().list_active))
-            .on_click(cx.listener(move |this, _, window, cx| {
+        let address = mono_text(entry.endpoint.clone(), cx);
+        let host = match self.saved_host(entry) {
+            Some(host) => lines.name(host, cx),
+            None => quiet_text(t!("known_hosts.no_host").into_owned(), cx),
+        };
+        let key_type =
+            mono_text(entry.key_type.clone(), cx).text_color(cx.theme().muted_foreground);
+        let fingerprint = mono_text(entry.fingerprint.clone(), cx);
+        let forget = self.forget_button(index, cx);
+        let touch = Touch::default();
+        let end = end_cell(BUTTONS).child(row_end(&touch, selected, None, vec![forget]));
+        let row = table_row(element_id("known-host", index), selected, &touch, cx).on_click(
+            cx.listener(move |this, _, window, cx| {
                 this.cursor = Some(index);
                 window.focus(&this.list_focus, cx);
                 cx.notify();
-            }))
-            .child(line)
-            .children(self.render_question(index, entry, cx))
+            }),
+        );
+        let row = if columns {
+            row.child(
+                row_line()
+                    .child(cell(ADDRESS).child(address))
+                    .child(cell(HOST).child(host))
+                    .child(cell(KEY_TYPE).child(key_type))
+                    .child(cell(FINGERPRINT).child(fingerprint))
+                    .child(end),
+            )
+        } else {
+            let proof = h_flex()
+                .gap_3()
+                .flex_wrap()
+                .child(key_type)
+                .child(fingerprint);
+            row.child(
+                row_line()
+                    .child(cell(ADDRESS).child(address))
+                    .child(host)
+                    .child(end),
+            )
+            .child(row_note().child(proof))
+        };
+        row.child(unfold("question", self.render_question(index, entry, cx)))
             .into_any_element()
     }
 
-    fn forget_button(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        small_button(
+    fn forget_button(&self, index: usize, cx: &mut Context<Self>) -> SoftButton {
+        icon_button(
             element_id("known-host-forget", index),
+            IconName::Trash,
             t!("common.delete").into_owned(),
         )
-        .ghost()
         .debug_selector(move || format!("known-host-forget-{index}"))
         .on_click(cx.listener(move |this, _, _, cx| this.ask_forget(index, cx)))
     }
@@ -129,13 +152,13 @@ impl KnownHostsPanel {
         index: usize,
         entry: &KnownHost,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<Div> {
         let place = Place::of(entry);
         if self.confirm_forget.as_ref() != Some(&place) || !self.is_first_of(index, &place) {
             return None;
         }
         let question = t!("known_hosts.confirm_forget", endpoint = entry.endpoint).into_owned();
-        let row = confirm_row(
+        Some(row_note().child(confirm_row(
             "known-host-forget-confirm",
             question,
             t!("common.delete").into_owned(),
@@ -144,38 +167,9 @@ impl KnownHostsPanel {
                 this.confirm_forget = None;
                 cx.notify();
             }),
-        );
-        Some(div().px_3().pb_2().child(row).into_any_element())
+        )))
     }
-}
 
-/// The titles above the rows.
-fn column_titles(cx: &Context<KnownHostsPanel>) -> impl IntoElement {
-    let title = |key: &str| muted(t!(key).into_owned(), cx).text_xs();
-    row_frame()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .child(div().flex_1().min_w_0().child(title("known_hosts.address")))
-        .child(fixed(HOST_WIDTH).child(title("known_hosts.host")))
-        .child(fixed(TYPE_WIDTH).child(title("known_hosts.key_type")))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(title("known_hosts.fingerprint")),
-        )
-        .child(fixed(ACTION_WIDTH))
-}
-
-fn row_frame() -> Div {
-    h_flex().w_full().gap_3().px_3().py_2().items_center()
-}
-
-fn fixed(width: f32) -> Div {
-    div().w(px(width)).flex_none().min_w_0()
-}
-
-impl KnownHostsPanel {
     /// Whether `index` is the first row of `place` (a place with several key types asks once).
     fn is_first_of(&self, index: usize, place: &Place) -> bool {
         self.entries
@@ -183,4 +177,19 @@ impl KnownHostsPanel {
             .position(|entry| Place::of(entry) == *place)
             == Some(index)
     }
+}
+
+/// The titles above the rows.
+fn column_titles(cx: &Context<KnownHostsPanel>) -> impl IntoElement + use<> {
+    let title = |key: &str| SharedString::from(t!(key).into_owned());
+    table_titles(
+        [
+            (ADDRESS, title("known_hosts.address")),
+            (HOST, title("known_hosts.host")),
+            (KEY_TYPE, title("known_hosts.key_type")),
+            (FINGERPRINT, title("known_hosts.fingerprint")),
+            (Column::actions(BUTTONS), SharedString::default()),
+        ],
+        cx,
+    )
 }

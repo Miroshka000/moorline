@@ -7,9 +7,10 @@ use crate::terminal::upload_dropped;
 use gpui::{Context, Entity, Subscription, Window};
 use moorline_api::term::{Key, Modifiers};
 use moorline_ui_panels::{
-    HostEditor, HostEditorEvent, ImportEvent, ImportWizard, SnippetsEvent, SnippetsPanel,
+    HostEditor, HostEditorEvent, ImportEvent, ImportWizard, KeyManager, SnippetsEvent,
+    SnippetsPanel,
 };
-use moorline_ui_term::{DropTarget, TerminalEvent, TerminalSource, TerminalView};
+use moorline_ui_term::{DropTarget, ShellState, TerminalEvent, TerminalSource, TerminalView};
 use rust_i18n::t;
 use std::path::PathBuf;
 
@@ -50,6 +51,9 @@ impl Workspace {
             PageKind::Import => page
                 .downcast::<ImportWizard>()
                 .map(|wizard| cx.subscribe_in(&wizard, window, Self::on_import_event)),
+            PageKind::Section(Section::Keys) => page
+                .downcast::<KeyManager>()
+                .map(|keys| cx.subscribe_in(&keys, window, Self::on_keys_event)),
             PageKind::Section(_) => None,
         }
     }
@@ -62,7 +66,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            TerminalEvent::StateChanged(_) | TerminalEvent::TitleChanged(_) => cx.notify(),
+            TerminalEvent::StateChanged(state) => {
+                if *state == ShellState::Running {
+                    let now = cx.background_executor().now();
+                    self.moored.insert(terminal.entity_id(), now);
+                }
+                cx.notify();
+            }
+            TerminalEvent::TitleChanged(_) => cx.notify(),
             TerminalEvent::WorkingDirectoryChanged(folder) => {
                 self.follow_folder(terminal, folder, window, cx);
             }

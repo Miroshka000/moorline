@@ -1,7 +1,9 @@
 //! The known hosts panel: its state, loading and forgetting a key.
 
+use super::search::search_box;
 use crate::common::{BusEvent, CoreRuntime, Notice, listen};
-use gpui::{App, Context, FocusHandle, Focusable, Task, Window};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Task, Window};
+use gpui_component::input::InputState;
 use moorline_api::KResult;
 use moorline_api::core::Core;
 use moorline_api::event::{CoreEvent, SessionState};
@@ -36,8 +38,9 @@ pub struct KnownHostsPanel {
     pub(super) focus: FocusHandle,
     pub(super) list_focus: FocusHandle,
     pub(super) entries: Vec<KnownHost>,
-    /// Labels of saved hosts, for the "host" column.
-    pub(super) labels: HashMap<HostId, String>,
+    /// The saved hosts, for the "host" column.
+    hosts: HashMap<HostId, Host>,
+    pub(super) search: Entity<InputState>,
     pub(super) loaded: bool,
     pub(super) cursor: Option<usize>,
     /// The place waiting for "forget its keys?": a reload may move rows, the place stays.
@@ -45,6 +48,7 @@ pub struct KnownHostsPanel {
     pub(super) notice: Option<Notice>,
     /// Bumped on every reload, so a slow answer never overwrites a newer one.
     generation: u64,
+    _searching: Subscription,
     _bus: Task<()>,
 }
 
@@ -73,21 +77,26 @@ impl KnownHostsPanel {
                     },
                 )
                 | BusEvent::Resync => this.reload(cx),
+                // The lines of the hosts.
+                BusEvent::Core(CoreEvent::SessionState { .. }) => cx.notify(),
                 BusEvent::Core(_) => {}
             },
         );
+        let (search, searching) = search_box(window, cx);
         let mut panel = Self {
             core,
             runtime: CoreRuntime::current(),
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle(),
             entries: Vec::new(),
-            labels: HashMap::new(),
+            hosts: HashMap::new(),
+            search,
             loaded: false,
             cursor: None,
             confirm_forget: None,
             notice: None,
             generation: 0,
+            _searching: searching,
             _bus: bus,
         };
         panel.reload(cx);
@@ -99,7 +108,7 @@ impl KnownHostsPanel {
         &self.entries
     }
 
-    /// Reads the known keys and the host labels again.
+    /// Reads the known keys and the saved hosts again.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
@@ -120,7 +129,7 @@ impl KnownHostsPanel {
         self.loaded = true;
         match result {
             Ok((entries, hosts)) => {
-                self.labels = hosts.into_iter().map(|h| (h.id, h.label)).collect();
+                self.hosts = hosts.into_iter().map(|host| (host.id, host)).collect();
                 self.entries = entries;
                 self.cursor = self.cursor.filter(|at| *at < self.entries.len());
                 let listed = |place: &Place| self.entries.iter().any(|e| Place::of(e) == *place);
@@ -138,18 +147,19 @@ impl KnownHostsPanel {
 
     fn clear(&mut self, cx: &mut Context<Self>) {
         self.entries.clear();
-        self.labels.clear();
+        self.hosts.clear();
         self.cursor = None;
         self.confirm_forget = None;
         cx.notify();
     }
 
     /// The saved host of `entry`, or `None` for a quick connection or an imported key.
+    pub(super) fn saved_host(&self, entry: &KnownHost) -> Option<&Host> {
+        entry.host.and_then(|id| self.hosts.get(&id))
+    }
+
     pub(super) fn host_label(&self, entry: &KnownHost) -> Option<&str> {
-        entry
-            .host
-            .and_then(|id| self.labels.get(&id))
-            .map(String::as_str)
+        self.saved_host(entry).map(|host| host.label.as_str())
     }
 
     /// Asks "forget its keys?" about the place of the row at `index`.

@@ -41,7 +41,7 @@ fn defaults_fill_the_gaps() {
         username: "admin".into(),
         tags: "prod, db prod,,".into(),
         env: "APP_ENV=prod\n\nLANG=C.UTF-8".into(),
-        color: "#AABBCC".into(),
+        color: Some("#e5484d".into()),
         keepalive: "0".into(),
         ..HostForm::default()
     };
@@ -50,28 +50,23 @@ fn defaults_fill_the_gaps() {
     assert_eq!(host.port, DEFAULT_SSH_PORT);
     assert_eq!(host.tags, ["prod", "db"]);
     assert_eq!(host.env.get("LANG").map(String::as_str), Some("C.UTF-8"));
-    assert_eq!(host.appearance.color.as_deref(), Some("#aabbcc"));
+    assert_eq!(host.appearance.color.as_deref(), Some("#e5484d"));
     assert_eq!(host.keepalive_secs, None);
     assert_eq!(host.startup_command, None);
 }
 
 #[test]
-fn bad_env_lines_colors_and_keepalives_are_named() {
+fn bad_env_lines_and_keepalives_are_named() {
     let form = HostForm {
         address: "h".into(),
         username: "u".into(),
         env: "OK=1\nBAD NAME=2".into(),
-        color: "red".into(),
         keepalive: "-5".into(),
         ..HostForm::default()
     };
     assert_eq!(
         form.apply(new_host("", ""), &[], now()).unwrap_err(),
-        [
-            HostProblem::Keepalive,
-            HostProblem::EnvLine(2),
-            HostProblem::Color
-        ]
+        [HostProblem::Keepalive, HostProblem::EnvLine(2)]
     );
 }
 

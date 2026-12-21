@@ -1,11 +1,12 @@
-use crate::hosts::{HostDirectory, host_color};
+use crate::hosts::HostDirectory;
 use crate::layout::{PaneGrid, PaneId};
 use crate::sections::Section;
 use crate::settings_ui::SettingsView;
-use crate::terminal::{Liveness, liveness};
+use crate::terminal::shell_line;
 use gpui::{AnyView, App, Entity, FocusHandle, Focusable, Hsla, Render};
-use moorline_api::agent::AgentMode;
+use gpui_component::ActiveTheme as _;
 use moorline_api::ids::HostId;
+use moorline_ui_panels::look::{LineState, host_color};
 use moorline_ui_term::{TerminalSource, TerminalView};
 use rust_i18n::t;
 use std::collections::HashMap;
@@ -92,6 +93,8 @@ impl PaneContent {
 
 /// One tab: a grid of panes (terminals split; settings and pages fill the tab alone).
 pub struct WorkspaceTab {
+    /// The pane the tab was opened with: a tab keeps it as its id for as long as it lives.
+    id: PaneId,
     /// Where the panes are and which one has focus.
     pub grid: PaneGrid,
     /// What each pane of the grid shows.
@@ -102,9 +105,15 @@ impl WorkspaceTab {
     /// A tab with one pane.
     pub fn new(pane: PaneId, content: PaneContent) -> Self {
         Self {
+            id: pane,
             grid: PaneGrid::new(pane),
             panes: HashMap::from([(pane, content)]),
         }
+    }
+
+    /// What tells this tab from every other of the window.
+    pub fn id(&self) -> PaneId {
+        self.id
     }
 
     /// What the focused pane shows.
@@ -138,59 +147,47 @@ impl WorkspaceTab {
     }
 }
 
-/// What the tab strip shows for a tab.
+/// What the tab strip and the line along the terminal show for a tab.
+#[derive(Debug, Clone, PartialEq)]
 pub struct TabInfo {
     pub title: String,
-    pub color: Option<Hsla>,
-    pub liveness: Liveness,
-    pub host: Option<HostId>,
-    pub mode: Option<AgentMode>,
+    /// The line of a terminal: its host's color and its session's state. Pages have none.
+    pub line: Option<(Hsla, LineState)>,
 }
 
 impl TabInfo {
     /// What the strip shows for `tab`.
     pub fn of(tab: &WorkspaceTab, directory: &HostDirectory, cx: &App) -> Self {
-        let page = |title: String| Self {
-            title,
-            color: None,
-            liveness: Liveness::None,
-            host: None,
-            mode: None,
-        };
-        match tab.focused() {
-            Some(PaneContent::Terminal(terminal)) => Self::of_terminal(terminal, directory, cx),
-            Some(PaneContent::Page(found)) => page(page_title(found.kind, directory)),
-            Some(PaneContent::Settings(_)) | None => page(t!("tabs.settings").into_owned()),
-        }
-    }
-
-    fn of_terminal(terminal: &Entity<TerminalView>, directory: &HostDirectory, cx: &App) -> Self {
-        let view = terminal.read(cx);
-        let liveness = liveness(view.state(), view.source());
-        match view.source() {
-            TerminalSource::Local { .. } => Self {
-                title: t!("tabs.local").into_owned(),
-                color: None,
-                liveness,
-                host: None,
-                mode: None,
-            },
-            TerminalSource::Host(id) => {
-                let host = directory.host(*id);
-                Self {
-                    title: host.map_or_else(|| t!("tabs.host").into_owned(), |h| h.label.clone()),
-                    color: host.map(|h| host_color(h, cx)),
-                    liveness,
-                    host: Some(*id),
-                    mode: host.map(|h| h.agent_mode),
-                }
+        let title = match tab.focused() {
+            Some(PaneContent::Terminal(terminal)) => {
+                return Self::of_terminal(terminal, directory, cx);
             }
-        }
+            Some(PaneContent::Page(found)) => page_title(found.kind, directory),
+            Some(PaneContent::Settings(_)) | None => t!("tabs.settings").into_owned(),
+        };
+        Self { title, line: None }
     }
 
-    /// The color of the session dot.
-    pub fn liveness_color(&self, cx: &App) -> Hsla {
-        self.liveness.color(cx)
+    /// The same for one terminal: its own line stands next to it in a split.
+    pub fn of_terminal(
+        terminal: &Entity<TerminalView>,
+        directory: &HostDirectory,
+        cx: &App,
+    ) -> Self {
+        let view = terminal.read(cx);
+        let line = shell_line(view.state());
+        let quiet = cx.theme().muted_foreground;
+        let TerminalSource::Host(id) = view.source() else {
+            return Self {
+                title: t!("tabs.local").into_owned(),
+                line: Some((quiet, line)),
+            };
+        };
+        let host = directory.host(*id);
+        Self {
+            title: host.map_or_else(|| t!("tabs.host").into_owned(), |host| host.label.clone()),
+            line: Some((host.map_or(quiet, |host| host_color(host, cx)), line)),
+        }
     }
 }
 

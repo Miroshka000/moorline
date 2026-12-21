@@ -6,7 +6,7 @@ use moorline_api::ids::IdentityId;
 use moorline_api::model::{Host, IdentityKind, ProxySpec};
 use rust_i18n::t;
 
-/// Short text for the kind of an identity: `ssh-ed25519`, `Password`, `Key file …`.
+/// Short text for the kind of an identity: `ssh-ed25519`, `Password`, `Key file`.
 pub(super) fn kind_text(kind: &IdentityKind) -> String {
     let key_type = |line: &str| {
         line.split_whitespace()
@@ -20,20 +20,24 @@ pub(super) fn kind_text(kind: &IdentityKind) -> String {
             has_passphrase: true,
         } => t!("keys.with_passphrase", kind = key_type(public_key)).into_owned(),
         IdentityKind::StoredKey { public_key, .. } => key_type(public_key),
-        IdentityKind::KeyFile { path, .. } => t!("keys.kind_file", path = path).into_owned(),
+        IdentityKind::KeyFile { .. } => t!("keys.kind_file").into_owned(),
         IdentityKind::Password => t!("keys.kind_password").into_owned(),
         IdentityKind::Agent { .. } => t!("keys.kind_agent").into_owned(),
-        IdentityKind::Certificate { certificate, .. } => key_type(certificate),
+        IdentityKind::Certificate { public_key, .. } => {
+            t!("keys.with_certificate", kind = key_type(public_key)).into_owned()
+        }
     }
 }
 
-/// The fingerprint shown under a key: of its public key, or the agent key it pins.
-pub(super) fn fingerprint_text(kind: &IdentityKind) -> Option<String> {
+/// What tells an identity from another one: the fingerprint of its public key or of the agent key
+/// it pins, or the file it is in. A password has nothing to show.
+pub(super) fn proof_text(kind: &IdentityKind) -> Option<String> {
     match kind {
         IdentityKind::StoredKey { public_key, .. }
         | IdentityKind::Certificate { public_key, .. } => key_file::fingerprint(public_key),
         IdentityKind::Agent { fingerprint } => fingerprint.clone(),
-        IdentityKind::KeyFile { .. } | IdentityKind::Password => None,
+        IdentityKind::KeyFile { path, .. } => Some(path.clone()),
+        IdentityKind::Password => None,
     }
 }
 
@@ -90,6 +94,6 @@ mod tests {
             has_passphrase: true,
         };
         assert!(kind_text(&protected).starts_with("ssh-rsa"));
-        assert_eq!(fingerprint_text(&IdentityKind::Password), None);
+        assert_eq!(proof_text(&IdentityKind::Password), None);
     }
 }

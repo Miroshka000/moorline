@@ -4,8 +4,9 @@
 use super::TerminalView;
 use super::state::CellMeasure;
 use crate::render::{
-    CellMetrics, FrameCaches, FrameLayout, GridGeometry, Overlays, PreparedFrame, RowStyle,
-    ScrollbarLayout, Snapshot, TermPalette, TerminalFont, build_frame, padding_for,
+    CellMetrics, CursorCell, FrameCaches, FrameLayout, GridGeometry, GridView, Overlays,
+    PreparedFrame, RowStyle, ScrollbarLayout, Snapshot, TermPalette, TerminalFont, build_frame,
+    padding_for,
 };
 use crate::search::Viewport;
 use gpui::{App, Bounds, Context, CursorStyle, Pixels, Window};
@@ -25,6 +26,7 @@ impl TerminalView {
         let font = self.terminal_font(cx);
         let metrics = self.cell_metrics(&font, window);
         let geometry = self.fit_grid(bounds, &font, metrics, window);
+        self.run_scrollback(window, cx);
         let snapshot = Snapshot::read(self.model.lock().as_mut(), self.draw.snapshot.as_ref());
         let layout = FrameLayout {
             geometry,
@@ -37,11 +39,42 @@ impl TerminalView {
             font_size: font.size,
             cell_width: metrics.size.width,
         };
-        let frame = Rc::new(self.build(&snapshot, &style, layout, window));
+        let mut frame = self.build(&snapshot, &style, layout, window);
+        self.glide_cursor(&mut frame, &snapshot, window, cx);
+        let frame = Rc::new(frame);
         self.drop_unused_images(&snapshot, window);
         self.draw.snapshot = Some(snapshot);
         self.draw.frame = Some(frame.clone());
         frame
+    }
+
+    /// Lets the cursor glide to its cell. In a full-screen app it goes where it has to at once:
+    /// such an app draws with it all over the screen.
+    fn glide_cursor(
+        &mut self,
+        frame: &mut PreparedFrame,
+        snapshot: &Snapshot,
+        window: &Window,
+        cx: &App,
+    ) {
+        let still = cx.reduce_motion() || !self.focused || self.model.lock().is_alt_screen();
+        let glide = &mut self.draw.cursor_glide;
+        let Some(cursor) = frame.cursor.as_mut().filter(|_| !still) else {
+            return glide.forget();
+        };
+        let cell = CursorCell {
+            row: snapshot.cursor.row,
+            col: snapshot.cursor.col,
+        };
+        let view = GridView {
+            cols: frame.geometry.cols,
+            rows: frame.geometry.rows,
+            scroll_offset: snapshot.viewport.scroll_offset,
+        };
+        let now = cx.background_executor().now();
+        if glide.follow(cursor, cell, view, &frame.geometry, now) {
+            window.request_animation_frame();
+        }
     }
 
     /// Lays out the scrollbar; the thumb, when it shows.

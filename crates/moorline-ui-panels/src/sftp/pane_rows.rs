@@ -1,5 +1,6 @@
 //! The file list of a pane: rows, clicks, dragging and dropping, and the file-manager keys.
 
+use super::columns::{Columns, DATE, MODE, size_cell};
 use super::copy_plan::DraggedFiles;
 use super::drag::{DragPreview, from_system};
 use super::listing::is_dir;
@@ -9,6 +10,7 @@ use crate::actions::{
     Rename, SelectAll, SelectNext, SelectPrevious, ToggleHidden,
 };
 use crate::common::{element_id, format, muted};
+use crate::look::{Plate, SoftWheel, cell};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, ExternalPaths, InteractiveElement,
@@ -20,19 +22,24 @@ use moorline_api::sftp::{FileEntry, FileKind};
 use rust_i18n::t;
 use std::ops::Range;
 
-pub(super) const SIZE_WIDTH: Pixels = px(80.);
-pub(super) const DATE_WIDTH: Pixels = px(130.);
-pub(super) const MODE_WIDTH: Pixels = px(90.);
-const ROW_HEIGHT: Pixels = px(26.);
+const ROW_HEIGHT: Pixels = px(28.);
+/// Permission bits that let anybody run a file.
+const ANY_EXECUTE: u32 = 0o111;
 
 impl FilePane {
-    pub(super) fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_list(
+        &self,
+        columns: Columns,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let count = self.visible.len();
         let side = self.side;
         let list = uniform_list(
             element_id(side, "files"),
             count,
-            cx.processor(|this, range: Range<usize>, _window, cx| this.render_rows(range, cx)),
+            cx.processor(move |this, range: Range<usize>, _window, cx| {
+                this.render_rows(range, columns, cx)
+            }),
         )
         .track_scroll(&self.scroll)
         .size_full();
@@ -56,6 +63,7 @@ impl FilePane {
                 )
             })
             .child(list)
+            .child(SoftWheel::new(&self.scroll.0.borrow().base_handle))
     }
 
     /// The file-manager keys, active while the file list has focus (not the path or name field).
@@ -95,30 +103,47 @@ impl FilePane {
         cx.notify();
     }
 
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_rows(
+        &mut self,
+        range: Range<usize>,
+        columns: Columns,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         range
             .filter_map(|index| {
                 let entry = self.entry(index)?.clone();
-                Some(self.render_row(index, &entry, cx))
+                Some(self.render_row(index, &entry, columns, cx))
             })
             .collect()
     }
 
-    fn render_row(&self, index: usize, entry: &FileEntry, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        index: usize,
+        entry: &FileEntry,
+        columns: Columns,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let selected = self.selection.is_selected(index);
         let cursor = self.selection.cursor() == Some(index);
         let payload = self.drag_payload(index);
         let selector = format!("{}-row-{}", self.side, entry.name);
+        let theme = cx.theme();
+        let plate = Plate::new("plate", theme.list_hover);
+        let plate = match (selected, cursor) {
+            (true, _) => plate.rest(theme.list_active),
+            (false, true) => plate.rest(theme.list_hover),
+            (false, false) => plate,
+        };
         let row = h_flex()
             .id(element_id(&format!("{}-row", self.side), index))
             .debug_selector(|| selector)
+            .relative()
+            .w_full()
             .h(ROW_HEIGHT)
-            .px_2()
-            .gap_2()
-            .text_sm()
-            .when(selected, |this| this.bg(cx.theme().list_active))
-            .when(cursor && !selected, |this| this.bg(cx.theme().list_hover))
-            .hover(|style| style.bg(cx.theme().list_hover))
+            .px_3()
+            .gap_3()
+            .child(plate)
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.row_clicked(index, event, window, cx)
             }))
@@ -126,7 +151,7 @@ impl FilePane {
                 cx.new(|_| DragPreview::new(files))
             });
         self.as_drop_target(row, entry, cx)
-            .children(row_cells(entry, cx))
+            .children(row_cells(entry, columns, cx))
             .into_any_element()
     }
 
@@ -169,13 +194,15 @@ impl FilePane {
     }
 }
 
-/// Name (`dir/`, `link → target`), size, modification time and permissions.
-fn row_cells(entry: &FileEntry, cx: &Context<FilePane>) -> [Div; 4] {
-    let name = match (&entry.kind, &entry.symlink_target) {
-        (FileKind::Dir, _) => format!("{}/", entry.name),
-        (FileKind::Symlink, Some(target)) => format!("{} → {target}", entry.name),
-        _ => entry.name.clone(),
-    };
+/// Name, size, modification time and permissions, as far as `columns` go. Names have the colors
+/// `ls` gives them in the terminal next to this list.
+fn row_cells(
+    entry: &FileEntry,
+    columns: Columns,
+    cx: &Context<FilePane>,
+) -> impl Iterator<Item = Div> + use<> {
+    let theme = cx.theme();
+    let quiet = theme.muted_foreground;
     let size = if entry.kind == FileKind::File {
         format::bytes(entry.size)
     } else {
@@ -185,15 +212,29 @@ fn row_cells(entry: &FileEntry, cx: &Context<FilePane>) -> [Div; 4] {
     let mode = (entry.mode)
         .map(|mode| format::mode(&entry.kind, mode))
         .unwrap_or_default();
-    let quiet = cx.theme().muted_foreground;
-    [
-        div().flex_1().min_w_0().truncate().child(name),
-        div()
-            .w(SIZE_WIDTH)
-            .text_right()
-            .text_color(quiet)
-            .child(size),
-        div().w(DATE_WIDTH).text_color(quiet).child(modified),
-        div().w(MODE_WIDTH).text_xs().text_color(quiet).child(mode),
-    ]
+    let numbers = |cell: Div| cell.text_xs().text_color(quiet);
+    columns.cells(
+        name_cell(entry, cx),
+        numbers(size_cell()).child(size),
+        numbers(cell(DATE)).child(modified),
+        numbers(cell(MODE))
+            .font_family(theme.mono_font_family.clone())
+            .child(mode),
+    )
+}
+
+/// `app/` in blue, `current → /srv/app` in cyan, `deploy.sh` in green when it can be run.
+fn name_cell(entry: &FileEntry, cx: &Context<FilePane>) -> Div {
+    let theme = cx.theme();
+    let runs = entry.mode.is_some_and(|mode| mode & ANY_EXECUTE != 0);
+    let (color, after) = match (&entry.kind, &entry.symlink_target) {
+        (FileKind::Dir, _) => (theme.blue, "/".to_owned()),
+        (FileKind::Symlink, Some(target)) => (theme.cyan, format!(" → {target}")),
+        (FileKind::Symlink, None) => (theme.cyan, String::new()),
+        (FileKind::File, _) if runs => (theme.green, String::new()),
+        _ => (theme.foreground, String::new()),
+    };
+    div()
+        .text_color(color)
+        .child(format!("{}{after}", entry.name))
 }

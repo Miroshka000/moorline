@@ -10,7 +10,9 @@ use crate::workspace::{PageKind, PaneContent, ToggleContextPanel, TogglePalette,
 use moorline_testkit::fixtures::ids::WEB_1;
 use moorline_ui_panels::{SftpPanel, SnippetsEvent, SnippetsPanel};
 
-fn open_workspace(cx: &mut TestAppContext) -> (TestApp, Entity<Workspace>, &mut VisualTestContext) {
+pub(super) fn open_workspace(
+    cx: &mut TestAppContext,
+) -> (TestApp, Entity<Workspace>, &mut VisualTestContext) {
     let (app, cx) = open_app(cx, VaultStart::Unlocked);
     let workspace = app
         .workspace(cx)

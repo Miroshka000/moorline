@@ -1,43 +1,51 @@
 //! Drawing the SFTP panel.
 
 use super::panel::SftpPanel;
+use super::queue_render::TITLE_HEIGHT;
 use crate::actions::PANEL;
-use crate::common::{element_id, render_notice, small_button};
+use crate::common::{element_id, render_notice};
+use crate::look::{SoftButton, glide, text_button, unfold};
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, Window,
-    div, px,
+    AnimationExt as _, AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    Styled, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::{ActiveTheme, h_flex, v_flex};
 use moorline_api::sftp::ConflictPolicy;
 use rust_i18n::t;
 
-/// Height of the transfer queue under the panes, side by side and stacked.
-const QUEUE_HEIGHT: f32 = 170.;
-const STACKED_QUEUE_HEIGHT: f32 = 120.;
+/// Height of the transfer queue under the panes, side by side and stacked. While it is empty
+/// only its title line is left.
+const QUEUE_HEIGHT: f32 = 184.;
+const STACKED_QUEUE_HEIGHT: f32 = 136.;
+/// Narrower than this the answers of a question go below it.
+const QUESTION_MIN_WIDTH: f32 = 220.;
 
 impl Render for SftpPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let height = match (self.queue.read(cx).is_empty(), self.stacked) {
+            (true, _) => TITLE_HEIGHT,
+            (false, true) => STACKED_QUEUE_HEIGHT,
+            (false, false) => QUEUE_HEIGHT,
+        };
+        let queue = div()
+            .flex_none()
+            .overflow_hidden()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(self.queue.clone())
+            .with_spring("queue-height", glide().to(px(height)), |queue, height| {
+                queue.h(height)
+            });
         v_flex()
             .id("sftp-panel")
             .key_context(PANEL)
             .size_full()
             .bg(cx.theme().background)
-            .children(render_notice(&self.notice, cx))
-            .children(self.render_conflict(cx))
+            .child(render_notice("notice", &self.notice, cx))
+            .child(unfold("conflict", self.render_conflict(cx)))
             .child(self.render_panes(cx))
-            .child(
-                div()
-                    .h(px(if self.stacked {
-                        STACKED_QUEUE_HEIGHT
-                    } else {
-                        QUEUE_HEIGHT
-                    }))
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(self.queue.clone()),
-            )
+            .child(queue)
     }
 }
 
@@ -73,23 +81,25 @@ impl SftpPanel {
             [one] => t!("sftp.conflict_one", name = one).into_owned(),
             many => t!("sftp.conflict_many", count = many.len()).into_owned(),
         };
+        // The answer that loses nothing comes first; the one that overwrites stands out in red.
         let answers = [
-            ("replace", "sftp.replace", Some(ConflictPolicy::Overwrite)),
-            ("skip", "sftp.skip", Some(ConflictPolicy::Skip)),
-            ("resume", "sftp.resume", Some(ConflictPolicy::Resume)),
             ("rename", "sftp.keep_both", Some(ConflictPolicy::Rename)),
+            ("resume", "sftp.resume", Some(ConflictPolicy::Resume)),
+            ("skip", "sftp.skip", Some(ConflictPolicy::Skip)),
+            ("replace", "sftp.replace", Some(ConflictPolicy::Overwrite)),
             ("cancel", "common.cancel", None),
         ];
-        let buttons: Vec<Button> = answers
+        let buttons: Vec<SoftButton> = answers
             .into_iter()
             .map(|(id, label, policy)| {
-                let button = small_button(element_id("conflict", id), t!(label).into_owned())
+                let button = text_button(element_id("conflict", id), t!(label).into_owned())
                     .debug_selector(move || format!("conflict-{id}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.resolve_pending(policy, window, cx)
                     }));
                 match policy {
-                    Some(ConflictPolicy::Overwrite) => button.primary(),
+                    Some(ConflictPolicy::Rename) => button.primary(),
+                    Some(ConflictPolicy::Overwrite) => button.danger().outline(),
                     None => button.ghost(),
                     Some(_) => button,
                 }
@@ -97,12 +107,14 @@ impl SftpPanel {
             .collect();
         Some(
             h_flex()
+                .flex_none()
+                .flex_wrap()
                 .gap_2()
                 .px_3()
                 .py_2()
                 .border_b_1()
                 .border_color(cx.theme().border)
-                .child(div().flex_1().text_sm().child(question))
+                .child(div().flex_1().min_w(px(QUESTION_MIN_WIDTH)).child(question))
                 .children(buttons),
         )
     }

@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod drop;
+mod error_words;
 mod event;
 mod frame_prep;
 mod ime;
@@ -17,6 +18,7 @@ mod question;
 mod reconnect;
 mod render;
 mod scroll;
+mod scroll_glide;
 mod search;
 mod search_bar;
 mod search_run;
@@ -25,6 +27,7 @@ mod source;
 mod state;
 mod state_bar;
 mod terminal_view;
+mod text_button;
 mod theme_colours;
 mod tui_bar;
 mod view_api;

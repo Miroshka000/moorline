@@ -35,11 +35,18 @@ pub fn speed(bytes_per_sec: u64) -> String {
     t!("units.per_second", size = bytes(bytes_per_sec)).into_owned()
 }
 
-/// Local time, minutes precision: `2026-12-20 14:02`.
+/// Local time, minutes precision: `2026-12-20 14:02`, or `today 14:02`.
 pub fn date(at: DateTime<Utc>) -> String {
-    at.with_timezone(&Local)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
+    date_seen_at(at, Local::now())
+}
+
+fn date_seen_at(at: DateTime<Utc>, now: DateTime<Local>) -> String {
+    let local = at.with_timezone(&Local);
+    if local.date_naive() == now.date_naive() {
+        t!("units.today", time = local.format("%H:%M")).into_owned()
+    } else {
+        local.format("%Y-%m-%d %H:%M").to_string()
+    }
 }
 
 /// `drwxr-xr-x` from the kind and the permission bits (setuid, setgid and sticky shown as
@@ -107,6 +114,18 @@ mod tests {
         assert_eq!(bytes(20 * 1024 * 1024), "20 MB");
         assert_eq!(bytes(u64::MAX), "16777216 TB");
         assert_eq!(speed(2048), "2.0 KB/s");
+    }
+
+    #[test]
+    fn only_today_is_named_today() {
+        rust_i18n::set_locale("en");
+        let now = Local::now();
+        let seen = |at: DateTime<Local>| date_seen_at(at.with_timezone(&Utc), now);
+        assert_eq!(seen(now), format!("today {}", now.format("%H:%M")));
+        let earlier = now - chrono::Duration::days(2);
+        assert_eq!(seen(earlier), earlier.format("%Y-%m-%d %H:%M").to_string());
+        let ahead = now + chrono::Duration::days(1);
+        assert_eq!(seen(ahead), ahead.format("%Y-%m-%d %H:%M").to_string());
     }
 
     #[test]

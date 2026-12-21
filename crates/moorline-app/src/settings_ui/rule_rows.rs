@@ -5,13 +5,18 @@ use crate::approvals::escape_hidden;
 use crate::hosts::HostDirectory;
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement, SharedString, Styled, WeakEntity,
-    div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::ActiveTheme as _;
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 use moorline_api::agent::{PermissionRule, RuleAction, RuleScope};
+use moorline_ui_panels::look::{
+    Column, IconName, Touch, cell, format_date, icon_button, mono_text, quiet_text, row_end,
+    row_line, table_row, text_button,
+};
 use rust_i18n::t;
+
+/// "Ask", "Allow", "Deny" under each other.
+const ACTION: Column = Column::Fixed(84.);
 
 /// A saved rule: its action, the rule as written, scope, client and expiry, and "remove".
 pub fn rule_row(
@@ -26,42 +31,28 @@ pub fn rule_row(
         RuleAction::Ask => theme.warning,
         RuleAction::Allow => theme.foreground,
     };
-    let details = rule_details(rule, directory, cx);
-    let remove = Button::new(("remove-rule", index))
-        .label(t!("rules.remove").into_owned())
-        .ghost()
-        .xsmall()
-        .on_click(cx.listener(move |this, _, _, cx| this.remove(index, cx)));
-    let theme = cx.theme();
-    h_flex()
-        .gap_3()
-        .py_1()
+    let details = quiet_text(rule_details(rule, directory, cx), cx).into_any_element();
+    let remove = icon_button(
+        ("remove-rule", index),
+        IconName::Trash,
+        t!("rules.remove").into_owned(),
+    )
+    .on_click(cx.listener(move |this, _, _, cx| this.remove(index, cx)));
+    let action = cell(ACTION)
         .text_sm()
-        .child(
-            div()
-                .w_20()
-                .flex_none()
-                .text_color(action_color)
-                .child(action_label(rule.action)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .font_family(theme.mono_font_family.clone())
-                .child(escape_hidden(&rule.to_string())),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(details),
-        )
-        .child(remove)
+        .text_color(action_color)
+        .child(action_label(rule.action));
+    let touch = Touch::default();
+    let line = row_line()
+        .child(action)
+        .child(mono_text(escape_hidden(&rule.to_string()), cx).flex_1())
+        .child(row_end(&touch, false, Some(details), vec![remove]));
+    table_row(("rule", index), false, &touch, cx)
+        .child(line)
         .into_any_element()
 }
 
-/// `host web-1 · client claude-code · until 2026-12-21 10:00 UTC`.
+/// `host web-1 · client claude-code · until 2026-12-21 10:00`.
 fn rule_details(rule: &PermissionRule, directory: &Entity<HostDirectory>, cx: &App) -> String {
     let directory = directory.read(cx);
     let mut details = vec![scope_label(
@@ -73,8 +64,7 @@ fn rule_details(rule: &PermissionRule, directory: &Entity<HostDirectory>, cx: &A
         details.push(t!("rules.client", client = escape_hidden(client)).into_owned());
     }
     if let Some(until) = rule.expires_at {
-        let until = until.format("%Y-%m-%d %H:%M UTC").to_string();
-        details.push(t!("rules.until", time = until).into_owned());
+        details.push(t!("rules.until", time = format_date(until)).into_owned());
     }
     details.join(" · ")
 }
@@ -93,10 +83,8 @@ pub fn scope_button(editor: &RulesEditor, cx: &mut Context<RulesEditor>) -> impl
     let current = scope_label(&editor.scope, hosts, groups);
     let selected = editor.scope.clone();
     let weak = cx.weak_entity();
-    Button::new("rule-scope")
-        .label(current)
-        .small()
-        .dropdown_caret(true)
+    text_button("rule-scope", current)
+        .dropdown_caret()
         .dropdown_menu(move |menu, _, _| scope_menu(menu, &labels, &selected, &weak))
 }
 

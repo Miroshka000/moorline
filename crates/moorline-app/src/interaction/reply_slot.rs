@@ -1,12 +1,8 @@
 use super::QuestionDesk;
-use gpui::{
-    App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement, Styled, WeakEntity,
-    Window, div,
-};
+use gpui::{App, ClickEvent, InteractiveElement as _, WeakEntity, Window};
 use gpui_component::WindowExt as _;
-use gpui_component::button::Button;
 use gpui_component::dialog::DialogId;
-use gpui_component::v_flex;
+use moorline_ui_panels::look::{SoftButton, text_button};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tokio::sync::oneshot;
@@ -70,17 +66,9 @@ pub fn answer_button<T: Copy + 'static>(
     label: String,
     value: T,
     slot: &Rc<ReplySlot<T>>,
-) -> Button {
+) -> SoftButton {
     let slot = Rc::clone(slot);
-    Button::new(id)
+    text_button(id, label)
         .debug_selector(|| id.to_owned())
-        .label(label)
         .on_click(move |_: &ClickEvent, window, cx| slot.answer(value, window, cx))
-}
-
-/// A labelled value of a question: the label small and muted, the value below.
-pub fn field(label: String, value: String, muted: gpui::Hsla) -> impl IntoElement {
-    v_flex()
-        .child(div().text_xs().text_color(muted).child(label))
-        .child(div().child(value))
 }

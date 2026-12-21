@@ -1,10 +1,11 @@
 //! The "delete host" row at the end of the host editor, with its confirmation.
 
 use super::view::HostEditor;
-use crate::common::{confirm_row, small_button};
+use crate::common::confirm_row;
+use crate::look::text_button;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled};
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::{ActiveTheme, h_flex};
+use gpui_component::h_flex;
 use rust_i18n::t;
 
 impl HostEditor {
@@ -26,21 +27,15 @@ impl HostEditor {
             )
             .into_any_element()
         } else {
-            small_button("host-delete", t!("hosts.delete").into_owned())
-                .ghost()
+            text_button("host-delete", t!("hosts.delete").into_owned())
+                .danger()
+                .outline()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.confirm_delete = true;
                     cx.notify();
                 }))
                 .into_any_element()
         };
-        Some(
-            h_flex()
-                .pt_4()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(content)
-                .into_any_element(),
-        )
+        Some(h_flex().px_3().py_5().child(content).into_any_element())
     }
 }

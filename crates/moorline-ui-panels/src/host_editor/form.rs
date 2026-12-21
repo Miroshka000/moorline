@@ -1,7 +1,7 @@
 //! The host editor's fields as typed, and turning them back into a `Host`.
 
 use super::jumps::{self, JumpProblem};
-use super::parse::{non_empty, parse_color, parse_env, parse_keepalive, parse_port, parse_tags};
+use super::parse::{non_empty, parse_env, parse_keepalive, parse_port, parse_tags};
 use super::proxy::{ProxyForm, ProxyProblem};
 use chrono::{DateTime, Utc};
 use moorline_api::agent::AgentMode;
@@ -22,7 +22,6 @@ pub enum HostProblem {
     Keepalive,
     /// Line number (from 1) of an env line that is not `NAME=value` with a valid name.
     EnvLine(usize),
-    Color,
     Jump(JumpProblem),
     Proxy(ProxyProblem),
 }
@@ -45,7 +44,7 @@ pub struct HostForm {
     pub env: String,
     pub startup_command: String,
     pub agent_mode: AgentMode,
-    pub color: String,
+    pub color: Option<String>,
     pub notes: String,
 }
 
@@ -75,7 +74,7 @@ impl HostForm {
                 .join("\n"),
             startup_command: host.startup_command.clone().unwrap_or_default(),
             agent_mode: host.agent_mode,
-            color: host.appearance.color.clone().unwrap_or_default(),
+            color: host.appearance.color.clone(),
             notes: host.notes.clone(),
         }
     }
@@ -105,7 +104,7 @@ impl HostForm {
         base.env = checked.env;
         base.startup_command = non_empty(&self.startup_command);
         base.agent_mode = self.agent_mode;
-        base.appearance.color = checked.color;
+        base.appearance.color = self.color.clone();
         base.notes = self.notes.trim_end().to_owned();
         base.updated_at = now;
         Ok(base)
@@ -120,22 +119,18 @@ impl HostForm {
         let env = (parse_env(&self.env))
             .map_err(|line| problems.push(HostProblem::EnvLine(line)))
             .ok();
-        let color = noted(parse_color(&self.color), HostProblem::Color, &mut problems);
         if let Err(problem) = jumps::expand(host, &self.jump_hosts, others) {
             problems.push(HostProblem::Jump(problem));
         }
         let proxy = (self.proxy.to_spec())
             .map_err(|p| problems.push(HostProblem::Proxy(p)))
             .ok();
-        match (port, keepalive, env, color, proxy) {
-            (Some(port), Some(keepalive), Some(env), Some(color), Some(proxy))
-                if problems.is_empty() =>
-            {
+        match (port, keepalive, env, proxy) {
+            (Some(port), Some(keepalive), Some(env), Some(proxy)) if problems.is_empty() => {
                 Ok(Checked {
                     port,
                     keepalive,
                     env,
-                    color,
                     proxy,
                 })
             }
@@ -164,7 +159,6 @@ struct Checked {
     port: u16,
     keepalive: Option<u32>,
     env: BTreeMap<String, String>,
-    color: Option<String>,
     proxy: Option<ProxySpec>,
 }
 

@@ -1,12 +1,15 @@
+use super::{hint_text, row_box};
 use crate::approvals::escape_hidden;
 use crate::prefs::Prefs;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled,
+    Subscription, Window, div, prelude::FluentBuilder as _,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use moorline_ui_panels::look::{
+    IconName, Touch, code_field, icon_button, mono_text, row_end, row_line, table_row, text_button,
+};
 use rust_i18n::t;
 
 /// A sensitive path glob as typed: trimmed, refused when empty or already on the list.
@@ -86,58 +89,48 @@ impl Render for SensitivePaths {
         let paths = Prefs::agent(cx)
             .map(|a| a.sensitive_paths.clone())
             .unwrap_or_default();
-        let theme = cx.theme();
-        let (muted, danger, mono) = (
-            theme.muted_foreground,
-            theme.danger,
-            theme.mono_font_family.clone(),
-        );
-        let rows: Vec<_> = paths
+        let rows: Vec<AnyElement> = paths
             .iter()
             .enumerate()
-            .map(|(index, glob)| {
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_family(mono.clone())
-                            .child(escape_hidden(glob)),
-                    )
-                    .child(
-                        Button::new(("remove-path", index))
-                            .label(t!("rules.remove").into_owned())
-                            .ghost()
-                            .xsmall()
-                            .on_click(cx.listener(move |this, _, _, cx| this.remove(index, cx))),
-                    )
-            })
+            .map(|(index, glob)| self.render_path(index, glob, cx))
             .collect();
+        let theme = cx.theme();
+        let (danger, _mono) = (theme.danger, theme.mono_font_family.clone());
+        let add = text_button("add-path", t!("paths.add").into_owned())
+            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
+        let field = code_field(&self.input, cx);
         v_flex()
             .w_full()
             .gap_2()
-            .children(rows)
+            .children(row_box(rows, cx))
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.input).small()))
-                    .child(
-                        Button::new("add-path")
-                            .label(t!("paths.add").into_owned())
-                            .small()
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    ),
+                    .child(div().flex_1().min_w_0().child(field))
+                    .child(add),
             )
             .when_some(self.error.clone(), |list, error| {
                 list.child(div().text_sm().text_color(danger).child(error))
             })
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t!("paths.hint").into_owned()),
-            )
+            .child(hint_text(t!("paths.hint").into_owned(), cx))
+    }
+}
+
+impl SensitivePaths {
+    fn render_path(&self, index: usize, glob: &str, cx: &mut Context<Self>) -> AnyElement {
+        let remove = icon_button(
+            ("remove-path", index),
+            IconName::Trash,
+            t!("rules.remove").into_owned(),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.remove(index, cx)));
+        let touch = Touch::default();
+        let line = row_line()
+            .child(mono_text(escape_hidden(glob), cx).flex_1())
+            .child(row_end(&touch, false, None, vec![remove]));
+        table_row(("path", index), false, &touch, cx)
+            .child(line)
+            .into_any_element()
     }
 }
 

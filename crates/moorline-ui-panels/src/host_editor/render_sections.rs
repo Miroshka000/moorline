@@ -2,32 +2,29 @@
 
 use super::problems::Spot;
 use super::proxy::ProxyType;
-use super::render::{NARROW_FIELD, two};
+use super::render::{NARROW_FIELD, on_take, two};
 use super::view::HostEditor;
-use crate::common::{element_id, field, muted, section};
+use crate::common::{element_id, field, muted};
+use crate::look::{IconName, Section, icon_button, segments, select_field};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, Context, Div, IntoElement, ParentElement, Styled, div, px};
-use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_component::select::Select;
-use gpui_component::{Disableable as _, Selectable as _, Sizable as _, h_flex};
+use gpui_component::{Disableable as _, h_flex};
 use moorline_api::ids::HostId;
 use rust_i18n::t;
 
 impl HostEditor {
-    pub(super) fn render_jumps(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_jumps(&self, cx: &mut Context<Self>) -> Section {
         let rows: Vec<AnyElement> = (self.inputs.jump_hosts.iter().enumerate())
             .map(|(index, id)| self.render_jump(index, *id, cx))
             .collect();
         let add = field(
             t!("hosts.jump_add").into_owned(),
-            Select::new(&self.inputs.jump_add).small(),
+            select_field(&self.inputs.jump_add),
             self.error_at(Spot::Jumps),
             cx,
         );
-        section(t!("hosts.section_jumps").into_owned(), cx)
-            .when(rows.is_empty(), |this| {
-                this.child(muted(t!("hosts.no_jumps").into_owned(), cx))
-            })
+        Section::new(t!("hosts.section_jumps").into_owned())
+            .child(self.render_route(cx))
             .children(rows)
             .child(add)
     }
@@ -35,50 +32,48 @@ impl HostEditor {
     /// One hop: its place in the chain, up, down, remove.
     fn render_jump(&self, index: usize, id: HostId, cx: &mut Context<Self>) -> AnyElement {
         let last = index + 1 == self.inputs.jump_hosts.len();
-        let small = |name: &str, label: String| {
-            Button::new(element_id(&format!("jump-{name}"), index))
-                .xsmall()
-                .ghost()
-                .label(label)
+        let button = |name: &str, icon: IconName, tip: &str| {
+            let id = element_id(&format!("jump-{name}"), index);
+            icon_button(id, icon, t!(tip).into_owned())
         };
         h_flex()
-            .gap_2()
+            .gap_1()
             .child(muted(format!("{}.", index + 1), cx).w(px(20.)))
-            .child(div().flex_1().text_sm().child(self.host_label(id)))
             .child(
-                small("up", "↑".into())
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.host_label(id)),
+            )
+            .child(
+                button("up", IconName::ArrowUp, "hosts.jump_up")
                     .disabled(index == 0)
                     .on_click(cx.listener(move |this, _, _, cx| this.move_jump(index, true, cx))),
             )
             .child(
-                small("down", "↓".into())
+                button("down", IconName::ArrowDown, "hosts.jump_down")
                     .disabled(last)
                     .on_click(cx.listener(move |this, _, _, cx| this.move_jump(index, false, cx))),
             )
             .child(
-                small("remove", t!("hosts.jump_remove").into_owned()).on_click(
+                button("remove", IconName::Close, "hosts.jump_remove").on_click(
                     cx.listener(move |this, _, window, cx| this.remove_jump(index, window, cx)),
                 ),
             )
             .into_any_element()
     }
 
-    pub(super) fn render_proxy(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_proxy(&self, cx: &mut Context<Self>) -> Section {
         let kind = self.inputs.proxy_type;
-        let kinds = ButtonGroup::new("proxy-kind")
-            .small()
-            .children(ProxyType::ALL.iter().map(|option| {
-                Button::new(element_id("proxy", format!("{option:?}")))
-                    .label(proxy_label(*option))
-                    .selected(kind == *option)
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let Some(index) = clicked.first() {
-                    this.set_proxy_type(ProxyType::ALL[*index], cx);
-                }
-            }));
-        section(t!("hosts.section_proxy").into_owned(), cx)
-            .child(kinds)
+        let kinds = segments(
+            "proxy-kind",
+            ProxyType::ALL.map(|kind| (kind, proxy_label(kind))),
+            kind,
+            on_take(cx, |this, kind, cx| this.set_proxy_type(kind, cx)),
+        );
+        Section::new(t!("hosts.section_proxy").into_owned())
+            .child(h_flex().child(kinds))
             .when(kind.is_server(), |this| {
                 this.children(self.render_proxy_server(cx))
             })
@@ -106,7 +101,7 @@ impl HostEditor {
         let port = self.text_field("hosts.port", &inputs.proxy_port, Some(Spot::ProxyPort), cx);
         let saved = field(
             t!("hosts.proxy_password").into_owned(),
-            Select::new(&inputs.proxy_identity).small(),
+            select_field(&inputs.proxy_identity),
             None,
             cx,
         );

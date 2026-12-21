@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex};
+use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex};
 use rust_i18n::t;
 
 /// Width of the bar.
@@ -27,15 +27,13 @@ fn match_count(results: &SearchResults, query: &str) -> String {
     }
 }
 
-/// A small text button of the bar.
+/// A small quiet button of the bar; its face is an icon or, for the switches, two letters.
 fn bar_button(
     id: &'static str,
-    label: &'static str,
     tooltip: impl ToString,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     Button::new(id)
-        .label(label)
         .xsmall()
         .ghost()
         .tooltip(tooltip.to_string())
@@ -47,6 +45,7 @@ impl TerminalView {
         let search = self.search.as_ref()?;
         let theme = cx.theme();
         let count = div()
+            .flex_none()
             .text_xs()
             .text_color(theme.muted_foreground)
             .child(match_count(&search.results, search.results_text()));
@@ -72,12 +71,22 @@ impl TerminalView {
                         this.close_search(window, cx);
                     }
                 }))
-                .child(div().flex_1().child(Input::new(&search.input).small()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&search.input).small()),
+                )
                 .child(count)
                 .children(self.search_toggles(cx))
-                .child(bar_button("search-older", "↑", t!("search.older"), older))
-                .child(bar_button("search-newer", "↓", t!("search.newer"), newer))
-                .child(bar_button("search-close", "×", t!("common.close"), close))
+                .child(
+                    bar_button("search-older", t!("search.older"), older).icon(IconName::ChevronUp),
+                )
+                .child(
+                    bar_button("search-newer", t!("search.newer"), newer)
+                        .icon(IconName::ChevronDown),
+                )
+                .child(bar_button("search-close", t!("common.close"), close).icon(IconName::Close))
                 .into_any_element(),
         )
     }
@@ -90,9 +99,12 @@ impl TerminalView {
         let case = cx.listener(|this, _, _, cx| this.toggle_search_option(false, cx));
         let regex = cx.listener(|this, _, _, cx| this.toggle_search_option(true, cx));
         vec![
-            bar_button("search-case", "Aa", t!("search.case"), case)
+            bar_button("search-case", t!("search.case"), case)
+                .label("Aa")
                 .selected(search.case_sensitive),
-            bar_button("search-regex", ".*", t!("search.regex"), regex).selected(search.regex),
+            bar_button("search-regex", t!("search.regex"), regex)
+                .label(".*")
+                .selected(search.regex),
         ]
     }
 }

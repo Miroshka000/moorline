@@ -1,20 +1,21 @@
-use super::ColumnPage;
+use super::{ColumnFold, ColumnPage, PLATE_INSET};
 use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::sections::Section;
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    Pixels, Render, Styled, Subscription, Window, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, v_flex};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId};
+use moorline_ui_panels::look::{Berth, soft_scroll};
 use rust_i18n::t;
 use std::collections::BTreeSet;
 
 /// Width of the column, open and folded to icons.
-const OPEN_WIDTH: f32 = 248.;
-const COLLAPSED_WIDTH: f32 = 52.;
+pub const OPEN_WIDTH: Pixels = px(248.);
+pub const FOLDED_WIDTH: Pixels = px(52.);
 
 /// What the user asked for in the left column.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,18 +37,22 @@ pub enum SidebarEvent {
 }
 
 /// The left column, as in Termius: the pages on top (SFTP, keys, forwards, snippets, known
-/// hosts, journal), the hosts below them (a "+" for a new host or an import, search with a tag
-/// filter, groups that fold), Settings at the bottom. Folded, it shows the pages as icons and
-/// the hosts as colored initials.
+/// hosts, journal), the hosts below them (search with a tag filter, a "+" for a new host or an
+/// import, groups that fold), Settings at the bottom. Folded, it shows the pages as icons and
+/// the hosts as short names. The host of the active terminal looks like a piece of its page.
 pub struct HostSidebar {
     pub(super) directory: Entity<HostDirectory>,
     pub(super) search: Entity<InputState>,
     pub(super) tag: Option<String>,
-    pub(super) collapsed: bool,
+    fold: ColumnFold,
     /// Groups folded by the user; folding one hides its subgroups too.
     pub(super) folded: BTreeSet<Option<GroupId>>,
     /// The page of the active tab, highlighted.
     pub(super) active: Option<ColumnPage>,
+    /// The host of the active terminal tab, highlighted.
+    pub(super) active_host: Option<HostId>,
+    /// Where the highlighted one stands in this frame.
+    pub(super) berth: Berth,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -60,8 +65,7 @@ impl HostSidebar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("sidebar.search").into_owned()));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = vec![
             cx.subscribe(&directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
@@ -74,22 +78,40 @@ impl HostSidebar {
             directory,
             search,
             tag: None,
-            collapsed: false,
+            fold: ColumnFold::default(),
             folded: BTreeSet::new(),
             active: None,
+            active_host: None,
+            berth: Berth::default(),
             _subscriptions: subscriptions,
         }
     }
 
-    /// Ctrl+Shift+E (Cmd+Shift+E): open, or folded to icons and colored initials.
+    /// Ctrl+Shift+E (Cmd+Shift+E): open, or folded to icons and short names.
     pub fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
-        self.collapsed = !self.collapsed;
+        self.fold.toggle();
         cx.notify();
     }
 
     /// Whether the column is folded to icons.
     pub fn is_collapsed(&self) -> bool {
-        self.collapsed
+        self.fold.is_folded()
+    }
+
+    /// How wide the column is now.
+    pub fn width(&self) -> Pixels {
+        if self.is_collapsed() {
+            FOLDED_WIDTH
+        } else {
+            OPEN_WIDTH
+        }
+    }
+
+    /// Tells the column whether the window is short of room (see [`ColumnFold`]).
+    pub fn set_narrow(&mut self, narrow: bool, cx: &mut Context<Self>) {
+        if self.fold.set_narrow(narrow) {
+            cx.notify();
+        }
     }
 
     /// The page the column highlights.
@@ -97,48 +119,60 @@ impl HostSidebar {
         self.active
     }
 
-    /// Highlights the page of the active tab (`None`: a terminal or an editor).
-    pub fn set_active(&mut self, page: Option<ColumnPage>, cx: &mut Context<Self>) {
-        self.active = page;
-        cx.notify();
+    /// Highlights what the active tab shows: a page, or the host of a terminal (neither for an
+    /// editor or a local shell).
+    pub fn set_active(
+        &mut self,
+        page: Option<ColumnPage>,
+        host: Option<HostId>,
+        cx: &mut Context<Self>,
+    ) {
+        if (self.active, self.active_host) != (page, host) {
+            (self.active, self.active_host) = (page, host);
+            cx.notify();
+        }
+    }
+
+    /// The search says what it is for in the current language.
+    fn name_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = t!("sidebar.search");
+        self.search.update(cx, |search, cx| {
+            if search.presentation().placeholder().as_ref() != name.as_ref() {
+                search.set_placeholder(name.into_owned(), window, cx);
+            }
+        });
     }
 }
 
 impl Render for HostSidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.name_search(window, cx);
+        self.berth = Berth::default();
         let theme = cx.theme();
-        let width = if self.collapsed {
-            COLLAPSED_WIDTH
-        } else {
-            OPEN_WIDTH
-        };
-        let (background, foreground, border) = (
-            theme.sidebar,
-            theme.sidebar_foreground,
-            theme.sidebar_border,
-        );
+        // Under everything in the column: it glides from page to page and from host to host.
+        let plate = self
+            .berth
+            .glider("here", theme.background)
+            .round(theme.radius)
+            .inset(PLATE_INSET);
+        // As wide as it will be: while the column glides open or shut, its container cuts it.
         v_flex()
             .id("host-sidebar")
-            .w(px(width))
-            .flex_none()
+            .relative()
+            .w(self.width())
             .h_full()
-            .bg(background)
-            .text_color(foreground)
-            .border_r_1()
-            .border_color(border)
+            .text_color(cx.theme().sidebar_foreground)
+            .child(plate)
             .child(self.render_sections(cx))
-            .child(div().h(px(1.)).mx_2().bg(border))
-            .child(self.render_hosts_header(cx))
-            .children(self.render_search(cx))
-            .child(
+            .child(self.render_search(cx))
+            .child(soft_scroll(
                 v_flex()
                     .id("host-sidebar-list")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .pb_2()
                     .children(self.render_host_tree(cx)),
-            )
+            ))
             .child(self.render_footer(cx))
     }
 }

@@ -34,8 +34,11 @@ impl KnownHostsPanel {
             }))
     }
 
+    /// Moves among the rows the search leaves.
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        self.cursor = step_cursor(self.cursor, delta, self.entries.len());
+        let visible = self.visible(cx);
+        let at = (self.cursor).and_then(|cursor| visible.iter().position(|row| *row == cursor));
+        self.cursor = step_cursor(at, delta, visible.len()).map(|at| visible[at]);
         self.confirm_forget = None;
         cx.notify();
     }

@@ -1,22 +1,26 @@
-use super::{PaletteGroup, PaletteScope, palette_entries};
+use super::{PaletteGroup, PaletteRow, PaletteScope, palette_entries};
 use crate::hosts::HostDirectory;
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ParentElement, Render, Styled, Window, div, px,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Window, div, px, relative,
 };
 use gpui_component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, v_flex};
 use rust_i18n::t;
 
-/// Width of the palette overlay.
-const PALETTE_WIDTH: f32 = 560.;
+/// Width of the palette and of quick connect over the workspace.
+const PALETTE_WIDTH: f32 = 600.;
+const CONNECT_WIDTH: f32 = 520.;
+/// Tallest list of the overlay before it scrolls.
+const LIST_MAX_HEIGHT: f32 = 420.;
 
 /// The palette closed without running anything (Escape on an empty query).
 #[derive(Debug, Clone)]
 pub struct PaletteDismissed;
 
-/// Ctrl/Cmd+K: one search over hosts, workspace actions and snippets. Each entry dispatches an
-/// action, so the workspace runs it exactly as if its shortcut was pressed.
+/// One search over hosts, workspace actions and snippets (Ctrl/Cmd+K), or over the hosts alone
+/// (quick connect, and the page shown while no tab is open). Each entry dispatches an action, so
+/// the workspace runs it exactly as if its shortcut was pressed.
 pub struct CommandPalette {
     state: Entity<CommandState>,
     directory: Entity<HostDirectory>,
@@ -55,34 +59,43 @@ impl CommandPalette {
         let directory = self.directory.read(cx);
         let mut grouped: Vec<(PaletteGroup, Vec<CommandItem>)> = Vec::new();
         for entry in palette_entries(directory.hosts(), directory.snippets(), self.scope) {
+            let row = PaletteRow::of(&entry, directory, cx);
             let item = CommandItem::new()
                 .label(entry.label)
                 .keywords(entry.keywords)
-                .action(entry.action);
+                .action(entry.action)
+                .child(move |_, cx| row.render(cx));
             match grouped.last_mut() {
                 Some((group, items)) if *group == entry.group => items.push(item),
                 _ => grouped.push((entry.group, vec![item])),
             }
         }
+        // A list of nothing but hosts does not need to be called "Hosts".
+        let titled = self.scope == PaletteScope::Everything;
         grouped
             .into_iter()
-            .map(|(group, items)| CommandGroup::new().label(group.title()).items(items))
+            .map(|(group, items)| {
+                let list = CommandGroup::new().items(items);
+                if titled {
+                    list.label(group.title())
+                } else {
+                    list
+                }
+            })
             .collect()
     }
-}
 
-impl Render for CommandPalette {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn command(&self, cx: &mut Context<Self>) -> Command {
         let placeholder = match self.scope {
             PaletteScope::Everything => t!("palette.placeholder"),
-            PaletteScope::Hosts => t!("palette.hosts_placeholder"),
+            PaletteScope::Hosts | PaletteScope::Start => t!("palette.hosts_placeholder"),
         };
         let (cancelled, confirmed) = (cx.weak_entity(), cx.weak_entity());
-        let command = self
-            .groups(cx)
+        self.groups(cx)
             .into_iter()
             .fold(Command::new(&self.state), Command::group)
             .placeholder(placeholder.into_owned())
+            .large()
             .bordered(false)
             .on_cancel(move |_, cx| {
                 let _gone = cancelled.update(cx, |_, cx| cx.emit(PaletteDismissed));
@@ -94,19 +107,35 @@ impl Render for CommandPalette {
             .empty(|_, _, cx| {
                 div()
                     .p_3()
-                    .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .child(t!("palette.nothing").into_owned())
-            });
+            })
+    }
+}
+
+impl Render for CommandPalette {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let command = self.command(cx);
         let theme = cx.theme();
-        v_flex()
-            .w(px(PALETTE_WIDTH))
+        let frame = v_flex().overflow_hidden();
+        if self.scope == PaletteScope::Start {
+            // A page of its own: no frame, and as tall as the page lets it be.
+            return frame
+                .debug_selector(|| "start-hosts".to_owned())
+                .size_full()
+                .child(command.bg(theme.background).max_h(relative(1.)));
+        }
+        let width = match self.scope {
+            PaletteScope::Hosts => CONNECT_WIDTH,
+            _ => PALETTE_WIDTH,
+        };
+        frame
+            .w(px(width))
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.input)
             .rounded(theme.radius_lg)
-            .overflow_hidden()
-            .child(command)
+            .child(command.max_h(px(LIST_MAX_HEIGHT)))
     }
 }

@@ -3,7 +3,7 @@
 
 use super::proxy::ProxyType;
 use super::view::HostEditor;
-use crate::common::{Choice, host_title, sorted_hosts};
+use crate::common::{Choice, sorted_hosts};
 use gpui::{Context, Window};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::HostId;
@@ -51,7 +51,7 @@ impl HostEditor {
         let choices: Vec<Choice<HostId>> = sorted_hosts(&self.hosts)
             .into_iter()
             .filter(|h| Some(h.id) != this_host && !self.inputs.jump_hosts.contains(&h.id))
-            .map(|h| Choice::new(h.id, host_title(h)))
+            .map(|h| Choice::of_host(h.id, h))
             .collect();
         self.inputs.jump_add.update(cx, |select, cx| {
             select.set_items(choices, window, cx);

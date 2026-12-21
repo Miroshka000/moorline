@@ -93,7 +93,9 @@ pub fn open_page<V: 'static>(
             return (panel.into(), Some(subscription));
         }
         Page::Import => cx.new(|cx| ImportWizard::new(core, window, cx)).into(),
-        Page::Keys => cx.new(|cx| KeyManager::new(core, window, cx)).into(),
+        Page::Keys => cx
+            .new(|cx| KeyManager::new(core, None, None, window, cx))
+            .into(),
     };
     (view, None)
 }

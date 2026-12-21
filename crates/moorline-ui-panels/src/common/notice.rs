@@ -1,8 +1,9 @@
 //! The one-line status a panel shows under its header: the last error or a short confirmation.
 
 use super::format;
-use gpui::{App, IntoElement, ParentElement, SharedString, Styled};
-use gpui_component::{ActiveTheme, h_flex};
+use crate::look::{Unfold, unfold};
+use gpui::{App, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_component::ActiveTheme;
 use moorline_api::KError;
 
 /// Whether a notice reports an error or just informs.
@@ -41,22 +42,38 @@ impl Notice {
         }
     }
 
-    /// One muted line, red for errors.
+    /// Muted text, red for errors; a long one takes the lines it needs.
     pub fn render(&self, cx: &App) -> impl IntoElement + use<> {
         let color = match self.kind {
             NoticeKind::Info => cx.theme().muted_foreground,
             NoticeKind::Error => cx.theme().danger,
         };
-        h_flex()
+        div()
+            .w_full()
+            .flex_none()
             .px_3()
-            .py_1()
+            .py_1p5()
             .text_sm()
             .text_color(color)
             .child(self.text.clone())
     }
 }
 
-/// Renders the notice, if any.
-pub fn render_notice(notice: &Option<Notice>, cx: &App) -> Option<impl IntoElement + use<>> {
-    notice.as_ref().map(|notice| notice.render(cx))
+/// The notice at the lower edge of a page, once there is something to say. Down there it moves
+/// nothing: the row under the pointer stays where it is.
+pub fn render_page_notice(notice: &Option<Notice>, cx: &App) -> Unfold {
+    let line = |notice: &Notice| {
+        div()
+            .w_full()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(notice.render(cx))
+    };
+    unfold("page-notice", notice.as_ref().map(line))
+}
+
+/// The notice right under what it is about: a form, a field (`id` tells it from another one next
+/// to it). Its place opens when there is something to say and closes when that is over.
+pub fn render_notice(id: &'static str, notice: &Option<Notice>, cx: &App) -> Unfold {
+    unfold(id, notice.as_ref().map(|notice| notice.render(cx)))
 }

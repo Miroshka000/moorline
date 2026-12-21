@@ -1,4 +1,5 @@
-use super::{DisplayPiece, display_lines};
+use super::{AnswerClock, DisplayPiece, display_lines};
+use chrono::Utc;
 use gpui::{App, FocusHandle, ScrollHandle, SharedString};
 use moorline_api::agent::ApprovalRequest;
 use std::ops::Range;
@@ -16,6 +17,8 @@ pub struct FeedItem {
     pub allow_focus: FocusHandle,
     /// Scroll position of the command box, kept per request.
     pub detail_scroll: ScrollHandle,
+    /// How long it still waits for an answer.
+    pub clock: AnswerClock,
 }
 
 impl FeedItem {
@@ -25,13 +28,26 @@ impl FeedItem {
             .iter()
             .map(|pieces| escaped_line(pieces))
             .collect();
+        let lifetime = (request.expires_at - Utc::now()).to_std();
         Self {
             request,
             lines,
             card_focus: cx.focus_handle(),
             allow_focus: cx.focus_handle(),
             detail_scroll: ScrollHandle::new(),
+            // Already over: there is nothing left to show.
+            clock: AnswerClock::new(cx.background_executor().now(), lifetime.unwrap_or_default()),
         }
+    }
+
+    /// Whether the detail has characters that cannot be seen or that reorder text; line breaks
+    /// and tabs do not count.
+    pub fn hides_characters(&self) -> bool {
+        self.lines.iter().any(|(text, escapes)| {
+            escapes
+                .iter()
+                .any(|range| text[range.clone()].starts_with("\\u"))
+        })
     }
 }
 
@@ -76,5 +92,12 @@ mod tests {
         assert_eq!(item.lines.len(), 2);
         assert_eq!(item.lines[0].0.as_ref(), "echo safe\\u{202e}x\\n");
         assert_eq!(item.lines[1].0.as_ref(), "ls");
+        assert!(item.hides_characters());
+    }
+
+    #[gpui::test]
+    fn line_breaks_alone_hide_nothing(cx: &mut gpui::TestAppContext) {
+        let item = cx.update(|cx| FeedItem::new(request("cat <<EOF\n\tx\nEOF", true), cx));
+        assert!(!item.hides_characters());
     }
 }

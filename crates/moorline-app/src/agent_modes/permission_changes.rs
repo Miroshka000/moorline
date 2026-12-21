@@ -13,6 +13,9 @@ pub const USER_CLIENT: &str = "user";
 pub const HOST_MODE_TOOL: &str = "host_mode";
 /// Audit tool name of a change to the agent settings (default mode, rules, paths…).
 pub const AGENT_SETTINGS_TOOL: &str = "agent_settings";
+/// Audit tool names of a look at a saved password and of a copy of it.
+pub const PASSWORD_SHOWN_TOOL: &str = "password_shown";
+pub const PASSWORD_COPIED_TOOL: &str = "password_copied";
 
 /// Sets a host's agent mode and records the change. Callers confirm "no questions" first.
 pub async fn set_host_mode(core: &Core, host: HostId, mode: AgentMode) -> KResult<()> {
@@ -45,6 +48,15 @@ pub async fn save_agent_settings(
     core.hosts.update_agent_settings(change).await?;
     core.audit
         .append(user_change(AGENT_SETTINGS_TOOL, Vec::new(), what))
+        .await
+        .map(drop)
+}
+
+/// Records that the user looked at (or copied, by `tool`) the password of the identity called
+/// `label`. The password itself is nowhere near this.
+pub async fn record_use_of_password(core: &Core, tool: &str, label: String) -> KResult<()> {
+    core.audit
+        .append(user_change(tool, Vec::new(), label))
         .await
         .map(drop)
 }
@@ -117,6 +129,19 @@ mod tests {
             last.map(|entry| entry.record.tool),
             Some(AGENT_SETTINGS_TOOL.to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn a_look_at_a_password_is_recorded_by_name() {
+        let core = fake_core();
+        record_use_of_password(&core, PASSWORD_SHOWN_TOOL, "db admin".to_owned())
+            .await
+            .expect("it is recorded");
+        let last = core.audit.tail(1, None).await.expect("the log reads");
+        let record = &last[0].record;
+        assert_eq!(record.client, USER_CLIENT);
+        assert_eq!(record.tool, PASSWORD_SHOWN_TOOL);
+        assert_eq!(record.args_summary, "db admin");
     }
 
     #[tokio::test]

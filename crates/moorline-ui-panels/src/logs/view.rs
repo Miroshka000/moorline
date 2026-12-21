@@ -3,7 +3,10 @@
 use super::log_source::LogSource;
 use super::read::read_log;
 use crate::common::{CoreRuntime, Notice, on_enter};
-use gpui::{App, AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, Window};
+use gpui::{
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, ScrollHandle, Subscription,
+    Window,
+};
 use gpui_component::input::InputState;
 use moorline_api::core::Core;
 use moorline_api::ids::HostId;
@@ -22,6 +25,7 @@ pub struct LogsPanel {
     session: Option<SessionLease>,
     /// What is shown, and the text; `None` before the first read.
     pub(super) shown: Option<(LogSource, String)>,
+    pub(super) scroll: ScrollHandle,
     pub(super) loading: bool,
     pub(super) notice: Option<Notice>,
     /// Bumped on every read, so a slow answer never replaces a newer one.
@@ -52,6 +56,7 @@ impl LogsPanel {
             source_input,
             session: None,
             shown: None,
+            scroll: ScrollHandle::new(),
             loading: false,
             notice: None,
             generation: 0,
@@ -94,6 +99,8 @@ impl LogsPanel {
                 Ok((lease, text)) => {
                     this.session = Some(lease);
                     this.shown = Some((source, text));
+                    // The newest lines are the ones to read.
+                    this.scroll.scroll_to_bottom();
                 }
                 Err(error) => this.notice = Some(Notice::error(&error)),
             }

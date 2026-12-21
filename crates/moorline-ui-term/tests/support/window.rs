@@ -26,6 +26,8 @@ pub fn open(
     cx.update(|cx| {
         gpui_component::init(cx);
         init(cx);
+        // The clock of a test stands still: a cursor on its way would never arrive.
+        cx.set_reduce_motion(true);
     });
     let (view, cx) = cx.add_window_view(|window, cx| TerminalView::new(core, source, window, cx));
     let handle = view.clone();

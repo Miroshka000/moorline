@@ -1,36 +1,37 @@
 use super::check_new_master;
+use crate::brand::Harbor;
 use crate::services::Services;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement, Render, Styled, Subscription, Task,
-    Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Task,
+    Window,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::input::{InputEvent, InputState};
 use moorline_api::KError;
 use moorline_api::secret::Secret;
 use moorline_api::store::VaultStatus;
 use rust_i18n::t;
 
-/// Width of the unlock form.
-const FORM_WIDTH: f32 = 360.;
+/// How hard a keystroke and a refused password push the boat, in radians per second.
+const KEYSTROKE: f32 = 0.09;
+const REFUSAL: f32 = -1.1;
 
 /// The vault opened.
 #[derive(Debug, Clone)]
 pub struct Unlocked;
 
-/// The first screen: create the vault (new install) or unlock it with the master password.
+/// The first screen: create the vault (new install) or unlock it with the master password. The
+/// boat of the icon lies moored to the form; typing rocks it, a wrong password jerks its line.
+///
 /// It never reads the OS keyring: opening the core already did, and after "Lock the vault" the
 /// remembered key must not open the vault again behind the user's back.
 pub struct UnlockView {
-    creating: bool,
-    password: Entity<InputState>,
-    repeat: Entity<InputState>,
-    remember: bool,
-    busy: bool,
-    error: Option<String>,
+    pub(super) creating: bool,
+    pub(super) password: Entity<InputState>,
+    pub(super) repeat: Entity<InputState>,
+    pub(super) remember: bool,
+    pub(super) busy: bool,
+    pub(super) error: Option<String>,
+    pub(super) harbor: Harbor,
     _subscriptions: Vec<Subscription>,
     _work: Option<Task<()>>,
 }
@@ -46,31 +47,36 @@ impl Focusable for UnlockView {
 impl UnlockView {
     /// The screen for a vault in `status`: create it, or unlock it.
     pub fn new(status: VaultStatus, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let creating = status == VaultStatus::Uninitialized;
-        let password = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder(t!("unlock.master_password").into_owned())
-        });
-        let repeat = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder(t!("unlock.repeat_password").into_owned())
-        });
+        let field = |cx: &mut Context<Self>, window: &mut Window| {
+            cx.new(|cx| InputState::new(window, cx).masked(true))
+        };
+        let (password, repeat) = (field(cx, window), field(cx, window));
         let subscriptions = vec![
-            cx.subscribe_in(&password, window, Self::submit_on_enter),
-            cx.subscribe_in(&repeat, window, Self::submit_on_enter),
+            cx.subscribe_in(&password, window, Self::on_input),
+            cx.subscribe_in(&repeat, window, Self::on_input),
         ];
         Self {
-            creating,
+            creating: status == VaultStatus::Uninitialized,
             password,
             repeat,
             remember: false,
             busy: false,
             error: None,
+            harbor: Harbor::default(),
             _subscriptions: subscriptions,
             _work: None,
         }
+    }
+
+    /// How the boat lies at the quay now.
+    pub fn harbor(&self) -> Harbor {
+        self.harbor
+    }
+
+    /// The boat has come home: from now on this screen draws it, as `harbor` leaves it.
+    pub fn moor(&mut self, harbor: Harbor, cx: &mut Context<Self>) {
+        self.harbor = harbor;
+        cx.notify();
     }
 
     /// A new install: the vault is created, not unlocked.
@@ -78,15 +84,20 @@ impl UnlockView {
         self.creating
     }
 
-    fn submit_on_enter(
+    fn on_input(
         &mut self,
         _: &Entity<InputState>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(event, InputEvent::PressEnter { .. }) {
-            self.submit(window, cx);
+        match event {
+            InputEvent::PressEnter { .. } => self.submit(window, cx),
+            InputEvent::Change => {
+                self.harbor.nudge(KEYSTROKE);
+                cx.notify();
+            }
+            _ => {}
         }
     }
 
@@ -110,9 +121,7 @@ impl UnlockView {
             Ok(())
         };
         if let Err(message) = checked {
-            self.error = Some(message);
-            cx.notify();
-            return;
+            return self.refuse(message, cx);
         }
         for input in [&self.password, &self.repeat] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -143,99 +152,20 @@ impl UnlockView {
         cx: &mut Context<Self>,
     ) {
         self.busy = false;
-        match opened {
-            Ok(()) => cx.emit(Unlocked),
-            Err(KError::AuthFailed(_)) => {
-                self.error = Some(t!("unlock.wrong_password").into_owned())
-            }
-            Err(error) => self.error = Some(error.to_string()),
-        }
-        if self.error.is_some() {
-            self.password
-                .update(cx, |input, cx| input.focus(window, cx));
-        }
+        let refused = match opened {
+            Ok(()) => return cx.emit(Unlocked),
+            Err(KError::AuthFailed(_)) => t!("unlock.wrong_password").into_owned(),
+            Err(error) => error.to_string(),
+        };
+        self.password
+            .update(cx, |input, cx| input.focus(window, cx));
+        self.refuse(refused, cx);
+    }
+
+    /// Says why the vault stays closed; the boat pulls at its line.
+    fn refuse(&mut self, why: String, cx: &mut Context<Self>) {
+        self.error = Some(why);
+        self.harbor.nudge(REFUSAL);
         cx.notify();
-    }
-}
-
-impl UnlockView {
-    /// The fields (`unlock-password`, `unlock-repeat` in tests), "remember" and the button.
-    fn render_fields(&self, cx: &mut Context<Self>) -> AnyElement {
-        let label = if self.creating {
-            t!("unlock.create")
-        } else {
-            t!("unlock.unlock")
-        };
-        v_flex()
-            .gap_3()
-            .child(
-                div()
-                    .debug_selector(|| "unlock-password".to_owned())
-                    .child(Input::new(&self.password)),
-            )
-            .when(self.creating, |form| {
-                form.child(
-                    div()
-                        .debug_selector(|| "unlock-repeat".to_owned())
-                        .child(Input::new(&self.repeat)),
-                )
-            })
-            .child(
-                Checkbox::new("unlock-remember")
-                    .label(t!("unlock.remember").into_owned())
-                    .checked(self.remember)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.remember = *checked;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("unlock-submit")
-                    .debug_selector(|| "unlock-submit".to_owned())
-                    .label(label.into_owned())
-                    .primary()
-                    .loading(self.busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-            )
-            .into_any_element()
-    }
-}
-
-impl Render for UnlockView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = if self.creating {
-            t!("unlock.create_title")
-        } else {
-            t!("unlock.unlock_title")
-        };
-        let fields = self.render_fields(cx);
-        let theme = cx.theme();
-        let form = v_flex()
-            .w(px(FORM_WIDTH))
-            .gap_3()
-            .child(div().text_xl().child(t!("app.name").into_owned()))
-            .child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(title.into_owned()),
-            )
-            .when(self.creating, |form| {
-                form.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t!("unlock.create_hint").into_owned()),
-                )
-            })
-            .child(fields)
-            .when_some(self.error.clone(), |form, error| {
-                form.child(div().text_sm().text_color(theme.danger).child(error))
-            });
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .bg(theme.background)
-            .child(form)
     }
 }

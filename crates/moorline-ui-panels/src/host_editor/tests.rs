@@ -5,8 +5,9 @@ use super::form::HostProblem;
 use super::proxy::ProxyType;
 use super::{HostEditor, HostEditorEvent};
 use crate::actions::Save;
+use crate::look::HOST_COLORS;
 use crate::test_support::{
-    draw_both_themes, enter_tokio, init, on_tokio, open, set_text, wait_until,
+    click, draw_both_themes, enter_tokio, init, on_tokio, open, set_text, wait_until,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use moorline_api::agent::AgentMode;
@@ -85,16 +86,34 @@ fn the_form_shows_the_host_and_saves_a_change(cx: &mut TestAppContext) {
 fn wrong_fields_are_marked_and_nothing_is_saved(cx: &mut TestAppContext) {
     let _tokio = enter_tokio();
     let (fake, view, events, cx) = editor(cx, Some(ids::WEB_1));
-    let (port, color) = view.read_with(cx, |view, _| {
-        (view.inputs.port.clone(), view.inputs.color.clone())
+    let (port, keepalive) = view.read_with(cx, |view, _| {
+        (view.inputs.port.clone(), view.inputs.keepalive.clone())
     });
     set_text(cx, &port, "99999");
-    set_text(cx, &color, "blue");
+    set_text(cx, &keepalive, "often");
     view.update_in(cx, |view, window, cx| view.save(window, cx));
     let problems = view.read_with(cx, |view, _| view.problems.clone());
-    assert_eq!(problems, [HostProblem::Port, HostProblem::Color]);
+    assert_eq!(problems, [HostProblem::Port, HostProblem::Keepalive]);
     assert!(events.borrow().is_empty());
     assert_eq!(stored(&fake, ids::WEB_1).port, 22);
+}
+
+#[gpui::test]
+fn a_color_is_chosen_with_one_click_and_can_be_taken_away(cx: &mut TestAppContext) {
+    let _tokio = enter_tokio();
+    let (fake, view, events, cx) = editor(cx, Some(ids::WEB_1));
+    let red = HOST_COLORS[0].hex;
+    click(cx, &format!("host-color-{}", red.trim_start_matches('#')));
+    draw_both_themes(cx);
+    view.update_in(cx, |view, window, cx| view.save(window, cx));
+    saved(cx, &events);
+    let color = stored(&fake, ids::WEB_1).appearance.color;
+    assert_eq!(color.as_deref(), Some(red));
+    click(cx, "host-color-none");
+    assert_eq!(
+        view.read_with(cx, |view, _| view.inputs.color.clone()),
+        None
+    );
 }
 
 #[gpui::test]

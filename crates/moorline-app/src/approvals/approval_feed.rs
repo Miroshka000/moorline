@@ -1,13 +1,17 @@
 use super::{ApprovalBroker, FeedItem, FeedUpdate, system_notification};
-use gpui::{App, Context, EventEmitter, FocusHandle, ScrollHandle, Subscription, Task, Window};
+use crate::hosts::HostDirectory;
+use gpui::{
+    App, Context, Entity, EventEmitter, FocusHandle, ScrollHandle, Subscription, Task, Window,
+};
 use moorline_api::agent::{ApprovalDecision, ApprovalRequest};
 use moorline_api::ids::ApprovalId;
+use moorline_ui_panels::look::Leaving;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-/// How often the countdowns redraw.
-const TICK: Duration = Duration::from_secs(1);
+/// How often the seconds left are counted.
+pub(super) const TICK: Duration = Duration::from_secs(1);
 /// After the cards change (one arrives or leaves) or the window comes to the front, answers
 /// wait this long and the buttons show as disabled. Cards are stacked above the status line,
 /// so any change slides other cards under the pointer: a double click, or a click aimed at a
@@ -26,6 +30,10 @@ pub struct FeedReleasedFocus;
 /// with "allow", "for 10 minutes", "always" (only when a grant exists) and "deny".
 pub struct ApprovalFeed {
     pub(super) items: Vec<FeedItem>,
+    /// Cards that are closing after an answer, with their places among the others.
+    pub(super) leaving: Vec<Leaving<(usize, FeedItem)>>,
+    /// Names the colors and the sessions of the hosts.
+    pub(super) directory: Entity<HostDirectory>,
     broker: Arc<ApprovalBroker>,
     /// The whole feed, a focus target of its own.
     pub(super) focus: FocusHandle,
@@ -45,6 +53,7 @@ impl ApprovalFeed {
     /// The feed of `broker`'s requests; `updates` is the stream the broker publishes.
     pub fn new(
         broker: Arc<ApprovalBroker>,
+        directory: Entity<HostDirectory>,
         mut updates: mpsc::UnboundedReceiver<FeedUpdate>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -65,6 +74,8 @@ impl ApprovalFeed {
         });
         Self {
             items: Vec::new(),
+            leaving: Vec::new(),
+            directory,
             broker,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -160,6 +171,10 @@ impl ApprovalFeed {
         }
         if item.card_focus.contains_focused(window, cx) {
             cx.emit(FeedReleasedFocus);
+        }
+        if !cx.reduce_motion() {
+            let now = cx.background_executor().now();
+            self.leaving.push(Leaving::new((index, item), now));
         }
         cx.notify();
     }

@@ -1,31 +1,46 @@
-//! The view's element tree: the grid with its input handlers, and what floats over it (search,
-//! TUI buttons, link preview, shell state, questions).
+//! The view's element tree: the grid with its input handlers, what floats over it (search, TUI
+//! buttons, link preview, questions), and the bar under it once the shell is gone.
 
-use super::TerminalView;
+use super::{ShellState, TerminalView};
 use crate::actions::{TERMINAL_CONTEXT, TERMINAL_VIEW_CONTEXT};
 use crate::render::{TermPalette, TerminalElement};
 use gpui::Div;
 use gpui::{
     AnyElement, Context, ExternalPaths, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, Stateful, Styled, Window, div,
+    ParentElement, Render, Stateful, Styled, Window, div, prelude::FluentBuilder as _,
 };
-use gpui_component::{ActiveTheme, h_flex};
+use gpui_component::{ActiveTheme, h_flex, v_flex};
 use rust_i18n::t;
+
+/// How much the text of a shell that is gone keeps of itself.
+const GONE_OPACITY: f32 = 0.6;
 
 impl Render for TerminalView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .key_context(TERMINAL_VIEW_CONTEXT)
-            .on_action(cx.listener(Self::confirm_prompt))
-            .on_action(cx.listener(Self::dismiss_prompt))
+        // What is on the screen of a shell that is gone, or out of reach, steps back.
+        let faded = !matches!(self.state, ShellState::Running | ShellState::Starting);
+        let terminal = div()
             .relative()
-            .size_full()
-            .child(self.render_grid(cx))
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .child(
+                self.render_grid(cx)
+                    .when(faded, |grid| grid.opacity(GONE_OPACITY)),
+            )
             .children(self.render_search(cx))
             .children(self.render_tui_bar(cx))
             .children(self.render_link_preview(cx))
-            .children(self.render_state(cx))
-            .children(self.render_prompt(cx))
+            .children(self.render_state_label(cx))
+            .children(self.render_prompt(cx));
+        v_flex()
+            .key_context(TERMINAL_VIEW_CONTEXT)
+            .on_action(cx.listener(Self::confirm_prompt))
+            .on_action(cx.listener(Self::dismiss_prompt))
+            .size_full()
+            .bg(TermPalette::from_theme(cx.theme()).background)
+            .child(terminal)
+            .children(self.render_ended(cx))
     }
 }
 

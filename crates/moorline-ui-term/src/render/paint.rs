@@ -19,12 +19,19 @@ pub(crate) fn paint_frame(frame: &PreparedFrame, window: &mut Window, cx: &mut A
     for (highlight, color) in &frame.highlights {
         window.paint_quad(fill(*highlight, *color));
     }
+    let (passing, resting) = match &frame.cursor {
+        Some(cursor) if cursor.on_its_way => (Some(cursor), None),
+        cursor => (None, cursor.as_ref()),
+    };
+    if let Some(cursor) = passing {
+        paint_cursor(cursor, &frame.geometry, window, cx);
+    }
     paint_text(frame, window, cx);
     paint_images(frame, true, window);
     if let Some(underline) = frame.link_underline {
         window.paint_quad(fill(underline, frame.foreground));
     }
-    if let Some(cursor) = &frame.cursor {
+    if let Some(cursor) = resting {
         paint_cursor(cursor, &frame.geometry, window, cx);
     }
     paint_marked(frame, window, cx);
@@ -105,7 +112,8 @@ fn paint_cursor(
         CursorShape::Hidden => {}
         CursorShape::Block if cursor.filled => {
             window.paint_quad(fill(b, cursor.color));
-            if let Some(glyph) = &cursor.glyph {
+            // The character under it belongs to its cell, which it has not reached on its way.
+            if let Some(glyph) = cursor.glyph.as_ref().filter(|_| !cursor.on_its_way) {
                 paint_line(glyph, b.origin, geometry.cell.height, window, cx);
             }
         }

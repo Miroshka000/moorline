@@ -1,13 +1,14 @@
 //! The host editor's "AI agents" section: the agent mode (Bypass only after a question) and
 //! agent forwarding.
 
+use super::render::on_take;
 use super::view::HostEditor;
-use crate::common::{confirm_row, element_id, muted, section};
+use crate::common::{confirm_row, muted};
+use crate::look::{Section, segments};
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Context, Div, IntoElement, ParentElement, Styled};
-use gpui_component::button::{Button, ButtonGroup};
+use gpui::{Context, Div, ParentElement, Styled};
+use gpui_component::h_flex;
 use gpui_component::switch::Switch;
-use gpui_component::{Selectable as _, Sizable as _};
 use moorline_api::agent::AgentMode;
 use rust_i18n::t;
 
@@ -20,20 +21,14 @@ const MODES: [AgentMode; 5] = [
 ];
 
 impl HostEditor {
-    pub(super) fn render_agent(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_agent(&self, cx: &mut Context<Self>) -> Section {
         let mode = self.inputs.agent_mode;
-        let modes = ButtonGroup::new("agent-mode")
-            .small()
-            .children(MODES.iter().map(|option| {
-                Button::new(element_id("agent-mode", format!("{option:?}")))
-                    .label(mode_label(*option))
-                    .selected(mode == *option)
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let Some(index) = clicked.first() {
-                    this.choose_mode(MODES[*index], false, cx);
-                }
-            }));
+        let modes = segments(
+            "agent-mode",
+            MODES.map(|mode| (mode, mode_label(mode))),
+            mode,
+            on_take(cx, |this, mode, cx| this.choose_mode(mode, false, cx)),
+        );
         let forwarding = Switch::new("agent-forwarding")
             .checked(self.inputs.agent_forwarding)
             .label(t!("hosts.agent_forwarding").into_owned())
@@ -41,8 +36,8 @@ impl HostEditor {
                 this.inputs.agent_forwarding = *checked;
                 cx.notify();
             }));
-        section(t!("hosts.section_agent").into_owned(), cx)
-            .child(modes)
+        Section::new(t!("hosts.section_agent").into_owned())
+            .child(h_flex().child(modes))
             .child(muted(mode_description(mode), cx).text_xs())
             .when(self.confirm_bypass, |this| {
                 this.child(self.render_bypass_question(cx))

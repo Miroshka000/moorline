@@ -1,7 +1,8 @@
-use super::{PaneContent, Workspace, WorkspaceTab};
+use super::{ClosingTab, PaneContent, TabInfo, Workspace, WorkspaceTab};
 use crate::layout::{Direction, PaneId, SplitAxis};
+use crate::palette::{CommandPalette, PaletteScope};
 use crate::services::Services;
-use gpui::{AppContext as _, Context, Entity, Window};
+use gpui::{AppContext as _, Context, Entity, Focusable as _, Window};
 use moorline_api::ids::HostId;
 use moorline_ui_term::{TerminalSource, TerminalView};
 
@@ -82,9 +83,13 @@ impl Workspace {
         };
         let pane = tab.grid.focused();
         tab.grid.remove(pane);
-        tab.panes.remove(&pane);
+        let closed = tab.panes.remove(&pane);
+        let was_last = tab.grid.is_empty();
         self.pane_subscriptions.remove(&pane);
-        if tab.grid.is_empty() {
+        if let Some(content) = closed {
+            self.forget_mooring(&content);
+        }
+        if was_last {
             self.close_tab(index, window, cx);
             return;
         }
@@ -92,12 +97,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the tab at `index`: a click on it, or on its name in the list of all tabs.
+    pub(super) fn pick_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.tabs.select(index);
+        self.focus_active(window, cx);
+    }
+
     /// Closes the tab at `index` with all its panes.
     pub fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         // Dropping the views closes their shells; a session idles out after its last lease.
         if let Some(tab) = self.tabs.close(index) {
-            for pane in tab.grid.panes() {
-                self.pane_subscriptions.remove(&pane);
+            self.fold_up(index, &tab, cx);
+            for (pane, content) in &tab.panes {
+                self.pane_subscriptions.remove(pane);
+                self.forget_mooring(content);
             }
         }
         self.focus_active(window, cx);
@@ -131,18 +144,51 @@ impl Workspace {
         }
     }
 
-    /// Puts keyboard focus into the active tab's focused pane (or the workspace when empty).
-    /// The palette closes: focus leaves it for the pane.
+    /// The place of the closed `tab` folds up in the strip.
+    fn fold_up(&mut self, index: usize, tab: &WorkspaceTab, cx: &Context<Self>) {
+        if cx.reduce_motion() {
+            return;
+        }
+        let info = TabInfo::of(tab, self.directory.read(cx), cx);
+        let now = cx.background_executor().now();
+        let closed = ClosingTab::new(index, tab.id().0, info, now);
+        self.motion.fold_up(closed, now);
+    }
+
+    fn forget_mooring(&mut self, content: &PaneContent) {
+        if let Some(terminal) = content.terminal() {
+            self.moored.remove(&terminal.entity_id());
+        }
+    }
+
+    /// Puts keyboard focus into the active tab's focused pane, or into the list of hosts when no
+    /// tab is open. The palette closes: focus leaves it for the pane.
     pub fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.palette = None;
+        self.motion.bring_into_sight(cx.background_executor().now());
         let content = self.focused_content().cloned();
         if let Some(PaneContent::Terminal(terminal)) = &content {
             self.last_terminal = Some(terminal.downgrade());
         }
-        let handle = content
-            .map(|content| content.focus_handle(cx))
-            .unwrap_or_else(|| self.focus.clone());
+        let handle = match content {
+            Some(content) => content.focus_handle(cx),
+            None => self.start_list(window, cx).focus_handle(cx),
+        };
         window.focus(&handle, cx);
         cx.notify();
+    }
+
+    /// The list of hosts shown while no tab is open.
+    pub(super) fn start_list(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<CommandPalette> {
+        let directory = self.directory.clone();
+        self.start
+            .get_or_insert_with(|| {
+                cx.new(|cx| CommandPalette::new(directory, PaletteScope::Start, window, cx))
+            })
+            .clone()
     }
 }

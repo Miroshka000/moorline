@@ -1,78 +1,67 @@
-//! What the view says about its shell: a short label while it starts or reconnects, a bar with
-//! one button when it ended or could not start.
+//! What the view says about its shell: a short label while the connection is being restored, a
+//! bar under the terminal when the shell ended or could not start.
 
+use super::text_button::text_button;
 use super::{ShellState, TerminalSource, TerminalView};
 use crate::display_text::escape_for_display;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div,
+    px,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::button::ButtonVariants;
+use gpui_component::{ActiveTheme, h_flex};
 use rust_i18n::t;
 
-/// Characters of a start error shown under its headline.
+/// Characters of a start error shown after its headline.
 const ERROR_CHARS: usize = 300;
+/// Height of the bar while its text fits one line.
+const BAR_HEIGHT: f32 = 44.;
 
-/// The words for a shell state.
+/// The bar of a shell that is gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum StateText {
-    /// A short label over the top of the grid.
-    Label(String),
-    /// A bar at the bottom with one button that starts the shell again.
-    Ended {
-        message: String,
-        detail: String,
-        action: String,
-    },
+struct Ended {
+    message: String,
+    /// Why, when it is known.
+    detail: String,
+    /// What the button that starts the shell again says.
+    action: String,
 }
 
-fn state_text(state: &ShellState, local: bool) -> Option<StateText> {
-    let text = match state {
-        ShellState::Running => return None,
-        ShellState::Starting if local => StateText::Label(t!("state.starting").to_string()),
-        ShellState::Starting => StateText::Label(t!("state.connecting").to_string()),
-        ShellState::Reconnecting => StateText::Label(t!("state.reconnecting").to_string()),
-        ShellState::Exited { code } => StateText::Ended {
+fn ended(state: &ShellState, local: bool) -> Option<Ended> {
+    match state {
+        ShellState::Running | ShellState::Starting | ShellState::Reconnecting => None,
+        ShellState::Exited { code } => Some(Ended {
             message: match code {
-                Some(code) => t!("state.exited_code", code = code).to_string(),
-                None => t!("state.exited").to_string(),
+                Some(code) => t!("state.exited_code", code = code).into_owned(),
+                None => t!("state.exited").into_owned(),
             },
-            detail: t!("state.reopen_hint").to_string(),
-            action: t!("state.reopen").to_string(),
-        },
-        ShellState::Failed { message } => StateText::Ended {
+            detail: String::new(),
+            action: t!("state.reopen").into_owned(),
+        }),
+        ShellState::Failed { message } => Some(Ended {
             message: if local {
-                t!("state.failed_local").to_string()
+                t!("state.failed_local").into_owned()
             } else {
-                t!("state.failed_host").to_string()
+                t!("state.failed_host").into_owned()
             },
             detail: escape_for_display(message, ERROR_CHARS),
-            action: t!("state.retry").to_string(),
-        },
-    };
-    Some(text)
+            action: t!("state.retry").into_owned(),
+        }),
+    }
 }
 
 impl TerminalView {
-    pub(super) fn render_state(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let local = matches!(self.source, TerminalSource::Local { .. });
-        match state_text(&self.state, local)? {
-            StateText::Label(text) => Some(self.state_label(text, cx)),
-            StateText::Ended {
-                message,
-                detail,
-                action,
-            } => Some(self.ended_bar(message, detail, action, cx)),
+    /// Over the corner of the grid while the connection is being restored. A shell that starts
+    /// needs none: the app draws the state on the line along the terminal and in the bar above.
+    pub(super) fn render_state_label(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.state != ShellState::Reconnecting {
+            return None;
         }
-    }
-
-    /// A short status line over the top of the grid.
-    fn state_label(&self, text: String, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        div()
+        let label = div()
             .absolute()
             .top_2()
-            .left_2()
+            .right_4()
             .px_2()
             .py_1()
             .text_xs()
@@ -81,41 +70,53 @@ impl TerminalView {
             .border_1()
             .border_color(theme.border)
             .rounded(theme.radius)
-            .child(text)
-            .into_any_element()
+            .child(t!("state.reconnecting").into_owned());
+        Some(label.into_any_element())
     }
 
-    fn ended_bar(
-        &self,
-        message: String,
-        detail: String,
-        action: String,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// Under the grid, which gives up a line or two: what the shell printed last stays in sight.
+    pub(super) fn render_ended(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let local = matches!(self.source, TerminalSource::Local { .. });
+        let Ended {
+            message,
+            detail,
+            action,
+        } = ended(&self.state, local)?;
         let theme = cx.theme();
-        let reopen = Button::new("terminal-reopen")
-            .label(action)
-            .small()
+        let (quiet, border) = (theme.muted_foreground, theme.border);
+        let reopen = text_button("terminal-reopen", action)
             .primary()
             .on_click(cx.listener(|this, _, window, cx| this.reopen(window, cx)));
-        v_flex()
-            .id("terminal-state")
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .text_sm()
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .border_t_1()
-            .border_color(theme.border)
+        let words = h_flex()
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .gap_x_3()
             .child(div().font_weight(FontWeight::MEDIUM).child(message))
-            .child(div().text_color(theme.muted_foreground).child(detail))
-            .child(h_flex().pt_1().child(reopen))
-            .into_any_element()
+            .child(div().min_w_0().text_color(quiet).child(detail));
+        Some(
+            h_flex()
+                .id("terminal-state")
+                .flex_none()
+                .w_full()
+                .min_h(px(BAR_HEIGHT))
+                .gap_3()
+                .px_3()
+                .py_1p5()
+                .text_sm()
+                .border_t_1()
+                .border_color(border)
+                .child(words)
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(quiet)
+                        .child(t!("state.reopen_hint").into_owned()),
+                )
+                .child(reopen)
+                .into_any_element(),
+        )
     }
 }
 
@@ -124,18 +125,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn running_shows_nothing_and_errors_are_escaped() {
-        assert_eq!(state_text(&ShellState::Running, true), None);
-        assert!(matches!(
-            state_text(&ShellState::Reconnecting, false),
-            Some(StateText::Label(_))
-        ));
+    fn only_a_shell_that_is_gone_has_a_bar_and_errors_are_escaped() {
+        for state in [
+            ShellState::Running,
+            ShellState::Starting,
+            ShellState::Reconnecting,
+        ] {
+            assert_eq!(ended(&state, true), None);
+        }
         let failed = ShellState::Failed {
             message: "refused\u{202e}".to_owned(),
         };
-        let Some(StateText::Ended { detail, .. }) = state_text(&failed, false) else {
-            panic!("a failed start offers a retry");
-        };
-        assert_eq!(detail, "refused\\u{202e}");
+        let bar = ended(&failed, false).expect("a failed start offers a retry");
+        assert_eq!(bar.detail, "refused\\u{202e}");
     }
 }

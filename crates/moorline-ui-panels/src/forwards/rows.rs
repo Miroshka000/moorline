@@ -1,6 +1,6 @@
 //! One list from saved forwards (vault) and running ones (forward manager).
 
-use moorline_api::forward::{ForwardInfo, ForwardKind, ForwardSpec, ForwardState};
+use moorline_api::forward::{ForwardInfo, ForwardSpec, ForwardState};
 use moorline_api::ids::{ForwardId, HostId};
 
 /// A forward as the panel shows it: saved, running, or both.
@@ -67,31 +67,10 @@ fn same_forward(a: &ForwardSpec, b: &ForwardSpec) -> bool {
     a.host == b.host && a.kind == b.kind
 }
 
-/// `L 127.0.0.1:15432 → 127.0.0.1:5432`, `R …`, `D 127.0.0.1:1080`.
-pub fn describe(kind: &ForwardKind) -> String {
-    match kind {
-        ForwardKind::Local {
-            bind_addr,
-            bind_port,
-            target_host,
-            target_port,
-        } => format!("L {bind_addr}:{bind_port} → {target_host}:{target_port}"),
-        ForwardKind::Remote {
-            bind_addr,
-            bind_port,
-            target_host,
-            target_port,
-        } => format!("R {bind_addr}:{bind_port} → {target_host}:{target_port}"),
-        ForwardKind::Dynamic {
-            bind_addr,
-            bind_port,
-        } => format!("D {bind_addr}:{bind_port}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moorline_api::forward::ForwardKind;
 
     fn spec(host: HostId, port: u16) -> ForwardSpec {
         ForwardSpec {
@@ -151,16 +130,5 @@ mod tests {
         assert!(rows[0].live.is_none() && !rows[0].is_running());
         assert_eq!(rows[1].saved, None);
         assert_eq!(rows[1].spec.created_by.as_deref(), Some("claude-code"));
-    }
-
-    #[test]
-    fn descriptions_read_like_ssh_flags() {
-        let kind = ForwardKind::Local {
-            bind_addr: "127.0.0.1".into(),
-            bind_port: 15432,
-            target_host: "db".into(),
-            target_port: 5432,
-        };
-        assert_eq!(describe(&kind), "L 127.0.0.1:15432 → db:5432");
     }
 }

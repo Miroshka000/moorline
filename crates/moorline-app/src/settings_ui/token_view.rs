@@ -2,12 +2,11 @@ use crate::confirm::{Confirmation, confirm_then};
 use crate::services::Services;
 use gpui::{
     App, Context, IntoElement, ParentElement, Render, Styled, Task, WeakEntity, Window, div,
-    prelude::FluentBuilder as _,
 };
-use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Sizable as _, v_flex};
+use gpui_component::{h_flex, v_flex};
 use moorline_api::paths::TOKEN_FILE_NAME;
 use moorline_mcp::AgentToken;
+use moorline_ui_panels::look::{field, mono_text, text_button};
 use rust_i18n::t;
 
 /// Settings → Agents → bridge token: where it lives and a "new token" button. The token itself
@@ -75,24 +74,22 @@ impl Render for TokenView {
             .join(TOKEN_FILE_NAME)
             .display()
             .to_string();
-        let theme = cx.theme();
+        let rotate = text_button("token-rotate", t!("token.rotate").into_owned())
+            .on_click(cx.listener(|this, _, window, cx| this.ask_rotate(window, cx)));
+        let status = self.status.clone();
         v_flex()
-            .gap_1()
-            .items_start()
+            .gap_2()
+            .child(field(
+                t!("token.location").into_owned(),
+                mono_text(path, cx).whitespace_normal(),
+                None,
+                cx,
+            ))
             .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t!("token.location", path = path).into_owned()),
+                h_flex()
+                    .gap_3()
+                    .child(rotate)
+                    .children(status.map(|status| div().text_sm().child(status))),
             )
-            .child(
-                Button::new("token-rotate")
-                    .label(t!("token.rotate").into_owned())
-                    .small()
-                    .on_click(cx.listener(|this, _, window, cx| this.ask_rotate(window, cx))),
-            )
-            .when_some(self.status.clone(), |column, status| {
-                column.child(div().text_sm().child(status))
-            })
     }
 }

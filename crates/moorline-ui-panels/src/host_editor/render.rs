@@ -1,23 +1,23 @@
-//! Drawing the host editor: one scrolling form in sections.
+//! Drawing the host editor: what to do with it on top, then one scrolling form in sections.
 
 use super::problems::{self, Spot};
 use super::view::{HostEditor, HostEditorEvent};
-use crate::common::{field, header, muted, render_notice, section, small_button};
+use crate::common::{field, muted, render_notice};
+use crate::look::{
+    NoColor, ROOM_FOR_TITLES, Section, color_row, page_bar, select_field, soft_scroll, text_button,
+    text_field,
+};
 use gpui::{
-    Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    App, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, Styled, Window, container_query, div, px,
 };
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::input::{Input, InputState, Textarea};
-use gpui_component::select::Select;
-use gpui_component::{ActiveTheme, Sizable as _, h_flex, v_flex};
+use gpui_component::input::{InputState, Textarea};
+use gpui_component::{ActiveTheme, h_flex, v_flex};
 use rust_i18n::t;
 
-/// The form does not grow wider than this: long lines are hard to read.
-const FORM_MAX_WIDTH: f32 = 680.;
-/// Width of port, keepalive and color fields.
+/// Width of the port and keepalive fields.
 pub(super) const NARROW_FIELD: f32 = 100.;
-const MEDIUM_FIELD: f32 = 200.;
 
 impl Render for HostEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -25,49 +25,49 @@ impl Render for HostEditor {
             .id("host-editor")
             .size_full()
             .bg(cx.theme().background);
-        let form = v_flex()
-            .w_full()
-            .max_w(px(FORM_MAX_WIDTH))
-            .gap_5()
-            .p_4()
-            .child(self.render_main(cx))
-            .child(self.render_login(cx))
-            .child(self.render_jumps(cx))
-            .child(self.render_proxy(cx))
-            .child(self.render_connection(cx))
-            .child(self.render_agent(cx))
-            .child(self.render_look(cx))
-            .children(self.render_delete(cx));
+        let editor = cx.entity();
+        let form = container_query(move |size, _, cx| {
+            let wide = size.width >= ROOM_FOR_TITLES;
+            editor.update(cx, |editor, cx| editor.render_form(wide, cx))
+        });
         self.wire_actions(root, cx)
-            .child(self.render_header(cx))
-            .children(render_notice(&self.notice, cx))
-            .child(
-                div()
-                    .id("host-form")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(form),
-            )
+            .child(self.render_bar(cx))
+            .child(render_notice("notice", &self.notice, cx))
+            .child(div().flex_1().min_h_0().w_full().child(form))
     }
 }
 
 impl HostEditor {
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let title = match &self.base {
-            Some(host) if !self.is_new => t!("hosts.edit_title", host = host.label).into_owned(),
-            _ => t!("hosts.new_title").into_owned(),
-        };
-        let save = small_button("host-save", t!("common.save").into_owned())
+    fn render_form(&self, wide: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let sections = [
+            self.render_main(cx),
+            self.render_login(cx),
+            self.render_jumps(cx),
+            self.render_proxy(cx),
+            self.render_connection(cx),
+            self.render_agent(cx),
+            self.render_notes(cx),
+        ];
+        soft_scroll(
+            div()
+                .id("host-form")
+                .size_full()
+                .children(sections.map(|section| section.lay_out(wide, cx)))
+                .children(self.render_delete(cx)),
+        )
+    }
+
+    fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let save = text_button("host-save", t!("common.save").into_owned())
             .primary()
             .debug_selector(|| "host-save".into())
             .loading(self.saving)
             .tooltip(t!("common.save_hint").into_owned())
             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
-        let close = small_button("host-close", t!("common.close").into_owned())
+        let close = text_button("host-close", t!("common.close").into_owned())
             .ghost()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(HostEditorEvent::Closed)));
-        header(title, cx).child(save).child(close)
+        page_bar(cx).child(save).child(close)
     }
 
     /// The message for the first problem shown at `spot`.
@@ -89,22 +89,23 @@ impl HostEditor {
         let selector = format!("field-{caption}");
         let control = div()
             .debug_selector(move || selector)
-            .child(Input::new(input).small());
+            .child(text_field(input));
         field(t!(caption).into_owned(), control, error, cx)
     }
 
-    fn render_main(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_main(&self, cx: &mut Context<Self>) -> Section {
         let inputs = &self.inputs;
         let address = self.text_field("hosts.address", &inputs.address, Some(Spot::Address), cx);
         let port = self.text_field("hosts.port", &inputs.port, Some(Spot::Port), cx);
         let group = field(
             t!("hosts.group").into_owned(),
-            Select::new(&inputs.group).small(),
+            select_field(&inputs.group),
             None,
             cx,
         );
-        section(t!("hosts.section_main").into_owned(), cx)
+        Section::new(t!("hosts.section_main").into_owned())
             .child(self.text_field("hosts.label", &inputs.label, None, cx))
+            .child(self.render_color(cx))
             .child(two(address, div().w(px(NARROW_FIELD)).child(port)))
             .child(self.text_field("hosts.username", &inputs.username, Some(Spot::User), cx))
             .child(two(
@@ -115,20 +116,34 @@ impl HostEditor {
             ))
     }
 
-    fn render_login(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The color of the host's line, wherever the host is named.
+    fn render_color(&self, cx: &mut Context<Self>) -> Div {
+        let none = NoColor {
+            name: t!("colors.none").into_owned(),
+            color: None,
+        };
+        let pick = on_take(cx, |this, hex, cx| {
+            this.inputs.color = hex;
+            cx.notify();
+        });
+        let colors = color_row("host-color", none, self.inputs.color.as_deref(), pick, cx);
+        field(t!("hosts.color").into_owned(), colors, None, cx)
+    }
+
+    fn render_login(&self, cx: &mut Context<Self>) -> Section {
         let identity = field(
             t!("hosts.identity").into_owned(),
-            Select::new(&self.inputs.identity).small(),
+            select_field(&self.inputs.identity),
             None,
             cx,
         );
         let password = self.text_field("hosts.password", &self.inputs.password, None, cx);
-        section(t!("hosts.section_login").into_owned(), cx)
+        Section::new(t!("hosts.section_login").into_owned())
             .child(two(identity, div().flex_1().child(password)))
             .child(muted(t!("hosts.identity_hint").into_owned(), cx).text_xs())
     }
 
-    fn render_connection(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_connection(&self, cx: &mut Context<Self>) -> Section {
         let inputs = &self.inputs;
         let keepalive = self.text_field(
             "hosts.keepalive",
@@ -138,27 +153,18 @@ impl HostEditor {
         );
         let env = field(
             t!("hosts.env").into_owned(),
-            Textarea::new(&inputs.env),
+            Textarea::new(&inputs.env).font_family(cx.theme().mono_font_family.clone()),
             self.error_at(Spot::Env),
             cx,
         );
-        section(t!("hosts.section_connection").into_owned(), cx)
-            .child(div().w(px(MEDIUM_FIELD)).child(keepalive))
+        Section::new(t!("hosts.section_connection").into_owned())
+            .child(div().w(px(NARROW_FIELD)).child(keepalive))
             .child(env)
             .child(self.text_field("hosts.startup_command", &inputs.startup_command, None, cx))
     }
 
-    fn render_look(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let color = self.text_field("hosts.color", &self.inputs.color, Some(Spot::Color), cx);
-        let notes = field(
-            t!("hosts.notes").into_owned(),
-            Textarea::new(&self.inputs.notes),
-            None,
-            cx,
-        );
-        section(t!("hosts.section_look").into_owned(), cx)
-            .child(div().w(px(MEDIUM_FIELD)).child(color))
-            .child(notes)
+    fn render_notes(&self, _: &mut Context<Self>) -> Section {
+        Section::new(t!("hosts.notes").into_owned()).child(Textarea::new(&self.inputs.notes))
     }
 }
 
@@ -169,4 +175,15 @@ pub(super) fn two(first: impl IntoElement, second: impl IntoElement) -> Div {
         .items_start()
         .child(div().flex_1().child(first))
         .child(second)
+}
+
+/// What a row of choices does with the one taken.
+pub(super) fn on_take<T: 'static>(
+    cx: &Context<HostEditor>,
+    take: impl Fn(&mut HostEditor, T, &mut Context<HostEditor>) + 'static,
+) -> impl Fn(T, &mut Window, &mut App) + 'static {
+    let editor = cx.weak_entity();
+    move |value, _, cx| {
+        let _closed = editor.update(cx, |editor, cx| take(editor, value, cx));
+    }
 }

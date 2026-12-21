@@ -2,10 +2,11 @@
 
 use super::HoveredLink;
 use super::SelectionDrag;
+use super::scroll_glide::ScrollGlide;
 use super::theme_colours::ThemeColours;
 use crate::render::{
-    CellMetrics, GridGeometry, ImageCache, PreparedFrame, RowCache, ScrollbarLayout, Snapshot,
-    TerminalFont,
+    CellMetrics, CursorGlide, GridGeometry, ImageCache, PreparedFrame, RowCache, ScrollbarLayout,
+    Snapshot, TerminalFont,
 };
 use crate::shell::ShellWriter;
 use gpui::{Pixels, Point, Task};
@@ -38,6 +39,8 @@ pub(super) struct DrawState {
     pub row_cache: RowCache,
     pub image_cache: ImageCache,
     pub frame: Option<Rc<PreparedFrame>>,
+    /// The cursor's way from cell to cell.
+    pub cursor_glide: CursorGlide,
     pub scrollbar: Option<ScrollbarLayout>,
     /// The theme colours the model was told last.
     pub theme_colours: Option<ThemeColours>,
@@ -60,6 +63,8 @@ pub(super) struct PointerState {
     pub hovered_link: Option<HoveredLink>,
     /// Part of a wheel line not scrolled yet (trackpads).
     pub scroll_remainder: f32,
+    /// The way the wheel sent the scrollback, while it lasts.
+    pub scroll_glide: Option<ScrollGlide>,
     /// Button pressed while a full-screen app reports the mouse.
     pub report_button: Option<MouseButton>,
     /// Pointer offset inside the scrollbar thumb while dragging it.

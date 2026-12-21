@@ -1,6 +1,6 @@
 //! What the user does with the selected snippet: fill in, paste, pin, delete.
 
-use super::template::{self, FillError};
+use super::template::{self, FillError, Piece};
 use super::view::{SnippetsEvent, SnippetsPanel, fill_error_text};
 use crate::common::Notice;
 use gpui::{AppContext as _, Context, Entity, Window};
@@ -27,15 +27,25 @@ impl SnippetsPanel {
             .collect();
     }
 
-    /// The body with the variables filled in.
-    pub(super) fn filled(&self, cx: &Context<Self>) -> Option<Result<String, FillError>> {
-        let snippet = self.selected()?;
-        let values: BTreeMap<String, String> = self
-            .variables
+    /// The values typed for the variables of the selected snippet.
+    fn values(&self, cx: &Context<Self>) -> BTreeMap<String, String> {
+        self.variables
             .iter()
             .map(|(name, input)| (name.clone(), input.read(cx).value().to_string()))
-            .collect();
-        Some(template::fill(&snippet.body, &values))
+            .collect()
+    }
+
+    /// The selected snippet as it stands, for the preview.
+    pub(super) fn preview(&self, cx: &Context<Self>) -> Vec<Piece> {
+        self.selected()
+            .map(|snippet| template::preview(&snippet.body, &self.values(cx)))
+            .unwrap_or_default()
+    }
+
+    /// The body with the variables filled in.
+    fn filled(&self, cx: &Context<Self>) -> Option<Result<String, FillError>> {
+        let snippet = self.selected()?;
+        Some(template::fill(&snippet.body, &self.values(cx)))
     }
 
     /// Runs only for a host: the panel of all hosts pastes into whichever terminal the app

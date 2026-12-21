@@ -42,8 +42,10 @@ impl TerminalView {
             let key = if up { Key::Up } else { Key::Down };
             let one = self.model.lock().encode_key(&key, Modifiers::default());
             self.send_to_shell(one.repeat(usize::try_from(count).unwrap_or(1)));
-        } else {
+        } else if event.delta.precise() || cx.reduce_motion() {
             self.scroll_by(steps, cx);
+        } else {
+            self.send_scrollback(steps, cx);
         }
     }
 

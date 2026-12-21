@@ -1,11 +1,11 @@
 use crate::services::{EventHub, HubEvent, Services};
-use crate::terminal::Liveness;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use moorline_api::KResult;
-use moorline_api::event::{CoreEvent, SessionState};
+use moorline_api::event::CoreEvent;
 use moorline_api::ids::{HostId, SnippetId};
 use moorline_api::model::{Group, Host, Snippet};
 use moorline_api::ssh::SessionInfo;
+use moorline_ui_panels::look::{LineState, best_sessions};
 use std::collections::HashMap;
 
 /// The directory has new contents.
@@ -19,8 +19,8 @@ pub struct HostDirectory {
     hosts: Vec<Host>,
     groups: Vec<Group>,
     snippets: Vec<Snippet>,
-    /// The best state of each host's sessions; hosts without one are absent.
-    sessions: HashMap<HostId, Liveness>,
+    /// The best session of each host; hosts without one are absent.
+    sessions: HashMap<HostId, SessionInfo>,
     _loading: Option<Task<()>>,
     _events: Subscription,
 }
@@ -57,7 +57,7 @@ impl HostDirectory {
             hosts: Vec::new(),
             groups: Vec::new(),
             snippets: Vec::new(),
-            sessions: best_states(&Services::global(cx).core.sessions.sessions()),
+            sessions: best_sessions(Services::global(cx).core.sessions.sessions()),
             _loading: None,
             _events: events,
         };
@@ -65,14 +65,19 @@ impl HostDirectory {
         directory
     }
 
-    /// How the sessions of `host` look: live, busy, down, or none.
-    pub fn liveness(&self, host: HostId) -> Liveness {
-        self.sessions.get(&host).copied().unwrap_or(Liveness::None)
+    /// How the line of `host` looks: live, busy, down, or idle without a session.
+    pub fn line(&self, host: HostId) -> LineState {
+        self.session(host)
+            .map_or(LineState::Idle, |session| LineState::from(&session.state))
+    }
+
+    /// The best session of `host`, if it has any.
+    pub fn session(&self, host: HostId) -> Option<&SessionInfo> {
+        self.sessions.get(&host)
     }
 
     fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
-        let sessions = Services::global(cx).core.sessions.sessions();
-        self.sessions = best_states(&sessions);
+        self.sessions = best_sessions(Services::global(cx).core.sessions.sessions());
         cx.emit(DirectoryChanged);
         cx.notify();
     }
@@ -143,61 +148,5 @@ impl HostDirectory {
         self.snippets.clear();
         cx.emit(DirectoryChanged);
         cx.notify();
-    }
-}
-
-/// Per host, its best session: live beats busy beats down.
-fn best_states(sessions: &[SessionInfo]) -> HashMap<HostId, Liveness> {
-    let rank = |liveness: Liveness| match liveness {
-        Liveness::Live => 3,
-        Liveness::Busy => 2,
-        Liveness::Down => 1,
-        Liveness::None => 0,
-    };
-    let mut best: HashMap<HostId, Liveness> = HashMap::new();
-    for session in sessions {
-        let state = match session.state {
-            SessionState::Connected => Liveness::Live,
-            SessionState::Disconnected { .. } => Liveness::Down,
-            SessionState::Connecting { .. }
-            | SessionState::Authenticating
-            | SessionState::Reconnecting { .. } => Liveness::Busy,
-        };
-        let entry = best.entry(session.host).or_insert(state);
-        if rank(state) > rank(*entry) {
-            *entry = state;
-        }
-    }
-    best
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use moorline_api::ids::SessionId;
-
-    fn session(host: HostId, state: SessionState) -> SessionInfo {
-        SessionInfo {
-            id: SessionId::new(),
-            host,
-            state,
-            server_version: None,
-            remote_os: None,
-            connected_at: None,
-        }
-    }
-
-    #[test]
-    fn a_host_shows_its_best_session() {
-        let (web, db) = (HostId::new(), HostId::new());
-        let states = best_states(&[
-            session(web, SessionState::Reconnecting { attempt: 2 }),
-            session(web, SessionState::Connected),
-            session(db, SessionState::Disconnected { reason: None }),
-            session(db, SessionState::Authenticating),
-        ]);
-        assert_eq!(states.get(&web), Some(&Liveness::Live));
-        assert_eq!(states.get(&db), Some(&Liveness::Busy));
-        assert_eq!(states.get(&HostId::new()), None);
     }
 }

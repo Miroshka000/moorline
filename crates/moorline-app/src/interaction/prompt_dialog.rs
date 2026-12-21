@@ -5,12 +5,13 @@ use gpui::{
     Window, div, px,
 };
 use gpui_component::WindowExt as _;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::dialog::DialogFooter;
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme as _, v_flex};
 use moorline_api::interact::PromptQuestion;
 use moorline_api::secret::Secret;
+use moorline_ui_panels::look::{text_button, text_field};
 use rust_i18n::t;
 use std::rc::Rc;
 
@@ -80,7 +81,7 @@ fn prompt_body(
                 .child(
                     div()
                         .debug_selector(move || format!("prompt-field-{index}"))
-                        .child(Input::new(input)),
+                        .child(text_field(input)),
                 ),
         );
     }
@@ -94,9 +95,8 @@ fn prompt_body(
 fn prompt_footer(inputs: &[Entity<InputState>], slot: &PromptSlot) -> impl IntoElement {
     let submit = {
         let (slot, inputs) = (Rc::clone(slot), inputs.to_vec());
-        Button::new("prompt-submit")
+        text_button("prompt-submit", t!("prompt.submit").into_owned())
             .debug_selector(|| "prompt-submit".to_owned())
-            .label(t!("prompt.submit").into_owned())
             .primary()
             .on_click(move |_, window, cx| {
                 let answers = take_answers(&inputs, window, cx);
@@ -105,9 +105,8 @@ fn prompt_footer(inputs: &[Entity<InputState>], slot: &PromptSlot) -> impl IntoE
     };
     let cancel = {
         let (slot, inputs) = (Rc::clone(slot), inputs.to_vec());
-        Button::new("prompt-cancel")
+        text_button("prompt-cancel", t!("prompt.cancel").into_owned())
             .debug_selector(|| "prompt-cancel".to_owned())
-            .label(t!("prompt.cancel").into_owned())
             .on_click(move |_, window, cx| {
                 drop(take_answers(&inputs, window, cx));
                 slot.answer(None, window, cx);

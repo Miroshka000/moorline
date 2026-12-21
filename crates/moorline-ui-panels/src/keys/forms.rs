@@ -1,5 +1,6 @@
 //! The two forms above the key list: a new key and an imported key file.
 
+use super::found::FoundKey;
 use super::import;
 use super::texts::import_error_text;
 use super::view::{KeyForm, KeyManager, KeyManagerEvent};
@@ -106,6 +107,53 @@ impl KeyManager {
             .run_in(window, cx, work, |this, result, window, cx| {
                 this.imported(result, window, cx)
             });
+    }
+
+    /// Copies keys found in `~/.ssh` into the vault, one after another; what cannot be added is
+    /// named, the rest goes in. A key with a passphrase asks for it on connect.
+    pub(super) fn add_found(&mut self, keys: Vec<FoundKey>, cx: &mut Context<Self>) {
+        if self.busy || keys.is_empty() {
+            return;
+        }
+        self.busy = true;
+        let identities = self.core.identities.clone();
+        let runtime = self.runtime.clone();
+        let work = async move {
+            let mut added = Vec::new();
+            for key in keys {
+                let prepared = runtime.spawn_blocking(move || {
+                    import::prepare(&key.path, &key.name, true)
+                        .map_err(|error| KError::Invalid(import_error_text(&error)))
+                });
+                let result = match prepared.await {
+                    Ok(key) => {
+                        let secret = None;
+                        identities
+                            .add_identity(key.label, key.kind, key.private_key, secret)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                };
+                added.push(result);
+            }
+            Ok(added)
+        };
+        self.runtime.run(cx, work, |this, added, cx| {
+            this.busy = false;
+            let added: KResult<Vec<IdentityId>> =
+                added.and_then(|results| results.into_iter().collect());
+            this.notice = Some(match added {
+                Ok(ids) => {
+                    let text = t!("keys.added", count = ids.len()).into_owned();
+                    ids.into_iter()
+                        .for_each(|id| cx.emit(KeyManagerEvent::Added(id)));
+                    Notice::info(text)
+                }
+                Err(error) => Notice::error(&error),
+            });
+            this.reload(cx);
+        });
+        cx.notify();
     }
 
     /// After an import: the new key in the list (the passphrase field emptied) or the error.

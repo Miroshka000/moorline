@@ -1,6 +1,7 @@
 //! Snippets with `{{variables}}`: pick, fill in, paste into the terminal; edit and pin per host.
 
 mod actions;
+mod command_text;
 mod detail_render;
 mod editor;
 mod editor_render;

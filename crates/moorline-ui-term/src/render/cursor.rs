@@ -12,6 +12,8 @@ pub(crate) struct PreparedCursor {
     pub shape: CursorShape,
     /// Solid block (focused) rather than an outline.
     pub filled: bool,
+    /// It has not reached its cell yet: it passes under the text.
+    pub on_its_way: bool,
     pub color: Hsla,
     /// The character under a solid block, in the background colour.
     pub glyph: Option<ShapedLine>,
@@ -54,6 +56,7 @@ pub(crate) fn prepare_cursor(
         bounds: geometry.cells_bounds(row, col, cells),
         shape: cursor_shape,
         filled,
+        on_its_way: false,
         color: style.palette.cursor,
         glyph,
     })

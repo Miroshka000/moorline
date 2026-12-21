@@ -1,29 +1,19 @@
-use super::{FocusApprovals, Workspace, agent_mode_button};
-use crate::agent_modes::mode_label;
-use crate::status::{SessionCounts, TransferTotals, format_bytes};
+use super::{FocusApprovals, Workspace};
+use crate::status::{SessionCounts, TransferTotals};
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, prelude::FluentBuilder as _, px,
+    Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex};
+use moorline_ui_panels::look::format_bytes;
 use rust_i18n::t;
 
 /// Height of the status line.
 const LINE_HEIGHT: f32 = 26.;
 
-/// The bottom line: sessions, transfers with progress, waiting agent requests and the agent
-/// mode of the focused host (a click changes it).
+/// The bottom line: sessions, transfers with progress and waiting agent requests.
 pub fn render_status_line(workspace: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let waiting = workspace.feed.read(cx).pending_count();
-    let focused_host = workspace
-        .tabs
-        .active()
-        .and_then(|tab| tab.host(cx))
-        .and_then(|host| workspace.directory.read(cx).host(host).cloned());
-    let mode = focused_host.map(|host| {
-        let label = t!("status.agent_mode", mode = mode_label(host.agent_mode)).into_owned();
-        agent_mode_button("status-agent-mode", label, host.id, host.agent_mode, cx)
-    });
     let theme = cx.theme();
     h_flex()
         .id("status-line")
@@ -45,12 +35,12 @@ pub fn render_status_line(workspace: &Workspace, cx: &mut Context<Workspace>) ->
                 div()
                     .id("status-waiting")
                     .cursor_pointer()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.warning)
                     .child(t!("status.waiting", count = waiting).into_owned())
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(FocusApprovals), cx)),
             )
         })
-        .children(mode)
 }
 
 /// `2 connected · 1 reconnecting`: every state that has sessions, connected always.

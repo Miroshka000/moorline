@@ -1,5 +1,8 @@
 //! The key manager panel: its state, loading, copying, deleting and keys.
 
+use super::SavedPasswords;
+use super::found::{FoundKey, keys_in};
+use super::reveal::ShownPassword;
 use super::texts::{default_key_path, host_uses_identity};
 use crate::common::{BusEvent, CoreRuntime, Notice, listen, on_enter};
 use gpui::{
@@ -13,6 +16,7 @@ use moorline_api::event::CoreEvent;
 use moorline_api::ids::IdentityId;
 use moorline_api::model::{Host, Identity};
 use rust_i18n::t;
+use std::path::PathBuf;
 
 /// Which form is open above the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,10 +31,15 @@ pub(super) enum KeyForm {
 pub enum KeyManagerEvent {
     /// An identity was added (generated or imported).
     Added(IdentityId),
+    /// The user looked at the saved password of the identity called `label`.
+    PasswordShown { label: String },
+    /// The user copied it.
+    PasswordCopied { label: String },
 }
 
 /// Keys and passwords in the vault: generate an ed25519 key, import a key file, copy a public
-/// key, delete. Secrets never come back out: only public keys are shown or copied.
+/// key, delete. Private keys never come back out; a saved password is shown or copied when the
+/// user asks for it, one at a time and for a while.
 pub struct KeyManager {
     pub(super) core: Core,
     pub(super) runtime: CoreRuntime,
@@ -38,6 +47,14 @@ pub struct KeyManager {
     pub(super) list_focus: FocusHandle,
     pub(super) identities: Vec<Identity>,
     pub(super) hosts: Vec<Host>,
+    /// The user's `.ssh` folder; `None` looks nowhere.
+    keys_dir: Option<PathBuf>,
+    /// The way to the saved passwords; without it none can be shown.
+    pub(super) passwords: Option<SavedPasswords>,
+    /// The password on the screen.
+    pub(super) shown: Option<ShownPassword>,
+    /// The private keys lying in it, those the vault has included.
+    pub(super) found: Vec<FoundKey>,
     pub(super) cursor: Option<usize>,
     pub(super) form: KeyForm,
     pub(super) notice: Option<Notice>,
@@ -62,8 +79,16 @@ impl Focusable for KeyManager {
 }
 
 impl KeyManager {
-    /// Every identity in the vault, with the forms to add more.
-    pub fn new(core: Core, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Every identity in the vault, with the forms to add more and the keys of `keys_dir` (the
+    /// user's `.ssh` folder) that the vault does not have. `passwords` lets the user look at the
+    /// saved ones.
+    pub fn new(
+        core: Core,
+        keys_dir: Option<PathBuf>,
+        passwords: Option<SavedPasswords>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let [label_input, path_input, passphrase_input] = form_inputs(window, cx);
         let subscriptions = [&label_input, &path_input, &passphrase_input]
             .into_iter()
@@ -73,13 +98,19 @@ impl KeyManager {
                 })
             })
             .collect();
-        let bus = listen(&core, window, cx, |this: &mut Self, event, _, cx| {
-            if let BusEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked)
-            | BusEvent::Resync = event
-            {
-                this.reload(cx)
-            }
-        });
+        let bus = listen(
+            &core,
+            window,
+            cx,
+            |this: &mut Self, event, _, cx| match event {
+                BusEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked)
+                | BusEvent::Resync => this.reload(cx),
+                BusEvent::Core(CoreEvent::VaultLocked) => this.hide_password(cx),
+                // The lines of the hosts that use a key.
+                BusEvent::Core(CoreEvent::SessionState { .. }) => cx.notify(),
+                BusEvent::Core(_) => {}
+            },
+        );
         let mut manager = Self {
             core,
             runtime: CoreRuntime::current(),
@@ -87,6 +118,10 @@ impl KeyManager {
             list_focus: cx.focus_handle(),
             identities: Vec::new(),
             hosts: Vec::new(),
+            keys_dir,
+            passwords,
+            shown: None,
+            found: Vec::new(),
             cursor: None,
             form: KeyForm::None,
             notice: None,
@@ -101,7 +136,20 @@ impl KeyManager {
             _bus: bus,
         };
         manager.reload(cx);
+        manager.look_for_keys(cx);
         manager
+    }
+
+    /// Looks into the `.ssh` folder. Nothing is kept of what is secret there.
+    pub(super) fn look_for_keys(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.keys_dir.clone() else {
+            return;
+        };
+        let looked = self.runtime.spawn_blocking(move || Ok(keys_in(&dir)));
+        self.runtime.run(cx, looked, |this, found, cx| {
+            this.found = found.unwrap_or_default();
+            cx.notify();
+        });
     }
 
     /// Reads identities and hosts again.
@@ -145,12 +193,11 @@ impl KeyManager {
         );
     }
 
-    /// Labels of the hosts that log in with `identity` or use it as a proxy password.
-    pub(super) fn used_by(&self, identity: IdentityId) -> Vec<&str> {
+    /// The hosts that log in with `identity` or use it as a proxy password.
+    pub(super) fn used_by(&self, identity: IdentityId) -> Vec<&Host> {
         self.hosts
             .iter()
             .filter(|host| host_uses_identity(host, identity))
-            .map(|host| host.label.as_str())
             .collect()
     }
 }

@@ -1,19 +1,19 @@
-//! Drawing the key manager.
+//! Drawing the key manager: the bar or a form in its place, the key just made, and the list.
 
-use super::texts::{fingerprint_text, kind_text};
 use super::view::{KeyForm, KeyManager};
-use crate::common::{
-    confirm_row, element_id, empty_state, header, muted, render_notice, small_button,
-};
+use crate::common::{HostLines, empty_state, render_notice, render_page_notice};
+use crate::look::{page_bar, soft_scroll, text_button, unfold};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Styled,
+    Window, container_query, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme, h_flex, v_flex};
-use moorline_api::model::{Identity, IdentityKind};
+use gpui_component::button::ButtonVariants as _;
+use gpui_component::{ActiveTheme, v_flex};
 use rust_i18n::t;
+
+/// From this width on a key is one line in columns, its whole fingerprint in it.
+const ROOM_FOR_COLUMNS: Pixels = px(900.);
 
 impl Render for KeyManager {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -21,153 +21,65 @@ impl Render for KeyManager {
             .id("key-manager")
             .size_full()
             .bg(cx.theme().background);
+        let manager = cx.entity();
+        let list = container_query(move |size, _, cx| {
+            let columns = size.width >= ROOM_FOR_COLUMNS;
+            manager.update(cx, |manager, cx| manager.render_list(columns, cx))
+        });
+        let filling = self.form != KeyForm::None;
+        let bar = (!filling).then(|| self.render_bar(cx).into_any_element());
+        let form = filling.then(|| self.render_form(cx).into_any_element());
+        // What a form is told stands under the form.
+        let (in_form, on_page) = match filling {
+            true => (&self.notice, &None),
+            false => (&None, &self.notice),
+        };
         self.actions(root, cx)
-            .child(self.render_header(cx))
-            .children(render_notice(&self.notice, cx))
-            .children(self.render_generated(cx))
-            .when(self.form != KeyForm::None, |this| {
-                this.child(self.render_form(cx))
-            })
-            .child(self.render_list(cx))
+            .child(unfold("bar", bar))
+            .child(unfold("form", form))
+            .child(render_notice("notice", in_form, cx))
+            .child(unfold("generated", self.render_generated(cx)))
+            .child(div().flex_1().min_h_0().w_full().child(list))
+            .child(render_page_notice(on_page, cx))
     }
 }
 
 impl KeyManager {
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        header(t!("keys.title").into_owned(), cx)
+    fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        page_bar(cx)
             .child(
-                small_button("keys-generate", t!("keys.generate").into_owned())
+                text_button("keys-generate", t!("keys.generate").into_owned())
                     .primary()
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_form(KeyForm::Generate, window, cx)
                     })),
             )
             .child(
-                small_button("keys-import", t!("keys.import").into_owned()).on_click(
-                    cx.listener(|this, _, window, cx| this.open_form(KeyForm::Import, window, cx)),
-                ),
-            )
-    }
-
-    fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.identities.is_empty() {
-            let generate =
-                small_button("keys-empty-generate", t!("keys.generate").into_owned())
-                    .primary()
+                text_button("keys-import", t!("keys.import").into_owned())
+                    .ghost()
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_form(KeyForm::Generate, window, cx)
-                    }));
-            return empty_state(
-                t!("keys.empty").into_owned(),
-                Some(generate.into_any_element()),
-                cx,
+                        this.open_form(KeyForm::Import, window, cx)
+                    })),
             )
-            .into_any_element();
-        }
-        let rows: Vec<AnyElement> = self
-            .identities
-            .iter()
-            .enumerate()
-            .map(|(index, identity)| self.render_row(index, identity, cx))
+    }
+
+    fn render_list(&self, columns: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let lines = HostLines::now(&self.core);
+        let rows: Vec<AnyElement> = (self.identities.iter().enumerate())
+            .map(|(index, identity)| self.render_row(index, identity, columns, &lines, cx))
             .collect();
-        let list = div().id("keys-list").flex_1().overflow_y_scroll();
-        self.list_actions(list, cx)
-            .children(rows)
-            .into_any_element()
-    }
-
-    fn render_row(&self, index: usize, identity: &Identity, cx: &mut Context<Self>) -> AnyElement {
-        let selected = self.cursor == Some(index);
-        h_flex()
-            .id(element_id("key", identity.id))
-            .w_full()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .when(selected, |this| this.bg(cx.theme().list_active))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.cursor = Some(index);
-                window.focus(&this.list_focus, cx);
-                cx.notify();
-            }))
-            .child(self.render_row_text(identity, cx))
-            .child(self.render_row_actions(identity, cx))
-            .into_any_element()
-    }
-
-    /// Name, kind, fingerprint and the hosts that use the identity.
-    fn render_row_text(&self, identity: &Identity, cx: &mut Context<Self>) -> impl IntoElement {
-        let used_by = self.used_by(identity.id);
+        let empty = rows.is_empty();
+        let list = div().id("keys-list").flex_1().min_h_0();
+        let nothing = empty.then(|| empty_state(t!("keys.empty").into_owned(), cx));
+        let found = self.render_found(columns, cx);
         v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_1()
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .truncate()
-                    .child(identity.label.clone()),
-            )
-            .child(muted(kind_text(&identity.kind), cx).truncate())
-            .children(fingerprint_text(&identity.kind).map(|fingerprint| {
-                muted(fingerprint, cx)
-                    .text_xs()
-                    .font_family(cx.theme().mono_font_family.clone())
-            }))
-            .when(!used_by.is_empty(), |this| {
-                let hosts = used_by.join(", ");
-                this.child(muted(t!("keys.used_by", hosts = hosts).into_owned(), cx).text_xs())
-            })
+            .size_full()
+            .when(columns && !empty, |body| body.child(self.render_titles(cx)))
+            .child(soft_scroll(
+                self.list_actions(list, cx)
+                    .children(nothing)
+                    .children(rows)
+                    .children(found),
+            ))
     }
-
-    fn render_row_actions(&self, identity: &Identity, cx: &mut Context<Self>) -> AnyElement {
-        let id = identity.id;
-        if self.confirm_delete == Some(id) {
-            return confirm_row(
-                &format!("key-delete-{id}"),
-                t!("keys.confirm_delete").into_owned(),
-                t!("common.delete").into_owned(),
-                cx.listener(move |this, _, _, cx| this.delete(id, cx)),
-                cx.listener(|this, _, _, cx| {
-                    this.confirm_delete = None;
-                    cx.notify();
-                }),
-            )
-            .into_any_element();
-        }
-        let delete = small_button(
-            element_id("key-delete", id),
-            t!("common.delete").into_owned(),
-        )
-        .ghost()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.confirm_delete = Some(id);
-            cx.notify();
-        }));
-        h_flex()
-            .gap_1()
-            .children(copy_button(identity, cx))
-            .child(delete)
-            .into_any_element()
-    }
-}
-
-/// "Copy public key" for identities that have one.
-fn copy_button(identity: &Identity, cx: &mut Context<KeyManager>) -> Option<Button> {
-    let copyable = matches!(
-        identity.kind,
-        IdentityKind::StoredKey { .. }
-            | IdentityKind::Certificate { .. }
-            | IdentityKind::KeyFile { .. }
-    );
-    let copied = identity.clone();
-    copyable.then(|| {
-        small_button(
-            element_id("key-copy", identity.id),
-            t!("keys.copy").into_owned(),
-        )
-        .on_click(cx.listener(move |this, _, _, cx| this.copy_public_key(&copied, cx)))
-    })
 }

@@ -1,6 +1,7 @@
 //! Secrets never implement `Debug`/`Display` with their contents and are zeroized on drop.
 //! Rule: a `Secret` must never be serialized into an event, a log line, an IPC message or an
-//! agent tool result. Only `moorline-vault` creates them and only `moorline-ssh` consumes them.
+//! agent tool result. Only `moorline-vault` creates them, only `moorline-ssh` consumes them, and
+//! the keys page shows one to the user on request.
 
 use zeroize::{Zeroize, ZeroizeOnDrop};
 

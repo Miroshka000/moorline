@@ -1,6 +1,7 @@
 //! SFTP: two file panes (this machine or any host each), drag and drop between any two, and the
 //! transfer queue.
 
+mod columns;
 mod copy_plan;
 mod drag;
 mod listing;

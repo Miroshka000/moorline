@@ -2,7 +2,7 @@
 
 use super::location::Location;
 use super::pane::{FilePane, LocationSelect};
-use crate::common::{BusEvent, Choice, Notice, format, host_title, listen, on_enter, sorted_hosts};
+use crate::common::{BusEvent, Choice, Notice, format, listen, on_enter, sorted_hosts};
 use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
 use gpui_component::IndexPath;
 use gpui_component::input::InputState;
@@ -128,7 +128,7 @@ fn location_choices(hosts: &[Host]) -> Vec<Choice<Location>> {
     choices.extend(
         sorted_hosts(hosts)
             .into_iter()
-            .map(|host| Choice::new(Location::Remote(host.id), host_title(host))),
+            .map(|host| Choice::of_host(Location::Remote(host.id), host)),
     );
     choices
 }

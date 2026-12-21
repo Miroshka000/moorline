@@ -1,5 +1,6 @@
-use super::{PaneContent, WorkspaceTab};
+use super::{PaneContent, TabMotion, TabRow, WorkspaceTab};
 use crate::approvals::{ApprovalFeed, FeedReleasedFocus};
+use crate::brand::Harbor;
 use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::layout::{PaneId, TabList};
 use crate::palette::{CommandPalette, PaletteDismissed};
@@ -8,21 +9,28 @@ use crate::side_panel::ContextPanel;
 use crate::sidebar::{HostSidebar, SidebarEvent};
 use crate::status::{SessionCounts, TransferTotals, count_sessions, transfer_totals};
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window,
+    AppContext as _, Context, Entity, EntityId, FocusHandle, Focusable, Subscription, WeakEntity,
+    Window,
 };
-use moorline_api::event::CoreEvent;
+use moorline_api::event::{CoreEvent, SessionState};
+use moorline_ui_panels::look::Leaving;
 use moorline_ui_term::TerminalView;
 use std::collections::HashMap;
+use std::time::Instant;
 
-/// The window after unlock: the left column (pages and hosts), tabs with split panes, the right
-/// panel of the focused host, the approval feed and the status line. Shortcuts from
-/// ARCHITECTURE §7 work anywhere inside it.
+/// The window after unlock: the strip with the connect plate and the tabs, the left column (pages
+/// and hosts), split panes under the bar of their host, the right panel, the approval feed and
+/// the status line. Shortcuts from ARCHITECTURE §7 work anywhere inside it.
 pub struct Workspace {
     pub(super) directory: Entity<HostDirectory>,
     pub(super) sidebar: Entity<HostSidebar>,
     pub(super) feed: Entity<ApprovalFeed>,
     pub(super) tabs: TabList<WorkspaceTab>,
     pub(super) palette: Option<Entity<CommandPalette>>,
+    /// The palette that was just closed, while it fades.
+    pub(super) leaving_palette: Option<Leaving<Entity<CommandPalette>>>,
+    /// The hosts to connect to, shown in place of a page while no tab is open.
+    pub(super) start: Option<Entity<CommandPalette>>,
     /// The right panel: shown or hidden, its page and the panel built for the focused host.
     pub(super) panel: ContextPanel,
     pub(super) next_id: u64,
@@ -31,6 +39,14 @@ pub struct Workspace {
     pub(super) transfers: TransferTotals,
     /// The terminal that had the keyboard last: snippets from a page tab go there.
     pub(super) last_terminal: Option<WeakEntity<TerminalView>>,
+    /// When the shell of each terminal came up: its line is drawn from then on.
+    pub(super) moored: HashMap<EntityId, Instant>,
+    /// Where the strip of tabs is and what room it has.
+    pub(super) row: TabRow,
+    /// What moves when the open tab changes.
+    pub(super) motion: TabMotion,
+    /// How the small boat on the connect plate moves.
+    pub(super) boat: Harbor,
     _subscriptions: Vec<Subscription>,
     /// One per pane (terminal and page events), dropped with the pane.
     pub(super) pane_subscriptions: HashMap<PaneId, Subscription>,
@@ -59,12 +75,18 @@ impl Workspace {
             feed,
             tabs: TabList::default(),
             palette: None,
+            leaving_palette: None,
+            start: None,
             panel: ContextPanel::default(),
             next_id: 0,
             focus: cx.focus_handle(),
             sessions: SessionCounts::default(),
             transfers: TransferTotals::default(),
             last_terminal: None,
+            moored: HashMap::new(),
+            row: TabRow::default(),
+            motion: TabMotion::default(),
+            boat: Harbor::default(),
             _subscriptions: subscriptions,
             pane_subscriptions: HashMap::new(),
             _palette_subscription: None,
@@ -174,6 +196,13 @@ impl Workspace {
     }
 
     fn on_core_event(&mut self, event: &HubEvent, cx: &mut Context<Self>) {
+        if let HubEvent::Core(CoreEvent::SessionState {
+            state: SessionState::Connected,
+            ..
+        }) = event
+        {
+            self.rock_boat(cx);
+        }
         match event {
             HubEvent::Core(CoreEvent::SessionState { .. } | CoreEvent::Transfer(_))
             | HubEvent::Resync => {

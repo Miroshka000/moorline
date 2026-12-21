@@ -3,7 +3,7 @@
 use super::form::{DEFAULT_BIND_ADDR, ForwardField, ForwardForm, ForwardType};
 use super::start::{StartError, start_forward};
 use super::view::ForwardsPanel;
-use crate::common::{Choice, Notice, host_title, sorted_hosts};
+use crate::common::{Choice, Notice, sorted_hosts};
 use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_component::IndexPath;
 use gpui_component::input::InputState;
@@ -71,7 +71,7 @@ impl ForwardsPanel {
     pub(super) fn open_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hosts: Vec<Choice<HostId>> = sorted_hosts(&self.hosts)
             .into_iter()
-            .map(|host| Choice::new(host.id, host_title(host)))
+            .map(|host| Choice::of_host(host.id, host))
             .collect();
         let form = FormInputs::new(hosts, self.host, window, cx);
         form.bind_port

@@ -26,7 +26,8 @@ pub(super) struct Inputs {
     pub tags: Entity<InputState>,
     pub keepalive: Entity<InputState>,
     pub startup_command: Entity<InputState>,
-    pub color: Entity<InputState>,
+    /// `#rrggbb` of the chosen color; `None` for none.
+    pub color: Option<String>,
     pub env: Entity<TextareaState>,
     pub notes: Entity<TextareaState>,
     pub proxy_address: Entity<InputState>,
@@ -63,7 +64,7 @@ impl Inputs {
             tags: input("prod, web"),
             keepalive: input("30"),
             startup_command: input("tmux new -As main"),
-            color: input("#2563eb"),
+            color: None,
             proxy_address: input("proxy.example.com"),
             proxy_port: input("1080"),
             proxy_username: input(""),
@@ -97,7 +98,6 @@ impl Inputs {
             (&self.tags, &form.tags),
             (&self.keepalive, &form.keepalive),
             (&self.startup_command, &form.startup_command),
-            (&self.color, &form.color),
             (&self.proxy_address, &form.proxy.address),
             (&self.proxy_port, &form.proxy.port),
             (&self.proxy_username, &form.proxy.username),
@@ -120,6 +120,7 @@ impl Inputs {
         self.proxy_identity.update(cx, |select, cx| {
             select.set_selected_value(&form.proxy.identity, window, cx)
         });
+        self.color = form.color.clone();
         self.jump_hosts = form.jump_hosts.clone();
         self.proxy_type = form.proxy.kind;
         self.agent_mode = form.agent_mode;
@@ -157,7 +158,7 @@ impl Inputs {
             env: area(&self.env),
             startup_command: text(&self.startup_command),
             agent_mode: self.agent_mode,
-            color: text(&self.color),
+            color: self.color.clone(),
             notes: area(&self.notes),
         }
     }

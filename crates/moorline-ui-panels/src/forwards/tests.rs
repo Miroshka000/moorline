@@ -136,9 +136,16 @@ fn a_new_forward_is_checked_saved_started_and_deleted(cx: &mut TestAppContext) {
             ..
         }
     ));
-    let index = view.read_with(cx, |view, _| {
-        view.rows.iter().position(|r| r.saved == Some(*id)).unwrap()
+    let place = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.rows.iter().position(|row| row.saved == Some(*id))
+        })
+    };
+    // It runs before the list has read it back from the vault.
+    wait_until(cx, "the saved forward in the list", |cx| {
+        place(cx).is_some()
     });
+    let index = place(cx).unwrap();
     click(cx, &format!("forward-delete-{index}"));
     click(cx, &format!("forward-delete-{index}-yes"));
     wait_until(cx, "the forward is gone", |cx| {

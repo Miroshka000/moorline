@@ -3,7 +3,7 @@
 //! The gpui panels of Moorline, on any `moorline_api::core::Core` (real or `fake_core()`):
 //! [`HostEditor`], [`SftpPanel`] (two [`FilePane`]s and a [`TransferQueue`]), [`ForwardsPanel`],
 //! [`DockerPanel`], [`LogsPanel`], [`SnippetsPanel`], [`ImportWizard`], [`KeyManager`] and
-//! [`KnownHostsPanel`].
+//! [`KnownHostsPanel`]. What they share with the app's own views is in [`look`].
 //!
 //! How the app uses them:
 //! 1. Enter the tokio runtime the core runs on, on the UI thread, before creating a panel
@@ -30,8 +30,10 @@ mod known_hosts;
 #[cfg(test)]
 mod locale_tests;
 mod logs;
+pub mod look;
 mod sftp;
 mod snippets;
+mod ssh_command;
 #[cfg(test)]
 mod test_support;
 
@@ -40,10 +42,11 @@ pub use docker::DockerPanel;
 pub use forwards::ForwardsPanel;
 pub use host_editor::{HostEditor, HostEditorEvent};
 pub use import::{ImportEvent, ImportWizard};
-pub use keys::{KeyManager, KeyManagerEvent};
+pub use keys::{KeyManager, KeyManagerEvent, SavedPasswords};
 pub use known_hosts::KnownHostsPanel;
 pub use logs::{LogSource, LogsPanel};
 pub use sftp::{
     CopyItem, CopyTarget, DraggedFiles, FilePane, FilePaneEvent, Location, SftpPanel, TransferQueue,
 };
 pub use snippets::{SnippetsEvent, SnippetsPanel};
+pub use ssh_command::ssh_command;

@@ -55,8 +55,8 @@ pub(super) fn add_the_host_on(
     cx: &mut VisualTestContext,
 ) -> Host {
     assert!(
-        click(cx, "sidebar-first-host"),
-        "an empty column offers a host"
+        click(cx, "workspace-new-host"),
+        "without hosts the welcome offers one"
     );
     let label_field = "field-hosts.label";
     assert!(

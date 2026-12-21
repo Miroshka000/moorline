@@ -3,6 +3,7 @@
 use super::form_view::FormInputs;
 use super::rows::{ForwardRow, merge};
 use super::start::start_forward;
+use super::traffic::Traffic;
 use crate::common::{BusEvent, CoreRuntime, Notice, listen};
 use gpui::{Context, FocusHandle, Task, Window};
 use moorline_api::KResult;
@@ -11,7 +12,7 @@ use moorline_api::event::CoreEvent;
 use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::{ForwardId, HostId};
 use moorline_api::model::Host;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the counters of running forwards are read again (they send no events).
 const COUNTER_REFRESH: Duration = Duration::from_secs(2);
@@ -31,6 +32,7 @@ pub struct ForwardsPanel {
     pub(super) hosts: Vec<Host>,
     pub(super) saved: Vec<(ForwardId, ForwardSpec)>,
     pub(super) rows: Vec<ForwardRow>,
+    pub(super) traffic: Traffic,
     pub(super) cursor: Option<usize>,
     pub(super) form: Option<FormInputs>,
     pub(super) notice: Option<Notice>,
@@ -67,6 +69,7 @@ impl ForwardsPanel {
             hosts: Vec::new(),
             saved: Vec::new(),
             rows: Vec::new(),
+            traffic: Traffic::default(),
             cursor: None,
             form: None,
             notice: None,
@@ -100,6 +103,7 @@ impl ForwardsPanel {
     /// Joins the saved forwards with what runs now (`list()` is a cheap read).
     pub(super) fn refresh_live(&mut self, cx: &mut Context<Self>) {
         let live = self.core.forwards.list();
+        self.traffic.note(&live, Instant::now());
         let mut rows = merge(self.saved.clone(), live);
         if let Some(host) = self.host {
             rows.retain(|row| row.host() == host);

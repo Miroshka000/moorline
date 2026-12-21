@@ -22,7 +22,10 @@ impl KeyManager {
                 this.open_form(KeyForm::Generate, window, cx)
             }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_form(window, cx)))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.reload(cx)))
+            .on_action(cx.listener(|this, _: &Refresh, _, cx| {
+                this.reload(cx);
+                this.look_for_keys(cx);
+            }))
     }
 
     /// The list keys: arrows move, Enter copies the public key, Delete asks to delete.

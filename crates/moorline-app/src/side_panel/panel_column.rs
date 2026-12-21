@@ -1,28 +1,53 @@
-use super::PanelKind;
 use gpui::{
-    AnyElement, AnyView, App, InteractiveElement as _, IntoElement, ParentElement, Styled, Window,
-    div, px,
+    AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, CursorStyle, Empty,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Render,
+    StatefulInteractiveElement as _, Styled, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonGroup};
-use gpui_component::{ActiveTheme as _, Selectable as _, Sizable as _, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
+use moorline_ui_panels::look::appear;
 
-/// Width of the right column.
-pub const PANEL_WIDTH: f32 = 400.;
+/// Narrowest and widest the panel gets, and what it leaves the terminal at least.
+pub const PANEL_WIDTHS: (Pixels, Pixels) = (px(320.), px(720.));
+pub const TERMINAL_MIN: Pixels = px(360.);
+/// Width of the strip along the panel's edge that takes a drag.
+const EDGE_WIDTH: f32 = 7.;
+/// How far the panel slides while it appears.
+const SLIDE: f32 = 28.;
 
-/// The right column: the switcher on top, then the panel of the focused host, or `empty`
-/// (a sentence) when the tab has no host.
+/// The panel's edge, while it is dragged to change its width.
+#[derive(Debug, Clone, Copy)]
+pub struct PanelEdge;
+
+impl Render for PanelEdge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
+/// `width` as it fits a tab `room` pixels wide: the terminal keeps [`TERMINAL_MIN`], unless that
+/// would make the panel narrower than its own least width.
+pub fn fitting_width(width: Pixels, room: Pixels) -> Pixels {
+    let widest = (room - TERMINAL_MIN)
+        .max(PANEL_WIDTHS.0)
+        .min(PANEL_WIDTHS.1);
+    width.max(PANEL_WIDTHS.0).min(widest)
+}
+
+/// The right column: the panel of the focused host, or `empty` (a sentence) when the tab has no
+/// host. It takes its place at once and its content slides in, so the terminal next to it is
+/// resized once. Its left edge can be dragged; tests find it as `panel-edge`.
 pub fn panel_column(
-    kind: PanelKind,
+    width: Pixels,
+    opening: usize,
     body: Option<AnyView>,
     empty: String,
-    on_pick: impl Fn(PanelKind, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
     let content = match body {
-        Some(view) => div().flex_1().min_h_0().child(view).into_any_element(),
+        Some(view) => view.into_any_element(),
         None => v_flex()
-            .flex_1()
+            .size_full()
             .items_center()
             .justify_center()
             .p_4()
@@ -31,46 +56,73 @@ pub fn panel_column(
             .child(empty)
             .into_any_element(),
     };
-    v_flex()
+    let sliding = div().relative().size_full().child(content).with_animation(
+        ("panel-opens", opening),
+        appear(),
+        |content, share| content.left(px(SLIDE * (1. - share))).opacity(share),
+    );
+    let mark = theme.drag_border;
+    let edge = div()
+        .id("panel-edge")
+        .debug_selector(|| "panel-edge".to_owned())
+        .absolute()
+        .left(px(-EDGE_WIDTH / 2.))
+        .top_0()
+        .bottom_0()
+        .w(px(EDGE_WIDTH))
+        .cursor(CursorStyle::ResizeLeftRight)
+        .hover(move |edge| edge.bg(mark.opacity(0.5)))
+        .on_drag(PanelEdge, |edge, _, _, cx| cx.new(|_| *edge));
+    div()
         .id("context-panel")
-        .w(px(PANEL_WIDTH))
+        .relative()
+        .w(width)
         .flex_none()
         .h_full()
         .border_l_1()
         .border_color(theme.border)
         .bg(theme.background)
-        .child(div().p_2().flex_none().child(switcher(kind, on_pick)))
-        .child(content)
+        .child(div().size_full().overflow_hidden().child(sliding))
+        .child(edge)
         .into_any_element()
 }
 
-/// SFTP, ports, Docker, logs, snippets: the page shown is selected; tests find each as
-/// `panel-<key>`.
-fn switcher(
-    kind: PanelKind,
-    on_pick: impl Fn(PanelKind, &mut Window, &mut App) + 'static,
-) -> ButtonGroup {
-    PanelKind::ALL
-        .iter()
-        .enumerate()
-        .fold(
-            ButtonGroup::new("context-panel-switch").small().outline(),
-            |group, (index, choice)| {
-                let key = choice.key();
-                group.child(
-                    Button::new(("context-panel-kind", index))
-                        .debug_selector(move || format!("panel-{key}"))
-                        .label(choice.title())
-                        .selected(*choice == kind),
-                )
-            },
-        )
-        .on_click(move |selected: &Vec<usize>, window, cx| {
-            if let Some(kind) = selected
-                .first()
-                .and_then(|index| PanelKind::ALL.get(*index))
-            {
-                on_pick(*kind, window, cx);
-            }
-        })
+/// The panel of a column that was closed, over the terminal that has its place already: `shown`
+/// of it still shows.
+pub fn leaving_panel(view: AnyView, width: Pixels, shown: f32, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(-SLIDE * (1. - shown)))
+        .w(width)
+        .occlude()
+        .opacity(shown)
+        .border_l_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .child(view)
+        .child(div().absolute().inset_0().occlude())
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_panel_fits_next_to_a_usable_terminal() {
+        let wide = px(1200.);
+        assert_eq!(fitting_width(px(400.), wide), px(400.));
+        assert_eq!(fitting_width(px(100.), wide), PANEL_WIDTHS.0);
+        assert_eq!(fitting_width(px(2000.), wide), PANEL_WIDTHS.1);
+        assert_eq!(fitting_width(px(600.), px(800.)), px(800.) - TERMINAL_MIN);
+        let tiny = px(500.);
+        assert_eq!(
+            fitting_width(px(400.), tiny),
+            PANEL_WIDTHS.0,
+            "never thinner"
+        );
+    }
 }

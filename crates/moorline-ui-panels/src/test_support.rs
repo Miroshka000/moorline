@@ -28,6 +28,8 @@ pub fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::init(cx);
+        // The clock of a test stands still: what glides would never arrive.
+        cx.set_reduce_motion(true);
     });
 }
 

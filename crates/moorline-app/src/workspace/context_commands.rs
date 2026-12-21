@@ -1,8 +1,11 @@
 use super::{PageKind, PaneContent, Workspace};
 use crate::services::Services;
-use crate::side_panel::{BuiltPanel, PanelKind, panel_column};
-use crate::sidebar::ColumnPage;
-use gpui::{AnyElement, AppContext as _, Context, Window};
+use crate::side_panel::{
+    BuiltPanel, PANEL_WIDTHS, PanelEdge, PanelKind, TERMINAL_MIN, fitting_width, leaving_panel,
+    panel_column,
+};
+use crate::sidebar::{ColumnPage, OPEN_WIDTH};
+use gpui::{AnyElement, AppContext as _, Context, DragMoveEvent, Pixels, Window};
 use moorline_api::ids::HostId;
 use moorline_ui_panels::{DockerPanel, ForwardsPanel, LogsPanel, SftpPanel, SnippetsPanel};
 use rust_i18n::t;
@@ -10,11 +13,29 @@ use rust_i18n::t;
 impl Workspace {
     /// Ctrl+Shift+R (Cmd+Shift+R): shows or hides the right panel; a hidden one is dropped.
     pub(super) fn toggle_context_panel(&mut self, cx: &mut Context<Self>) {
-        self.panel.open = !self.panel.open;
-        if !self.panel.open {
-            self.panel.built = None;
-        }
+        self.panel.toggle(cx.background_executor().now());
         cx.notify();
+    }
+
+    /// A name on the host bar: its panel opens, the open one closes.
+    pub(super) fn pick_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
+        self.panel.pick(kind, cx.background_executor().now());
+        cx.notify();
+    }
+
+    /// The panel's edge follows the pointer.
+    pub(super) fn drag_panel_edge(
+        &mut self,
+        moved: &DragMoveEvent<PanelEdge>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let width = moved.bounds.right() - moved.event.position.x;
+        let width = fitting_width(width, moved.bounds.size.width);
+        if self.panel.width != width {
+            self.panel.width = width;
+            cx.notify();
+        }
     }
 
     /// The host of the active terminal tab: the right panel shows its panels.
@@ -22,8 +43,15 @@ impl Workspace {
         self.tabs.active().and_then(|tab| tab.host(cx))
     }
 
-    /// Before a frame: the left column highlights the page of the active tab, and the right
-    /// panel is (re)built for the focused host when it is open.
+    /// Whether the right panel is on screen: it belongs to terminal tabs.
+    fn shows_panel(&self) -> bool {
+        let terminal = self.focused_content().and_then(PaneContent::terminal);
+        self.panel.open && terminal.is_some()
+    }
+
+    /// Before a frame: the left column highlights what the active tab shows and gives way to the
+    /// panel in a narrow window, and the right panel is (re)built for the focused host when it
+    /// is open.
     pub(super) fn sync_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let page = match self.focused_content() {
             Some(PaneContent::Settings(_)) => Some(ColumnPage::Settings),
@@ -33,14 +61,14 @@ impl Workspace {
             },
             Some(PaneContent::Terminal(_)) | None => None,
         };
-        if self.sidebar.read(cx).active() != page {
-            self.sidebar
-                .update(cx, |sidebar, cx| sidebar.set_active(page, cx));
-        }
-        if !self.panel.open {
-            return;
-        }
-        let Some(host) = self.terminal_host(cx) else {
+        let host = self.terminal_host(cx);
+        let needed = OPEN_WIDTH + TERMINAL_MIN + PANEL_WIDTHS.0;
+        let narrow = self.shows_panel() && window.viewport_size().width < needed;
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.set_active(page, host, cx);
+            sidebar.set_narrow(narrow, cx);
+        });
+        let Some(host) = host.filter(|_| self.panel.open) else {
             return;
         };
         if !self.panel.is_built_for(host) {
@@ -128,24 +156,45 @@ impl Workspace {
     }
 
     /// The right column of a terminal tab, when it is open; pages and settings have none.
-    pub(super) fn render_context_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.panel.open {
-            return None;
+    pub(super) fn render_context_panel(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let room = window.viewport_size().width - self.sidebar.read(cx).width();
+        let width = fitting_width(self.panel.width, room);
+        if !self.shows_panel() {
+            return self.render_leaving_panel(width, window, cx);
         }
-        self.focused_content().and_then(PaneContent::terminal)?;
         let body = self
             .terminal_host(cx)
             .filter(|host| self.panel.is_built_for(*host))
             .and(self.panel.built.as_ref())
             .map(|built| built.view.clone());
-        let workspace = cx.weak_entity();
-        let on_pick = move |kind: PanelKind, _: &mut Window, cx: &mut gpui::App| {
-            let _gone = workspace.update(cx, |this, cx| {
-                this.panel.kind = kind;
-                cx.notify();
-            });
-        };
-        let empty = t!("panels.no_host").into_owned();
-        Some(panel_column(self.panel.kind, body, empty, on_pick, cx))
+        Some(panel_column(
+            width,
+            self.panel.openings,
+            body,
+            t!("panels.no_host").into_owned(),
+            cx,
+        ))
+    }
+
+    /// The panel that was just closed slides out; then it is dropped.
+    fn render_leaving_panel(
+        &mut self,
+        width: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let shown = self.panel.leaving.as_ref()?;
+        let shown = shown.shown(cx.background_executor().now());
+        if shown <= 0. || cx.reduce_motion() || self.terminal_host(cx).is_none() {
+            self.panel.leaving = None;
+            return None;
+        }
+        window.request_animation_frame();
+        let view = self.panel.leaving.as_ref()?.what.clone();
+        Some(leaving_panel(view, width, shown, cx))
     }
 }

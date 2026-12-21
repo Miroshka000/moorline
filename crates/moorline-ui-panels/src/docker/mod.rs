@@ -8,6 +8,7 @@ mod exec;
 mod keyboard;
 pub mod parse;
 mod render;
+mod render_danger;
 mod render_logs;
 mod render_rows;
 #[cfg(test)]

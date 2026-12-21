@@ -142,7 +142,15 @@ impl Workspace {
                     cx.new(|cx| SftpPanel::new(core, None, host, window, cx)),
                 )
             }
-            Section::Keys => Page::new(kind, cx.new(|cx| KeyManager::new(core, window, cx))),
+            Section::Keys => {
+                let services = Services::global(cx);
+                let (ssh_dir, passwords) =
+                    (services.dirs.ssh_dir.clone(), services.passwords.clone());
+                Page::new(
+                    kind,
+                    cx.new(|cx| KeyManager::new(core, ssh_dir, passwords, window, cx)),
+                )
+            }
             Section::Forwards => Page::new(
                 kind,
                 cx.new(|cx| ForwardsPanel::new(core, None, window, cx)),

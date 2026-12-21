@@ -55,6 +55,8 @@ pub struct TerminalView {
     pub(super) marked_text: Option<String>,
     pub(super) focused: bool,
     pub(super) blink_on: bool,
+    /// Input came since the cursor blinked last: it stays on for this beat.
+    pub(super) typed_since_blink: bool,
     pub(super) _tasks: Vec<Task<()>>,
     pub(super) _subscriptions: Vec<Subscription>,
 }
@@ -122,6 +124,7 @@ impl TerminalView {
             marked_text: None,
             focused: false,
             blink_on: true,
+            typed_since_blink: false,
             _tasks: Vec::new(),
             _subscriptions: Vec::new(),
         }

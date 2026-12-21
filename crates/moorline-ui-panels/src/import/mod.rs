@@ -1,5 +1,6 @@
 //! The `~/.ssh/config` import wizard with a preview.
 
+mod host_row;
 mod plan;
 mod render;
 mod save;

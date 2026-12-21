@@ -13,6 +13,7 @@ mod bridge_chain;
 mod bridge_live;
 mod feed_guards;
 mod left_column;
+mod many_tabs;
 mod questions;
 mod real_app;
 mod real_servers;
@@ -39,6 +40,7 @@ use moorline_api::KResult;
 use moorline_api::agent::{AgentMode, CallContext, ExecReq, ExecResult};
 use moorline_api::ids::HostId;
 use moorline_testkit::{FakeCore, VaultStart};
+use moorline_ui_panels::SavedPasswords;
 use moorline_ui_term::ShellState;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -87,14 +89,17 @@ fn open_app(cx: &mut TestAppContext, start: VaultStart) -> (TestApp, &mut Visual
     let app_dirs = AppDirs {
         config_dir: dirs.path().join("config"),
         data_dir: dirs.path().join("data"),
+        ssh_dir: None,
     };
     cx.executor().allow_parking();
     let (core, handle) = (fake.core.clone(), runtime.handle().clone());
+    let passwords = SavedPasswords::new(fake.identities.clone());
     cx.update(|cx| {
         init_ui(cx);
         cx.set_reduce_motion(true);
         Services::install(
             core,
+            Some(passwords),
             handle,
             approvals,
             app_dirs,

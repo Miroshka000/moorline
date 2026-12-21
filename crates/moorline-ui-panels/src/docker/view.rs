@@ -4,7 +4,7 @@ use super::command;
 use super::exec::checked;
 use super::parse;
 use crate::common::{CoreRuntime, Notice};
-use gpui::{AppContext as _, Context, Entity, FocusHandle, Window};
+use gpui::{AppContext as _, Context, Entity, FocusHandle, ScrollHandle, Window};
 use gpui_component::input::InputState;
 use moorline_api::KError;
 use moorline_api::agent::{Container, ContainerAction, DockerImage};
@@ -48,7 +48,6 @@ pub struct DockerPanel {
     pub(super) focus: FocusHandle,
     pub(super) list_focus: FocusHandle,
     pub(super) host: HostId,
-    pub(super) host_label: String,
     pub(super) session: Option<SessionLease>,
     pub(super) tab: DockerTab,
     pub(super) containers: Vec<Container>,
@@ -58,6 +57,7 @@ pub struct DockerPanel {
     /// The host has no `docker` command.
     pub(super) missing: bool,
     pub(super) logs: Option<Logs>,
+    pub(super) logs_scroll: ScrollHandle,
     pub(super) danger: Option<Danger>,
     pub(super) pull_input: Entity<InputState>,
     pub(super) notice: Option<Notice>,
@@ -75,7 +75,6 @@ impl DockerPanel {
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle(),
             host,
-            host_label: String::new(),
             session: None,
             tab: DockerTab::Containers,
             containers: Vec::new(),
@@ -84,21 +83,11 @@ impl DockerPanel {
             loading: false,
             missing: false,
             logs: None,
+            logs_scroll: ScrollHandle::new(),
             danger: None,
             pull_input,
             notice: None,
         };
-        let hosts = panel.core.hosts.clone();
-        panel.runtime.run(
-            cx,
-            async move { hosts.host(host).await },
-            |this, result, cx| {
-                if let Ok(host) = result {
-                    this.host_label = host.label;
-                    cx.notify();
-                }
-            },
-        );
         panel.refresh(cx);
         panel
     }

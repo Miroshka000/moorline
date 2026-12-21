@@ -2,6 +2,7 @@
 
 mod keyboard;
 mod render;
+mod search;
 mod view;
 
 #[cfg(test)]

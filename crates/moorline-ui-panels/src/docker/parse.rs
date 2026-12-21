@@ -1,5 +1,6 @@
 //! Reading `docker ps` / `docker images` output printed with `--format '{{json .}}'`.
 
+use chrono::{DateTime, Utc};
 use moorline_api::agent::{Container, DockerImage};
 use moorline_api::{KError, KResult};
 use serde::Deserialize;
@@ -91,6 +92,13 @@ pub fn images(output: &str) -> KResult<Vec<DockerImage>> {
         .collect())
 }
 
+/// `2026-12-18 14:02:11 +0000 UTC`, as docker prints when an image was made.
+pub fn created_at(text: &str) -> Option<DateTime<Utc>> {
+    let (date_time_offset, _zone) = text.rsplit_once(' ')?;
+    let at = DateTime::parse_from_str(date_time_offset, "%Y-%m-%d %H:%M:%S %z").ok()?;
+    Some(at.with_timezone(&Utc))
+}
+
 /// `repository:tag`, or the id for an untagged (`<none>`) image: what `docker rmi` accepts.
 pub fn image_reference(image: &DockerImage) -> String {
     if image.repository == "<none>" || image.tag == "<none>" {
@@ -130,6 +138,15 @@ mod tests {
         assert_eq!(image_reference(&list[0]), "testenv/busybox:1");
         assert_eq!(list[0].size, "1.2MB");
         assert_eq!(image_reference(&list[1]), "9e0d7c33aa01");
+    }
+
+    #[test]
+    fn the_time_an_image_was_made_is_read_with_its_offset() {
+        let utc = created_at("2026-12-18 14:02:11 +0000 UTC").unwrap();
+        assert_eq!(utc.to_rfc3339(), "2026-12-18T14:02:11+00:00");
+        assert_eq!(created_at("2026-12-18 17:02:11 +0300 MSK"), Some(utc));
+        assert_eq!(created_at("2 days ago"), None);
+        assert_eq!(created_at(""), None);
     }
 
     #[test]

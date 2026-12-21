@@ -7,7 +7,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{ActiveTheme, Sizable, h_flex};
+use gpui_component::{ActiveTheme, IconName, Sizable, h_flex};
 use moorline_api::KResult;
 use moorline_api::term::{TuiButton, TuiProfile};
 use rust_i18n::t;
@@ -88,7 +88,7 @@ impl TerminalView {
         let buttons = Self::tui_main_buttons(profile, cx);
         let more = self.tui_more_menu(profile, cx);
         let hide = Button::new("tui-hide")
-            .label("×")
+            .icon(IconName::Close)
             .xsmall()
             .ghost()
             .tooltip(t!("tui.hide").to_string())
@@ -148,7 +148,7 @@ impl TerminalView {
         }
         let view = cx.entity().downgrade();
         let more = Button::new("tui-more")
-            .label("⋯")
+            .icon(IconName::Ellipsis)
             .xsmall()
             .ghost()
             .tooltip(t!("tui.more").to_string())

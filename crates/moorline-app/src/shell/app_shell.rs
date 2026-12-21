@@ -1,4 +1,6 @@
+use super::{Course, Crossing};
 use crate::approvals::{ApprovalFeed, FeedUpdate};
+use crate::brand::Harbor;
 use crate::hosts::HostDirectory;
 use crate::interaction::{Question, QuestionDesk};
 use crate::prefs::Prefs;
@@ -6,23 +8,26 @@ use crate::services::{EventHub, HubEvent, Services};
 use crate::theme::apply_appearance;
 use crate::unlock::{UnlockView, Unlocked};
 use crate::workspace::Workspace;
-use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement, Render, Styled,
-    Subscription, Window, div,
-};
-use gpui_component::ActiveTheme as _;
+use gpui::{AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use moorline_api::event::CoreEvent;
 use moorline_api::settings::ThemeMode;
 use moorline_api::store::VaultStatus;
 use tokio::sync::mpsc;
 
 /// The window's root: the unlock screen while the vault is closed, the workspace once it is open.
-/// Locking hides the workspace without closing its sessions; unlocking shows it again.
+/// Locking hides the workspace without closing its sessions; unlocking shows it again. Between
+/// the two the boat sails: out of the harbor, the workspace appearing behind it, and home.
 pub struct AppShell {
-    unlock: Option<Entity<UnlockView>>,
-    workspace: Option<Entity<Workspace>>,
+    pub(super) unlock: Option<Entity<UnlockView>>,
+    pub(super) workspace: Option<Entity<Workspace>>,
     directory: Entity<HostDirectory>,
     feed: Entity<ApprovalFeed>,
+    /// The boat's way between the two screens, while it is on its way.
+    pub(super) crossing: Option<Crossing>,
+    /// The unlock screen while the sea runs over its quay.
+    pub(super) quay: Option<Entity<UnlockView>>,
+    /// On this way out the wave has already passed the small boat in the corner.
+    pub(super) corner_is_free: bool,
     /// Shows the core's questions; kept alive with the window.
     _desk: Entity<QuestionDesk>,
     _subscriptions: Vec<Subscription>,
@@ -42,7 +47,8 @@ impl AppShell {
         let broker = services.approvals.clone();
         let hub = services.events.clone();
         let directory = cx.new(HostDirectory::new);
-        let feed = cx.new(|cx| ApprovalFeed::new(broker, feed_updates, window, cx));
+        let feed =
+            cx.new(|cx| ApprovalFeed::new(broker, directory.clone(), feed_updates, window, cx));
         let desk = cx.new(|cx| QuestionDesk::new(questions, directory.clone(), window, cx));
         let subscriptions = vec![
             cx.subscribe_in(&hub, window, Self::on_core_event),
@@ -59,6 +65,9 @@ impl AppShell {
             workspace: None,
             directory,
             feed,
+            crossing: None,
+            quay: None,
+            corner_is_free: false,
             _desk: desk,
             _subscriptions: subscriptions,
             _unlock_subscription: None,
@@ -115,8 +124,14 @@ impl AppShell {
     }
 
     fn show_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.unlock.take().is_none() && self.workspace.is_some() {
+        let unlock = self.unlock.take();
+        if unlock.is_none() && self.workspace.is_some() {
             return;
+        }
+        if let Some(unlock) = unlock {
+            let harbor = unlock.read(cx).harbor();
+            self.set_out(Course::Out, harbor, cx);
+            self.quay = self.crossing.is_some().then_some(unlock);
         }
         Prefs::reload_agent(cx);
         let workspace = match &self.workspace {
@@ -137,6 +152,8 @@ impl AppShell {
             return;
         }
         Prefs::forget_agent(cx);
+        self.quay = None;
+        self.set_out(Course::Home, Harbor::default(), cx);
         let unlock = cx.new(|cx| UnlockView::new(status, window, cx));
         let subscription = cx.subscribe_in(&unlock, window, |this, _, _: &Unlocked, window, cx| {
             this.show_workspace(window, cx);
@@ -145,20 +162,5 @@ impl AppShell {
         window.focus(&unlock.focus_handle(cx), cx);
         self.unlock = Some(unlock);
         cx.notify();
-    }
-}
-
-impl Render for AppShell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let screen = div()
-            .size_full()
-            .bg(theme.background)
-            .text_color(theme.foreground);
-        match (&self.unlock, &self.workspace) {
-            (Some(unlock), _) => screen.child(unlock.clone()),
-            (None, Some(workspace)) => screen.child(workspace.clone()),
-            (None, None) => screen,
-        }
     }
 }

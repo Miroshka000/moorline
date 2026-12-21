@@ -21,8 +21,9 @@ pub trait IdentityStore: Send + Sync + 'static {
     async fn generate_key(&self, label: String) -> KResult<(IdentityId, String)>;
 }
 
-/// Secret material for authentication. Handed only to the `moorline-ssh` constructor and never
-/// part of `Core`, so no UI or agent code can reach it.
+/// Secret material for authentication. Handed to the `moorline-ssh` constructor and, apart from
+/// the `Core`, to the window that shows a saved password to the user; never part of `Core`, so no
+/// agent code can reach it.
 #[async_trait]
 pub trait SecretSource: Send + Sync + 'static {
     /// OpenSSH private key bytes (for `StoredKey` / `Certificate`).

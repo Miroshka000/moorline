@@ -6,7 +6,9 @@ use crate::workspace::{
     ToggleContextPanel, ToggleSidebar,
 };
 use gpui::Action;
+use moorline_api::ids::HostId;
 use moorline_api::model::{Host, Snippet};
+use moorline_ui_panels::look::host_address;
 use rust_i18n::t;
 
 /// Search words of "Agent settings" besides its label.
@@ -19,6 +21,8 @@ pub enum PaletteScope {
     Everything,
     /// Quick connect (Ctrl+Shift+T, Cmd+T): hosts only.
     Hosts,
+    /// The same hosts as a page of their own, while no tab is open.
+    Start,
 }
 
 /// A heading in the palette, in display order.
@@ -45,6 +49,11 @@ impl PaletteGroup {
 pub struct PaletteEntry {
     pub group: PaletteGroup,
     pub label: String,
+    /// What the row says after the label, in the terminal's font: a host's address, the first
+    /// line of a snippet.
+    pub detail: Option<String>,
+    /// The host the row connects to; it is drawn with its line.
+    pub host: Option<HostId>,
     pub keywords: Vec<String>,
     pub action: Box<dyn Action>,
 }
@@ -79,6 +88,8 @@ fn host_entries(hosts: &[Host]) -> Vec<PaletteEntry> {
             PaletteEntry {
                 group: PaletteGroup::Hosts,
                 label: host.label.clone(),
+                detail: Some(host_address(host)),
+                host: Some(host.id),
                 keywords,
                 action: Box::new(ConnectHost { host: host.id }),
             }
@@ -89,11 +100,9 @@ fn host_entries(hosts: &[Host]) -> Vec<PaletteEntry> {
 /// The pages of the left column, a new host and the import: the first commands listed.
 fn page_entries() -> Vec<PaletteEntry> {
     let page = |section: Section, action: Box<dyn Action>| PaletteEntry {
-        group: PaletteGroup::Actions,
-        label: t!("actions.open_page", page = section.title()).into_owned(),
         // The page's own name finds it, e.g. "sftp" or "journal".
         keywords: vec![section.key().to_owned()],
-        action,
+        ..command(t!("actions.open_page", page = section.title()), action)
     };
     vec![
         command(t!("actions.new_host"), Box::new(NewHost)),
@@ -112,6 +121,8 @@ fn command(label: std::borrow::Cow<'_, str>, action: Box<dyn Action>) -> Palette
     PaletteEntry {
         group: PaletteGroup::Actions,
         label: label.into_owned(),
+        detail: None,
+        host: None,
         keywords: Vec::new(),
         action,
     }
@@ -156,6 +167,8 @@ fn snippet_entries(snippets: &[Snippet]) -> Vec<PaletteEntry> {
             PaletteEntry {
                 group: PaletteGroup::Snippets,
                 label: snippet.name.clone(),
+                detail: snippet.body.lines().next().map(str::to_owned),
+                host: None,
                 keywords,
                 action: Box::new(InsertSnippet {
                     snippet: snippet.id,
@@ -244,5 +257,24 @@ mod tests {
         let keywords = web.map(|e| e.keywords.clone()).unwrap_or_default();
         assert!(keywords.contains(&"10.0.1.11".to_owned()));
         assert!(keywords.contains(&"deploy@10.0.1.11".to_owned()));
+    }
+
+    #[test]
+    fn a_host_shows_its_address_and_a_snippet_its_first_line() {
+        let fixtures = Fixtures::demo();
+        let entries = palette_entries(
+            &fixtures.hosts,
+            &fixtures.snippets,
+            PaletteScope::Everything,
+        );
+        let detail = |label: &str| {
+            let entry = entries.iter().find(|entry| entry.label == label);
+            entry.and_then(|entry| entry.detail.clone())
+        };
+        assert_eq!(detail("web-1").as_deref(), Some("deploy@10.0.1.11"));
+        assert_eq!(
+            detail("Restart nginx").as_deref(),
+            Some("sudo systemctl restart nginx")
+        );
     }
 }

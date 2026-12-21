@@ -1,21 +1,26 @@
 //! The pages of the left column: the sections on top, Settings and the fold button at the
-//! bottom. The page of the active tab is highlighted; folded, the column shows them as icons.
+//! bottom. The page of the active tab looks like a piece of that page; folded, the column shows
+//! the pages as icons.
 
-use super::{HostSidebar, SidebarEvent};
+use super::{HostSidebar, SidebarEvent, column_row};
 use crate::sections::Section;
 use crate::workspace::OpenSettings;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, div, px, relative,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit_assets::IconName;
+use moorline_ui_panels::look::{Touch, blend, icon_button, inked};
 use rust_i18n::t;
 
 /// Height of a page row.
-const ROW_HEIGHT: f32 = 30.;
+const ROW_HEIGHT: f32 = 28.;
+/// Pages stand in two columns, this many in the first one, which takes this share of the width.
+const FIRST_COLUMN: (usize, f32) = (3, 0.42);
+/// Height of the line at the bottom.
+const FOOTER_HEIGHT: f32 = 36.;
 
 /// A page the left column can highlight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,45 +30,41 @@ pub enum ColumnPage {
 }
 
 impl HostSidebar {
-    /// The section rows (or icons, folded).
+    /// The sections: names in two columns, or icons one below another when folded.
     pub(super) fn render_sections(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows: Vec<AnyElement> = Section::ALL
+        let mut rows: Vec<AnyElement> = Section::ALL
             .iter()
-            .map(|section| {
-                let section = *section;
-                let active = self.active == Some(ColumnPage::Section(section));
-                self.page_row(
-                    format!("section-{}", section.key()),
-                    section.icon(),
-                    section.title(),
-                    active,
-                    cx,
-                )
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(SidebarEvent::OpenSection(section));
-                }))
-                .into_any_element()
-            })
+            .map(|section| self.section_row(*section, cx))
             .collect();
-        v_flex().py_1().gap_px().children(rows)
+        let border = cx.theme().sidebar_border;
+        let frame = div().flex_none().py_2().border_b_1().border_color(border);
+        if self.is_collapsed() {
+            return frame.children(rows);
+        }
+        let second = rows.split_off(FIRST_COLUMN.0);
+        frame.child(
+            h_flex()
+                .items_start()
+                .child(v_flex().w(relative(FIRST_COLUMN.1)).children(rows))
+                .child(v_flex().flex_1().min_w_0().children(second)),
+        )
     }
 
-    /// Settings at the bottom of the column.
-    pub(super) fn render_settings_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let active = self.active == Some(ColumnPage::Settings);
+    fn section_row(&self, section: Section, cx: &mut Context<Self>) -> AnyElement {
         self.page_row(
-            "sidebar-settings".to_owned(),
-            IconName::Settings,
-            t!("sidebar.settings").into_owned(),
-            active,
+            format!("section-{}", section.key()),
+            section.icon(),
+            section.title(),
+            self.active == Some(ColumnPage::Section(section)),
             cx,
         )
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))
+        .on_click(cx.listener(move |_, _, _, cx| {
+            cx.emit(SidebarEvent::OpenSection(section));
+        }))
         .into_any_element()
     }
 
-    /// One page: its icon and title (only the icon, with a tooltip, when folded); tests find it
-    /// as `id`.
+    /// One page: its name, or its icon with a tooltip when folded. Tests find it as `id`.
     fn page_row(
         &self,
         id: String,
@@ -71,61 +72,63 @@ impl HostSidebar {
         title: String,
         active: bool,
         cx: &App,
-    ) -> gpui::Stateful<gpui::Div> {
-        let theme = cx.theme();
-        let selector = id.clone();
-        let row = h_flex()
-            .id(SharedString::from(id))
+    ) -> Stateful<Div> {
+        let (selector, touch) = (id.clone(), Touch::default());
+        let here = active.then_some(&self.berth);
+        let row = column_row(SharedString::from(id), here, &touch, cx)
             .debug_selector(move || selector.clone())
-            .h(px(ROW_HEIGHT))
-            .mx_1()
-            .px_2()
-            .gap_2()
-            .rounded(theme.radius)
-            .cursor_pointer()
-            .text_sm()
-            .hover(|style| style.bg(theme.sidebar_accent))
-            .when(active, |row| {
-                row.bg(theme.sidebar_accent)
-                    .text_color(theme.sidebar_accent_foreground)
-            })
-            .child(Icon::new(icon).size_4().flex_none());
-        if self.collapsed {
-            let tip = title.clone();
+            .h(px(ROW_HEIGHT));
+        if self.is_collapsed() {
+            let (quiet, ink) = (cx.theme().muted_foreground, cx.theme().foreground);
+            let icon = touch.follow("icon", active, move |share| {
+                Icon::new(icon)
+                    .size_4()
+                    .text_color(blend(quiet, ink, share))
+            });
             return row
                 .justify_center()
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
+                .child(icon)
+                .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx));
         }
-        row.child(div().flex_1().min_w_0().truncate().child(title))
+        row.pl_3()
+            .pr_1()
+            .child(inked(&touch, "name", active, title, cx))
     }
 
     /// Settings and the fold button.
     pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let fold = Button::new("sidebar-collapse")
+        let folded = self.is_collapsed();
+        let icon = if folded {
+            IconName::PanelLeftOpen
+        } else {
+            IconName::PanelLeftClose
+        };
+        let fold = icon_button("sidebar-collapse", icon, t!("sidebar.toggle").into_owned())
             .debug_selector(|| "sidebar-collapse".to_owned())
-            .icon(if self.collapsed {
-                IconName::PanelLeftOpen
-            } else {
-                IconName::PanelLeftClose
-            })
-            .ghost()
-            .small()
-            .tooltip(t!("sidebar.toggle").into_owned())
             .on_click(cx.listener(|this, _, _, cx| this.toggle_collapsed(cx)));
-        let footer = v_flex()
-            .py_1()
+        let settings = self
+            .page_row(
+                "sidebar-settings".to_owned(),
+                IconName::Settings,
+                t!("sidebar.settings").into_owned(),
+                self.active == Some(ColumnPage::Settings),
+                cx,
+            )
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx));
+        let footer = div()
+            .flex_none()
             .border_t_1()
             .border_color(cx.theme().sidebar_border);
-        if self.collapsed {
-            return footer
-                .gap_1()
-                .child(self.render_settings_row(cx))
-                .child(h_flex().justify_center().child(fold));
+        if folded {
+            let fold = h_flex().justify_center().py_1().child(fold);
+            return footer.child(settings.h(px(FOOTER_HEIGHT))).child(fold);
         }
         footer.child(
             h_flex()
-                .pr_1()
-                .child(div().flex_1().min_w_0().child(self.render_settings_row(cx)))
+                .h(px(FOOTER_HEIGHT))
+                .pr_2()
+                .gap_2()
+                .child(settings.flex_1().h_full())
                 .child(fold),
         )
     }

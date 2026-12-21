@@ -1,4 +1,4 @@
-//! Reading the editor's text fields: port, keepalive, env lines, color, tags.
+//! Reading the editor's text fields: port, keepalive, env lines, tags.
 
 use super::form::DEFAULT_SSH_PORT;
 use moorline_api::shell::EnvName;
@@ -36,17 +36,6 @@ pub(super) fn parse_env(text: &str) -> Result<BTreeMap<String, String>, usize> {
         env.insert(name.as_str().to_owned(), value.to_owned());
     }
     Ok(env)
-}
-
-/// `#rrggbb` or empty.
-pub(super) fn parse_color(text: &str) -> Option<Option<String>> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Some(None);
-    }
-    let hex = text.strip_prefix('#')?;
-    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| Some(text.to_ascii_lowercase()))
 }
 
 /// Comma- or space-separated, trimmed, without duplicates, in order.

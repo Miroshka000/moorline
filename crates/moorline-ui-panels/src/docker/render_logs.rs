@@ -1,31 +1,23 @@
 //! The docker panel's logs pane and the "pull an image" bar.
 
 use super::command::LOG_LINES;
-use super::render_rows::xsmall;
 use super::view::{DockerPanel, Logs};
-use crate::common::small_button;
-use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
-    div, px,
-};
-use gpui_component::input::Input;
-use gpui_component::{ActiveTheme, Sizable as _, h_flex, v_flex};
+use crate::look::{IconName, code_field, icon_button, page_bar, soft_scroll, text_button};
+use gpui::{Context, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
+use gpui_component::{ActiveTheme, h_flex, v_flex};
 use rust_i18n::t;
 
-/// Height of the logs pane under the list.
-const LOGS_HEIGHT: f32 = 220.;
+/// Height of the logs pane under the list, and of its title.
+const LOGS_HEIGHT: f32 = 240.;
+const TITLE_HEIGHT: f32 = 34.;
 
 impl DockerPanel {
     pub(super) fn render_pull(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(div().flex_1().child(Input::new(&self.pull_input).small()))
+        let image = code_field(&self.pull_input, cx);
+        page_bar(cx)
+            .child(div().flex_1().min_w_0().child(image))
             .child(
-                small_button("image-pull", t!("docker.pull").into_owned())
+                text_button("image-pull", t!("docker.pull").into_owned())
                     .debug_selector(|| "image-pull".into())
                     .on_click(cx.listener(|this, _, window, cx| this.pull(window, cx))),
             )
@@ -42,39 +34,48 @@ impl DockerPanel {
             .flex_none()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(self.render_logs_header(&logs.container, cx))
+            .child(self.render_logs_title(&logs.container, cx))
             .child(
-                div()
-                    .id("logs-text")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .pb_2()
-                    .text_xs()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(text),
+                soft_scroll(
+                    div()
+                        .id("logs-text")
+                        .flex_1()
+                        .min_h_0()
+                        .px_3()
+                        .pb_2()
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(text),
+                )
+                .track(&self.logs_scroll),
             )
     }
 
-    fn render_logs_header(&self, container: &str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_logs_title(&self, container: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let name = container.to_owned();
         let title = t!("docker.logs_of", name = container, lines = LOG_LINES).into_owned();
-        let close = xsmall("logs-close", t!("common.close").into_owned()).on_click(cx.listener(
-            |this, _, _, cx| {
-                this.logs = None;
-                cx.notify();
-            },
-        ));
+        let refresh = icon_button(
+            "logs-refresh",
+            IconName::RefreshCw,
+            t!("docker.refresh").into_owned(),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.show_logs(name.clone(), cx)));
+        let close = icon_button(
+            "logs-close",
+            IconName::Close,
+            t!("common.close").into_owned(),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.logs = None;
+            cx.notify();
+        }));
         h_flex()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .child(div().flex_1().text_sm().child(title))
-            .child(
-                xsmall("logs-refresh", t!("docker.refresh").into_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_logs(name.clone(), cx))),
-            )
+            .flex_none()
+            .h(px(TITLE_HEIGHT))
+            .pl_3()
+            .pr_1p5()
+            .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
+            .child(refresh)
             .child(close)
     }
 }

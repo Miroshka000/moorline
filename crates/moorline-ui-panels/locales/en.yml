@@ -5,6 +5,7 @@ units.mib: MB
 units.gib: GB
 units.tib: TB
 units.per_second: "%{size}/s"
+units.today: "today %{time}"
 error.not_found: "Not found: %{what}"
 error.vault_locked: The vault is locked
 error.auth_failed: "Sign-in failed: %{detail}"
@@ -23,7 +24,6 @@ error.internal: "Something went wrong: %{detail}"
 common.cancel: Cancel
 common.delete: Delete
 common.save: Save
-keys.title: Keys
 keys.generate: New key
 keys.import: Import
 keys.generate_submit: Create
@@ -46,9 +46,9 @@ keys.copy: Copy public key
 keys.deleted: Deleted
 keys.confirm_delete: Delete for good?
 keys.empty: No keys yet
-keys.used_by: "Used by: %{hosts}"
+keys.used_by: Used by
 keys.with_passphrase: "%{kind}, with passphrase"
-keys.kind_file: "Key file %{path}"
+keys.kind_file: Key file
 keys.kind_password: Password
 keys.kind_agent: Key in ssh-agent
 keys.read_failed: "Cannot read the file: %{detail}"
@@ -58,10 +58,8 @@ keys.no_public_key: "Put the .pub file next to this key: its public half is not 
 common.ok: OK
 sftp.this_computer: This computer
 sftp.hosts_unavailable: "Hosts are not available: %{reason}"
-sftp.up: Up
 sftp.up_hint: Parent folder (Backspace)
 sftp.refresh: Refresh
-sftp.new_folder: New folder
 sftp.new_folder_hint: New folder (F7)
 sftp.new_folder_name: "New folder:"
 sftp.rename_to: "Rename %{name} to:"
@@ -74,7 +72,7 @@ sftp.modified: Modified
 sftp.mode: Permissions
 sftp.empty_folder: Empty folder. Drop files here to copy them.
 sftp.loading: Loading…
-sftp.footer: "%{count} items, %{selected} selected"
+sftp.footer: "%{count} items"
 sftp.drag_count: "%{count} items"
 sftp.into_itself: "Cannot copy %{name} into itself"
 sftp.conflict_one: "%{name} already exists there."
@@ -83,11 +81,14 @@ sftp.replace: Replace
 sftp.skip: Skip
 sftp.resume: Resume
 sftp.keep_both: Keep both
+sftp.footer_selected: "%{count} of %{total} selected · %{size}"
+sftp.hide_hidden: "Hide hidden files (Ctrl+H)"
+sftp.show_hidden: "Show hidden files (Ctrl+H)"
 transfers.title: Transfers
 transfers.idle: Nothing running
 transfers.running: "%{count} running, %{speed}"
 transfers.clear: Clear finished
-transfers.empty: Drag files between the panes to copy them.
+transfers.empty: "Drag files between the panes, or press F5"
 transfers.untitled: Transfer
 transfers.files: "%{done} of %{total} files"
 transfers.pause: Pause
@@ -99,21 +100,19 @@ transfers.failed: "Failed: %{error}"
 transfers.cancelled: Cancelled
 transfers.skipped: "Skipped %{count}: %{names}"
 transfers.skipped_more: "Skipped %{count}: %{names} and %{more} more"
-forwards.title: Port forwarding
-forwards.title_host: "Port forwarding on %{host}"
 forwards.new: New forward
 forwards.new_hint: New forward (Ctrl+N)
 forwards.empty: No forwards yet
 forwards.connections: "%{count} conn."
 forwards.by_agent: "opened by %{client}"
 forwards.until: "until %{time}"
-forwards.auto: starts with the host
+forwards.auto: auto-start
 forwards.start: Start
 forwards.stop: Stop
 forwards.confirm_delete: Delete this forward?
-forwards.listening: "on port %{port}"
+forwards.listening: running
 forwards.starting: starting
-forwards.failed: "failed: %{error}"
+forwards.failed: not running
 forwards.stopped: stopped
 forwards.host: Host
 forwards.host_missing: Choose a host
@@ -123,7 +122,7 @@ forwards.remote: Remote (-R)
 forwards.dynamic: SOCKS (-D)
 forwards.bind_addr: Listen on
 forwards.bind_port: Port
-forwards.target_host: To host
+forwards.target_host: Connect to
 forwards.target_port: Port
 forwards.label: Name
 forwards.label_placeholder: e.g. postgres
@@ -135,10 +134,9 @@ forwards.save: Save
 forwards.auto_start: Start with the host
 forwards.submit: Start
 common.close: Close
-docker.title: "Docker on %{host}"
 docker.refresh: Refresh
-docker.containers: "Containers (%{count})"
-docker.images: "Images (%{count})"
+docker.containers: "Containers %{count}"
+docker.images: "Images %{count}"
 docker.missing: No docker command on this host
 docker.no_containers: No containers
 docker.no_images: No images
@@ -159,13 +157,10 @@ docker.confirm_stop: "Stop %{name}?"
 docker.confirm_remove: "Remove container %{name}?"
 docker.confirm_remove_image: "Remove image %{image}?"
 common.save_hint: Save (Ctrl+S)
-snippets.title: Snippets
-snippets.title_host: "Snippets for %{host}"
 snippets.new: New snippet
 snippets.new_hint: New snippet (Ctrl+N)
 snippets.search: Search snippets
 snippets.empty: No snippets yet
-snippets.pinned: pinned
 snippets.paste: Paste
 snippets.paste_hint: Paste into the terminal (Enter)
 snippets.run: Run
@@ -186,7 +181,6 @@ snippets.name_and_body: A snippet needs a name and a command
 snippets.saved: Saved
 snippets.missing_value: "Fill in %{name}"
 snippets.control_character: "%{name} cannot hold line breaks or control characters"
-import.title: Import from OpenSSH config
 import.intro: Choose an ssh config file and press Show. Nothing is saved until you import.
 import.preview: Show
 import.hosts: Hosts
@@ -198,8 +192,6 @@ import.submit: "Import %{hosts} hosts and %{keys} keys"
 import.done: "Imported %{hosts} hosts and %{keys} keys."
 import.done_button: Done
 import.jumps_added: "Also imported the jump hosts: %{hosts}"
-hosts.new_title: New host
-hosts.edit_title: "Host %{host}"
 hosts.gone: This host was deleted
 hosts.no_group: No group
 hosts.login_auto: Automatic
@@ -222,8 +214,7 @@ hosts.user_missing: Enter a user name
 hosts.section_login: Sign-in
 hosts.identity: Key or password
 hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt. A password typed here is kept in the vault and used to sign in."
-hosts.section_jumps: Jump hosts
-hosts.no_jumps: Direct connection
+hosts.section_jumps: Route
 hosts.jump_add: Add a jump host
 hosts.jump_remove: Remove
 hosts.jump_cycle: "The chain leads back to %{host}"
@@ -253,9 +244,7 @@ hosts.bypass_question: Agents will run commands here without asking. Turn it on?
 hosts.bypass_confirm: Turn on
 hosts.agent_forwarding: Forward ssh-agent
 hosts.agent_forwarding_hint: Programs on the server can sign with your keys; Moorline asks before each signature.
-hosts.section_look: Look
 hosts.color: Color
-hosts.bad_color: "A color like #2563eb"
 hosts.notes: Notes
 hosts.delete: Delete host
 hosts.confirm_delete: Delete this host for good?
@@ -271,8 +260,6 @@ modes.auto_edits_text: Agents read and change files; commands and dangerous step
 modes.bypass_text: Agents do everything without asking; dangerous steps still ask by default.
 hosts.changed_meanwhile: The host changed meanwhile; check it and save again
 import.proxy_command: "runs ProxyCommand %{command}"
-known_hosts.title: Known hosts
-known_hosts.refresh: Refresh
 known_hosts.empty: No trusted host keys yet
 known_hosts.loading: Loading…
 known_hosts.no_host: "—"
@@ -283,13 +270,51 @@ known_hosts.fingerprint: Fingerprint
 known_hosts.confirm_forget: "Forget the keys of %{endpoint}? The next connection asks about its key again."
 known_hosts.forgotten: "Keys of %{endpoint} forgotten"
 logs.placeholder: "Unit or file: nginx.service, /var/log/syslog"
-logs.show: Show
-logs.refresh: Refresh
+logs.refresh: "Read again (Ctrl+R)"
 logs.loading: Loading…
 logs.nothing: Nothing read yet
 logs.journal: System journal
 logs.empty: No lines
 logs.bad_source: "Type a systemd unit (nginx.service) or an absolute path (/var/log/syslog)"
 hosts.password: Password
-hosts.password_placeholder: "Typed: replaces the login on save"
+hosts.password_placeholder: "To log in with a password"
 hosts.password_label: "Password for %{host}"
+colors.red: Red
+colors.orange: Orange
+colors.yellow: Yellow
+colors.green: Green
+colors.teal: Teal
+colors.blue: Blue
+colors.violet: Violet
+colors.pink: Pink
+forwards.here: This computer
+forwards.there: Server
+forwards.state: State
+forwards.unnamed: unnamed
+forwards.anywhere: wherever the program asks
+forwards.anywhere_hint: "The program itself says where to connect (SOCKS5)."
+keys.kind: Type
+keys.proof: Fingerprint or file
+known_hosts.search: Address, host or fingerprint
+known_hosts.nothing_found: Nothing found
+logs.last_lines: "%{name}, last %{lines} lines"
+snippets.nothing_found: Nothing found
+colors.none: No color
+hosts.this_computer: This computer
+hosts.this_host: this host
+hosts.jump_up: Move up
+hosts.jump_down: Move down
+keys.found: "In ~/.ssh, but not in the vault"
+keys.found_hint: "Moorline keeps an encrypted copy, the files stay where they are."
+keys.add: Add
+keys.add_all: Add all
+keys.added: "Keys added: %{count}"
+keys.with_certificate: "%{kind}, with certificate"
+common.copy: Copy
+keys.show_password: Show password
+keys.show_passphrase: Show passphrase
+keys.hide_password: Hide
+keys.copy_password: Copy password
+keys.password_copied: "Password copied. The clipboard is cleared in %{seconds} s"
+keys.hides_itself: "hides in %{seconds} s"
+keys.nothing_saved: "The passphrase of this key is not saved: Moorline asks for it on connect"

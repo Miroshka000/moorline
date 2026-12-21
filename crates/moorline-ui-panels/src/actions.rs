@@ -57,6 +57,7 @@ fn primary(mac: &'static str, other: &'static str) -> &'static str {
 
 /// Binds the panels' keys. Bindings only fire inside a panel (key contexts above).
 pub fn init(cx: &mut App) {
+    crate::look::start_scene_clock(cx);
     cx.bind_keys([
         KeyBinding::new(primary("cmd-r", "ctrl-r"), Refresh, Some(PANEL)),
         KeyBinding::new(primary("cmd-n", "ctrl-n"), NewItem, Some(PANEL)),

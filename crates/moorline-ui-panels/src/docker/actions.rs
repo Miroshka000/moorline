@@ -105,6 +105,8 @@ impl DockerPanel {
             if let Some(logs) = this.logs.as_mut().filter(|logs| logs.container == name) {
                 logs.text = text;
                 logs.loading = false;
+                // The newest lines are the ones to read.
+                this.logs_scroll.scroll_to_bottom();
             }
         });
         cx.notify();

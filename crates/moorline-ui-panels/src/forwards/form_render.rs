@@ -1,72 +1,85 @@
-//! Drawing the "new forward" form.
+//! Drawing the "new forward" form: which host and kind, its ends, its name and the switches.
 
 use super::form::{ForwardField, ForwardType};
 use super::form_view::FormInputs;
 use super::view::ForwardsPanel;
-use crate::common::{field, small_button};
+use crate::common::field;
+use crate::look::{segments, select_field, text_button, text_field};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement, SharedString,
-    Styled, div, px,
+    Context, Div, InteractiveElement as _, IntoElement, ParentElement, SharedString, Styled, div,
+    px,
 };
-use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
-use gpui_component::select::Select;
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme, h_flex, v_flex};
 use rust_i18n::t;
 
-/// Width of the port fields.
-const PORT_WIDTH: f32 = 110.;
-const HOST_WIDTH: f32 = 260.;
+/// The form does not grow wider than this.
+const FORM_WIDTH: f32 = 680.;
+const HOST_WIDTH: f32 = 240.;
 
 impl ForwardsPanel {
-    pub(super) fn render_form(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let form = self.form.as_ref()?;
-        Some(
-            v_flex()
-                .gap_3()
-                .px_3()
-                .py_3()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .child(self.render_host_and_kind(form, cx))
-                .child(render_addresses(form, cx))
-                .child(field(
-                    t!("forwards.label").into_owned(),
-                    small_input(&form.label),
-                    None,
-                    cx,
-                ))
-                .child(self.render_form_switches(form, cx))
-                .child(self.render_form_buttons(cx)),
-        )
+    /// The form takes the place of the bar; `wide` puts the ends side by side.
+    pub(super) fn render_form(
+        &self,
+        form: &FormInputs,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let label = field(
+            t!("forwards.label").into_owned(),
+            text_field(&form.label),
+            None,
+            cx,
+        );
+        div()
+            .flex_none()
+            .w_full()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(px(FORM_WIDTH))
+                    .gap_4()
+                    .px_3()
+                    .py_3()
+                    .child(self.render_host_and_kind(form, cx))
+                    .child(self.render_ends(form, wide, cx))
+                    .child(div().max_w(px(HOST_WIDTH)).child(label))
+                    .child(self.render_form_switches(form, cx))
+                    .child(self.render_form_buttons(form, cx)),
+            )
     }
 
     fn render_host_and_kind(&self, form: &FormInputs, cx: &mut Context<Self>) -> Div {
-        let kinds = ButtonGroup::new("forward-kind")
-            .small()
-            .children(ForwardType::ALL.iter().map(|kind| {
-                Button::new(SharedString::from(format!("forward-kind-{kind:?}")))
-                    .label(kind_label(*kind))
-                    .selected(form.kind == *kind)
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let (Some(form), Some(index)) = (this.form.as_mut(), clicked.first()) {
-                    form.kind = ForwardType::ALL[*index];
-                    cx.notify();
-                }
-            }));
+        let panel = cx.weak_entity();
+        let kinds = segments(
+            "forward-kind",
+            ForwardType::ALL.map(|kind| (kind, kind_label(kind))),
+            form.kind,
+            move |kind, _, cx| {
+                let _closed = panel.update(cx, |panel, cx| {
+                    if let Some(form) = panel.form.as_mut() {
+                        form.kind = kind;
+                        cx.notify();
+                    }
+                });
+            },
+        );
         let host = field(
             t!("forwards.host").into_owned(),
-            Select::new(&form.host).small(),
+            select_field(&form.host),
             error(form, ForwardField::Host, "forwards.host_missing"),
             cx,
         );
         h_flex()
             .gap_3()
+            .flex_wrap()
+            .items_start()
             .child(div().w(px(HOST_WIDTH)).child(host))
-            .child(field(t!("forwards.kind").into_owned(), kinds, None, cx))
+            .child(div().child(field(t!("forwards.kind").into_owned(), kinds, None, cx)))
     }
 
     fn render_form_switches(&self, form: &FormInputs, cx: &mut Context<Self>) -> impl IntoElement {
@@ -89,98 +102,32 @@ impl ForwardsPanel {
                 }
             }));
         h_flex()
-            .gap_4()
+            .gap_5()
+            .flex_wrap()
             .child(save)
             .when(form.save, |this| this.child(auto_start))
     }
 
-    fn render_form_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_form_buttons(&self, form: &FormInputs, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .gap_2()
             .child(
-                small_button("forward-submit", t!("forwards.submit").into_owned())
+                text_button("forward-submit", t!("forwards.submit").into_owned())
                     .primary()
+                    .loading(form.submitting)
                     .debug_selector(|| "forward-submit".into())
                     .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
             )
             .child(
-                small_button("forward-cancel", t!("common.cancel").into_owned())
+                text_button("forward-cancel", t!("common.cancel").into_owned())
                     .ghost()
                     .on_click(cx.listener(|this, _, window, cx| this.close_form(window, cx))),
             )
     }
 }
 
-/// Listen address and port; target host and port for `-L` and `-R`.
-fn render_addresses(form: &FormInputs, cx: &mut Context<ForwardsPanel>) -> Div {
-    let listen = [
-        (
-            "forwards.bind_addr",
-            &form.bind_addr,
-            ForwardField::BindAddr,
-        ),
-        (
-            "forwards.bind_port",
-            &form.bind_port,
-            ForwardField::BindPort,
-        ),
-    ];
-    let target = [
-        (
-            "forwards.target_host",
-            &form.target_host,
-            ForwardField::TargetHost,
-        ),
-        (
-            "forwards.target_port",
-            &form.target_port,
-            ForwardField::TargetPort,
-        ),
-    ];
-    let shown = if form.kind.needs_target() {
-        &[listen, target][..]
-    } else {
-        &[listen][..]
-    };
-    let fields: Vec<Div> = (shown.iter().flatten())
-        .map(|(caption, input, which)| address_field(form, caption, input, *which, cx))
-        .collect();
-    h_flex().gap_3().items_start().children(fields)
-}
-
-/// One field of [`render_addresses`]: a port is narrow, a host name takes the rest.
-fn address_field(
-    form: &FormInputs,
-    caption: &str,
-    input: &Entity<InputState>,
-    which: ForwardField,
-    cx: &mut Context<ForwardsPanel>,
-) -> Div {
-    let port = matches!(which, ForwardField::BindPort | ForwardField::TargetPort);
-    let (slot, problem) = if port {
-        (div().w(px(PORT_WIDTH)), "forwards.bad_port")
-    } else {
-        (div().flex_1(), "forwards.bad_address")
-    };
-    // Tests find the field by its caption key, e.g. `field-forwards.bind_port`.
-    let selector = format!("field-{caption}");
-    let control = div()
-        .debug_selector(move || selector)
-        .child(small_input(input));
-    slot.child(field(
-        t!(caption).into_owned(),
-        control,
-        error(form, which, problem),
-        cx,
-    ))
-}
-
-fn small_input(input: &Entity<InputState>) -> Input {
-    Input::new(input).small()
-}
-
 /// The message under `which` if the last check found it wrong.
-fn error(form: &FormInputs, which: ForwardField, key: &str) -> Option<SharedString> {
+pub(super) fn error(form: &FormInputs, which: ForwardField, key: &str) -> Option<SharedString> {
     form.errors
         .contains(&which)
         .then(|| SharedString::from(t!(key).into_owned()))

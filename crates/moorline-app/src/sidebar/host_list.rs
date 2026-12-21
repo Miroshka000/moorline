@@ -1,16 +1,25 @@
-//! The hosts part of the column: "Hosts" with "+", search with the tag filter, the group tree
+//! The hosts part of the column: search with the tag filter and "+" in one line, the group tree
 //! and what the column shows without hosts.
 
-use super::{HostFilter, HostSidebar, SidebarEvent, all_tags, host_sections, tag_menu};
-use gpui::{
-    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
-    Styled, WeakEntity, Window, div,
+use super::{
+    HostFilter, HostSidebar, SidebarEvent, all_tags, host_sections, short_names, tag_menu,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui::{
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement, Styled,
+    WeakEntity, Window, div, px,
+};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::Input;
 use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit_assets::IconName;
+use moorline_api::ids::HostId;
+use moorline_ui_panels::look::{icon_button, text_button};
 use rust_i18n::t;
+use std::collections::BTreeMap;
+
+/// Height of the search line.
+const SEARCH_HEIGHT: f32 = 38.;
 
 impl HostSidebar {
     pub(super) fn filter(&self, cx: &App) -> HostFilter {
@@ -20,67 +29,61 @@ impl HostSidebar {
         }
     }
 
-    /// "Hosts" with "+" (new host, import); folded, only the "+".
-    pub(super) fn render_hosts_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Search, the tag filter and "+"; folded, only the "+".
+    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
         let sidebar = cx.weak_entity();
-        let add = Button::new("sidebar-add-host")
-            .debug_selector(|| "sidebar-add-host".to_owned())
-            .icon(IconName::Plus)
-            .ghost()
-            .xsmall()
-            .tooltip(t!("sidebar.add").into_owned())
-            .dropdown_menu(move |menu, _, _| add_menu(menu, &sidebar));
-        if self.collapsed {
-            return h_flex().justify_center().py_1().child(add);
+        let add = icon_button(
+            "sidebar-add-host",
+            IconName::Plus,
+            t!("sidebar.add").into_owned(),
+        )
+        .debug_selector(|| "sidebar-add-host".to_owned())
+        .dropdown_menu(move |menu, _, _| add_menu(menu, &sidebar));
+        let line = h_flex()
+            .flex_none()
+            .h(px(SEARCH_HEIGHT))
+            .border_b_1()
+            .border_color(cx.theme().sidebar_border);
+        if self.is_collapsed() {
+            return line.justify_center().child(add).into_any_element();
         }
-        h_flex()
-            .px_3()
-            .pt_2()
-            .pb_1()
-            .gap_1()
+        line.pl_1()
+            .pr_2()
+            .gap_px()
             .child(
-                div()
-                    .flex_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("sidebar.hosts").into_owned()),
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search)
+                        .small()
+                        .appearance(false)
+                        .cleanable(true),
+                ),
             )
+            .children(self.render_tag_filter(cx))
             .child(add)
+            .into_any_element()
     }
 
-    /// Search and the tag filter (open column only).
-    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if self.collapsed {
+    /// The tag filter, once any host has a tag. The chosen tag is written on it.
+    fn render_tag_filter(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let tags = all_tags(self.directory.read(cx).hosts());
+        if tags.is_empty() && self.tag.is_none() {
             return None;
         }
-        Some(
-            h_flex()
-                .gap_1()
-                .px_2()
-                .pb_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .child(Input::new(&self.search).small().cleanable(true)),
-                )
-                .child(self.render_tag_menu(cx)),
-        )
-    }
-
-    fn render_tag_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let tags = all_tags(self.directory.read(cx).hosts());
         let current = self.tag.clone();
         let sidebar = cx.weak_entity();
-        let label = current
-            .clone()
-            .unwrap_or_else(|| t!("sidebar.all_tags").into_owned());
-        Button::new("sidebar-tags")
-            .label(label)
-            .ghost()
-            .small()
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| tag_menu(menu, &tags, current.as_deref(), &sidebar))
+        let tip = t!("sidebar.tags").into_owned();
+        let filter = match &current {
+            Some(tag) => text_button("sidebar-tags", tag.clone())
+                .ghost()
+                .text_color(cx.theme().link)
+                .tooltip(tip),
+            None => icon_button("sidebar-tags", IconName::Tag, tip),
+        };
+        Some(
+            filter.dropdown_menu(move |menu, _, _| {
+                tag_menu(menu, &tags, current.as_deref(), &sidebar)
+            }),
+        )
     }
 
     pub(super) fn render_host_tree(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -90,43 +93,31 @@ impl HostSidebar {
         if sections.is_empty() {
             return self.render_no_hosts(directory.hosts().is_empty(), cx);
         }
+        let listed = || sections.iter().flat_map(|section| &section.hosts);
+        let names = short_names(listed().map(|host| host.label.as_str()));
+        let names: BTreeMap<HostId, String> = listed().map(|host| host.id).zip(names).collect();
         let filtering = !filter.is_empty();
         sections
-            .into_iter()
-            .filter_map(|section| self.render_section(section, filtering, cx))
+            .iter()
+            .map(|section| self.render_section(section, &names, filtering, cx))
             .collect()
     }
 
-    /// No hosts at all: one button for the first; nothing found: one sentence.
+    /// One sentence; the way to a first host is the "+" right above and the welcome in the middle.
     fn render_no_hosts(&self, none_saved: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if self.collapsed {
+        if self.is_collapsed() {
             return Vec::new();
         }
-        let muted = cx.theme().muted_foreground;
-        if !none_saved {
-            let text = div()
-                .px_3()
-                .py_2()
-                .text_sm()
-                .text_color(muted)
-                .child(t!("sidebar.nothing_found").into_owned());
-            return vec![text.into_any_element()];
-        }
-        let first = Button::new("sidebar-first-host")
-            .debug_selector(|| "sidebar-first-host".to_owned())
-            .label(t!("sidebar.new_host").into_owned())
-            .small()
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::NewHost)));
-        let empty = v_flex()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_start()
-            .text_sm()
-            .text_color(muted)
-            .child(t!("sidebar.no_hosts").into_owned())
-            .child(first);
-        vec![empty.into_any_element()]
+        let text = if none_saved {
+            t!("sidebar.no_hosts")
+        } else {
+            t!("sidebar.nothing_found")
+        };
+        let note = div()
+            .p_3()
+            .text_color(cx.theme().muted_foreground)
+            .child(text.into_owned());
+        vec![note.into_any_element()]
     }
 }
 

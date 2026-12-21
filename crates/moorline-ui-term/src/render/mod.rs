@@ -2,6 +2,7 @@
 //! the element that paints it.
 
 mod cursor;
+mod cursor_glide;
 mod frame;
 mod geometry;
 mod highlights;
@@ -20,6 +21,7 @@ mod terminal_element;
 mod terminal_font;
 
 pub(crate) use cursor::*;
+pub(crate) use cursor_glide::*;
 pub(crate) use frame::*;
 pub(crate) use geometry::*;
 pub(crate) use highlights::*;

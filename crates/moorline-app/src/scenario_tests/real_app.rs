@@ -33,6 +33,7 @@ pub(super) fn open_real_app(cx: &mut TestAppContext) -> (RealApp, &mut VisualTes
     let app_dirs = AppDirs {
         config_dir: dirs.path().join("config"),
         data_dir: dirs.path().join("data"),
+        ssh_dir: None,
     };
     let (approvals, feed_updates) = ApprovalBroker::new();
     let (interaction, questions) = InteractionBroker::new();
@@ -52,7 +53,7 @@ pub(super) fn open_real_app(cx: &mut TestAppContext) -> (RealApp, &mut VisualTes
         init_ui(cx);
         cx.set_reduce_motion(true);
         let bridge = BridgeControl::default();
-        Services::install(installed, handle, approvals, app_dirs, bridge, cx);
+        Services::install(installed, None, handle, approvals, app_dirs, bridge, cx);
         Prefs::install(cx);
     });
     let mut shell = None;

@@ -2,11 +2,20 @@
 //! headless agent host.
 
 mod core_source;
+#[cfg(feature = "fake")]
+mod demo_answers;
+#[cfg(feature = "fake")]
+mod demo_traffic;
+mod first_bounds;
 mod gui;
 mod headless;
 mod launch_mode;
 
 pub use core_source::*;
+#[cfg(feature = "fake")]
+use demo_answers::seed_demo_answers;
+#[cfg(feature = "fake")]
+use demo_traffic::run_demo_traffic;
 pub use gui::*;
 pub use headless::*;
 pub use launch_mode::*;

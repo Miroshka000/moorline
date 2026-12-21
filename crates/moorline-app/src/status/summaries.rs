@@ -45,6 +45,12 @@ impl TransferTotals {
         (self.bytes_total > 0)
             .then(|| self.bytes_done.min(self.bytes_total) * 100 / self.bytes_total)
     }
+
+    /// The share done (0 to 1) while anything is on its way; 0 until the size is known.
+    pub fn share(&self) -> Option<f32> {
+        let done = self.bytes_done.min(self.bytes_total) as f64;
+        (self.active > 0).then(|| (done / self.bytes_total.max(1) as f64) as f32)
+    }
 }
 
 /// Transfers still queued, running or paused, summed up.
@@ -65,19 +71,6 @@ pub fn transfer_totals(transfers: &[TransferProgress]) -> TransferTotals {
             totals.files_in_flight += t.active_files.len();
             totals
         })
-}
-
-/// `1.5 MB`, `830 KB`, `12 B` (decimal units, one decimal from MB up).
-pub fn format_bytes(bytes: u64) -> String {
-    const KB: u64 = 1_000;
-    const MB: u64 = 1_000_000;
-    const GB: u64 = 1_000_000_000;
-    match bytes {
-        b if b >= GB => format!("{:.1} GB", b as f64 / GB as f64),
-        b if b >= MB => format!("{:.1} MB", b as f64 / MB as f64),
-        b if b >= KB => format!("{} KB", b / KB),
-        b => format!("{b} B"),
-    }
 }
 
 #[cfg(test)]
@@ -135,13 +128,5 @@ mod tests {
         assert_eq!(totals.percent(), Some(25));
         assert_eq!(totals.bytes_per_sec, 2_000);
         assert_eq!(TransferTotals::default().percent(), None);
-    }
-
-    #[test]
-    fn sizes_read_like_a_human_wrote_them() {
-        assert_eq!(format_bytes(12), "12 B");
-        assert_eq!(format_bytes(830_000), "830 KB");
-        assert_eq!(format_bytes(1_500_000), "1.5 MB");
-        assert_eq!(format_bytes(2_000_000_000), "2.0 GB");
     }
 }

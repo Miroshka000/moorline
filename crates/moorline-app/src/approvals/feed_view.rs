@@ -1,15 +1,17 @@
-use super::{ApprovalFeed, CardContext, approval_card, escape_hidden};
+use super::approval_card::element_id;
+use super::{ApprovalFeed, CardContext, FeedItem, approval_card, escape_hidden};
 use crate::agent_modes::mode_label;
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, SystemNotification, Window, div,
-    prelude::FluentBuilder as _, px,
+    Context, Div, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled,
+    SystemNotification, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::{ActiveTheme as _, v_flex};
 use moorline_api::agent::ApprovalRequest;
 use moorline_api::ids::ApprovalId;
+use moorline_ui_panels::look::{Unfold, soft_scroll, unfold};
 use rust_i18n::t;
+use std::time::Instant;
 
 /// Tallest the feed grows before it scrolls (with a scrollbar that stays visible).
 const FEED_MAX_HEIGHT: f32 = 420.;
@@ -18,30 +20,15 @@ const MAX_CARDS: usize = 20;
 
 impl Render for ApprovalFeed {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let armed = self.is_armed(cx);
-        let feed = cx.weak_entity();
-        let cards: Vec<_> = self
-            .items
-            .iter()
-            .take(MAX_CARDS)
-            .enumerate()
-            .map(|(index, item)| {
-                let card = CardContext {
-                    index,
-                    armed,
-                    feed: feed.clone(),
-                };
-                approval_card(item, &card, cx)
-            })
-            .collect();
+        let now = cx.background_executor().now();
+        self.leaving.retain(|card| card.shown(now) > 0.);
+        let cards = self.draw_cards(now, cx);
         let hidden = self.items.len().saturating_sub(MAX_CARDS);
         let theme = cx.theme();
         let list = v_flex()
             .id("approval-feed")
             .track_focus(&self.focus)
-            .track_scroll(&self.scroll)
             .max_h(px(FEED_MAX_HEIGHT))
-            .overflow_y_scroll()
             .children(cards)
             .when(hidden > 0, |feed| {
                 feed.child(
@@ -56,12 +43,56 @@ impl Render for ApprovalFeed {
         div()
             .relative()
             .flex_none()
-            .when(!self.items.is_empty(), |feed| {
-                feed.border_t_1().border_color(theme.border)
-            })
-            .child(list)
+            .bg(theme.popover)
+            .child(soft_scroll(list).track(&self.scroll))
             .child(Scrollbar::vertical(&self.scroll).mode(ScrollbarMode::Always))
     }
+}
+
+impl ApprovalFeed {
+    /// The waiting requests, and between them those that have just got their answers.
+    fn draw_cards(&self, now: Instant, cx: &Context<Self>) -> Vec<Unfold> {
+        let armed = self.is_armed(cx);
+        let waiting = self.items.iter().take(MAX_CARDS).enumerate();
+        let mut cards: Vec<Unfold> = waiting
+            .map(|(index, item)| {
+                let card = self.draw_card(item, index, armed, cx);
+                room_of(item, card).from_nothing()
+            })
+            .collect();
+        // The last one first: the places of the others stay right.
+        for leaving in self.leaving.iter().rev() {
+            let (index, item) = &leaving.what;
+            let place = (*index).min(cards.len());
+            let card = self.draw_card(item, place, false, cx);
+            // It takes no answer any more: the sheet keeps the pointer off it.
+            let card = card
+                .opacity(leaving.shown(now))
+                .child(div().absolute().inset_0().occlude());
+            cards.insert(place, room_of(item, card).closing());
+        }
+        cards
+    }
+
+    fn draw_card(
+        &self,
+        item: &FeedItem,
+        index: usize,
+        armed: bool,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let card = CardContext {
+            index,
+            armed,
+            feed: cx.weak_entity(),
+        };
+        approval_card(item, &card, self.directory.read(cx), cx)
+    }
+}
+
+/// The room of a card: it opens as the request comes and closes once it has its answer.
+fn room_of(item: &FeedItem, card: impl IntoElement) -> Unfold {
+    unfold(element_id("approval-room", item.request.id), Some(card))
 }
 
 /// The tag of a request's OS notification, to take it back when the request leaves.

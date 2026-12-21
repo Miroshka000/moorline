@@ -5,14 +5,18 @@ use crate::bridge::BridgeControl;
 use gpui::{App, AppContext as _, Entity, Global};
 use moorline_api::KResult;
 use moorline_api::core::Core;
+use moorline_ui_panels::SavedPasswords;
 use std::future::Future;
 use std::sync::Arc;
 use tokio::runtime::Handle;
 
-/// What every view of the window works with: the core, the runtime its backends run on, the
-/// approval broker, Moorline's folders and the agent bridge. One per app, as a gpui global.
+/// What every view of the window works with: the core, the saved passwords (for the keys page
+/// alone), the runtime the backends run on, the approval broker, Moorline's folders and the agent
+/// bridge. One per app, as a gpui global.
 pub struct Services {
     pub core: Core,
+    /// `None` where no window shows passwords (tests).
+    pub passwords: Option<SavedPasswords>,
     pub approvals: Arc<ApprovalBroker>,
     pub dirs: AppDirs,
     /// The agent bridge server (a rotated token goes there).
@@ -28,6 +32,7 @@ impl Services {
     /// Makes the services the app global; once, before the first window.
     pub fn install(
         core: Core,
+        passwords: Option<SavedPasswords>,
         runtime: Handle,
         approvals: Arc<ApprovalBroker>,
         dirs: AppDirs,
@@ -37,6 +42,7 @@ impl Services {
         let events = cx.new(|cx| EventHub::new(&core, cx));
         cx.set_global(Self {
             core,
+            passwords,
             approvals,
             dirs,
             bridge,

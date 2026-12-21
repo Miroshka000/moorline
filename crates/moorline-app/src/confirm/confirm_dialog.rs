@@ -1,7 +1,8 @@
 use gpui::{App, ClickEvent, InteractiveElement as _, ParentElement as _, SharedString, Window};
 use gpui_component::WindowExt as _;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::dialog::{DialogFooter, DialogId};
+use moorline_ui_panels::look::{SoftButton, text_button};
 use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -37,9 +38,8 @@ pub fn confirm_then(
         let open = Rc::clone(&open);
         move |alert, _, _| {
             let confirm = confirm_button(confirm_label.clone(), &then, &open);
-            let cancel = Button::new("confirm-cancel")
+            let cancel = text_button("confirm-cancel", t!("confirm.cancel").into_owned())
                 .debug_selector(|| "confirm-cancel".to_owned())
-                .label(t!("confirm.cancel").into_owned())
                 .on_click({
                     let open = Rc::clone(&open);
                     move |_: &ClickEvent, window, cx| close(&open, window, cx)
@@ -54,11 +54,10 @@ pub fn confirm_then(
     open.set(Some(id));
 }
 
-fn confirm_button(label: SharedString, then: &Then, open: &OpenDialog) -> Button {
+fn confirm_button(label: SharedString, then: &Then, open: &OpenDialog) -> SoftButton {
     let (then, open) = (Rc::clone(then), Rc::clone(open));
-    Button::new("confirm-ok")
+    text_button("confirm-ok", label)
         .debug_selector(|| "confirm-ok".to_owned())
-        .label(label)
         .danger()
         .on_click(move |_: &ClickEvent, window, cx| {
             close(&open, window, cx);

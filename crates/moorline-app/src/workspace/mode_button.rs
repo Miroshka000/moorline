@@ -1,15 +1,15 @@
 use super::{OpenAgentSettings, Workspace};
 use crate::agent_modes::mode_menu;
 use gpui::{AnyElement, Context, ElementId, IntoElement as _};
-use gpui_component::Sizable as _;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::HostId;
+use moorline_ui_panels::look::text_button;
 use rust_i18n::t;
 
 /// A host's agent mode as a small button; a click opens the modes and a way to the agent
-/// settings. Used on the tab of the host and in the status line.
+/// settings. It stands in the bar over the terminal of the host.
 pub fn agent_mode_button(
     id: impl Into<ElementId>,
     label: String,
@@ -18,10 +18,9 @@ pub fn agent_mode_button(
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let workspace = cx.weak_entity();
-    Button::new(id)
-        .label(label)
+    text_button(id, label)
         .ghost()
-        .xsmall()
+        .small()
         .dropdown_menu(move |menu, _, _| {
             let workspace = workspace.clone();
             let modes = mode_menu(menu, current, move |mode, window, cx| {

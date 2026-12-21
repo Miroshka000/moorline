@@ -7,6 +7,7 @@ use crate::settings_ui::SettingsView;
 use gpui::{AppContext as _, Context, Focusable as _, Window};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{HostId, SnippetId};
+use moorline_ui_panels::look::Leaving;
 
 impl Workspace {
     /// Settings open in a tab of their own; a second request selects it. `agents` scrolls to the
@@ -91,12 +92,15 @@ impl Workspace {
         self.watch_palette(&palette, window, cx);
         window.focus(&palette.focus_handle(cx), cx);
         self.palette = Some(palette);
+        self.leaving_palette = None;
         cx.notify();
     }
 
     /// Hides the palette; the keyboard goes back to the focused pane.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.take().is_some() {
+        if let Some(palette) = self.palette.take() {
+            let now = cx.background_executor().now();
+            self.leaving_palette = (!cx.reduce_motion()).then(|| Leaving::new(palette, now));
             self.focus_active(window, cx);
         }
     }

@@ -19,6 +19,7 @@ const SECTIONS: &[&str] = &[
     "modes",
     "known_hosts",
     "logs",
+    "colors",
 ];
 
 fn crate_dir() -> PathBuf {
@@ -45,7 +46,7 @@ fn locale_keys(name: &str) -> BTreeSet<String> {
     keys
 }
 
-/// String literals like `"sftp.up"` anywhere in the sources (direct `t!` calls and keys kept
+/// String literals like `"sftp.name"` anywhere in the sources (direct `t!` calls and keys kept
 /// in constants alike).
 fn keys_in_sources() -> BTreeSet<String> {
     let mut files = Vec::new();

@@ -5,13 +5,14 @@
 use super::TerminalView;
 use super::prompt::PromptAnswer;
 use super::question::{AnswerButton, Question};
+use super::text_button::text_button;
 use crate::actions::{ConfirmPrompt, DismissPrompt, TERMINAL_VIEW_CONTEXT};
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Styled, div, prelude::FluentBuilder as _,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
+use gpui_component::button::ButtonVariants;
+use gpui_component::{ActiveTheme, Disableable, h_flex, v_flex};
 
 impl TerminalView {
     pub(super) fn render_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -73,14 +74,11 @@ impl TerminalView {
     fn answer_button(&self, spec: AnswerButton, cx: &mut Context<Self>) -> AnyElement {
         let answer = spec.answer;
         let context = Some(TERMINAL_VIEW_CONTEXT);
-        Button::new(spec.id)
-            .label(spec.label.clone())
-            .small()
+        text_button(spec.id, spec.label.clone())
             .disabled(self.too_early(answer, cx))
             .when(spec.primary, |b| {
                 b.primary().track_focus(&self.prompt_focus)
             })
-            .when(!spec.primary, |b| b.outline())
             .when(answer == PromptAnswer::Accept, |b| {
                 b.tooltip_with_action(spec.label.clone(), &ConfirmPrompt, context)
             })

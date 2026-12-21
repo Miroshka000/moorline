@@ -16,7 +16,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 
 /// Everything the app and the agent bridge need. Cheap to clone. Secret getters
-/// ([`crate::store::SecretSource`]) are deliberately absent: only `moorline-ssh` receives them.
+/// ([`crate::store::SecretSource`]) are deliberately absent: only `moorline-ssh` and the window's
+/// keys page receive them.
 ///
 /// Runtime: the backends need tokio (sockets, timers, spawned tasks). The app builds one
 /// multi-thread runtime, calls `moorline_core::open` inside it and keeps it entered on the UI

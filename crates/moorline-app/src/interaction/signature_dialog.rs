@@ -1,4 +1,4 @@
-use super::{DIALOG_WIDTH, ReplySlot, answer_button, field};
+use super::{DIALOG_WIDTH, ReplySlot, answer_button, fact};
 use crate::approvals::escape_hidden;
 use gpui::{App, IntoElement, ParentElement, Styled, Window, div, px};
 use gpui_component::WindowExt as _;
@@ -72,23 +72,23 @@ fn signature_body(question: &AgentSignQuestion, cx: &App) -> impl IntoElement {
         || t!("signature.unknown_destination").into_owned(),
         escape_hidden,
     );
-    let key = format!(
-        "{} ({})",
-        escape_hidden(&question.key_label),
-        escape_hidden(&question.key_fingerprint)
-    );
     let mut body = v_flex()
         .gap_2()
         .text_sm()
-        .child(field(
+        .child(fact(
             t!("signature.key").into_owned(),
-            key,
-            theme.muted_foreground,
+            escape_hidden(&question.key_label),
+            cx,
         ))
-        .child(field(
+        .child(fact(
+            t!("host_key.fingerprint").into_owned(),
+            escape_hidden(&question.key_fingerprint),
+            cx,
+        ))
+        .child(fact(
             t!("signature.destination").into_owned(),
             destination,
-            theme.muted_foreground,
+            cx,
         ));
     if question.agent_can_exec {
         body = body.child(

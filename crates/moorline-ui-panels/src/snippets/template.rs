@@ -12,6 +12,17 @@ enum Part<'a> {
     Var(&'a str),
 }
 
+/// A piece of a body with the values typed so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    /// The snippet's own text.
+    Text(String),
+    /// A value put in for a variable.
+    Value(String),
+    /// The name of a variable that has no usable value yet.
+    Missing(String),
+}
+
 /// Why a snippet could not be filled in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FillError {
@@ -71,26 +82,43 @@ pub fn variables(body: &str) -> Vec<String> {
     names
 }
 
+/// The value of `name`: single-line plain text.
+fn value<'v>(name: &str, values: &'v BTreeMap<String, String>) -> Result<&'v str, FillError> {
+    let value = values
+        .get(name)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| FillError::Missing(name.to_owned()))?;
+    if value.chars().any(char::is_control) {
+        return Err(FillError::ControlCharacter(name.to_owned()));
+    }
+    Ok(value)
+}
+
 /// `body` with every placeholder replaced by its value, verbatim: the text goes to the user's
 /// own terminal, where they typed both. Values must be single-line plain text.
 pub fn fill(body: &str, values: &BTreeMap<String, String>) -> Result<String, FillError> {
     let mut filled = String::with_capacity(body.len());
     for part in parts(body) {
-        match part {
-            Part::Text(text) => filled.push_str(text),
-            Part::Var(name) => {
-                let value = values
-                    .get(name)
-                    .filter(|value| !value.is_empty())
-                    .ok_or_else(|| FillError::Missing(name.to_owned()))?;
-                if value.chars().any(char::is_control) {
-                    return Err(FillError::ControlCharacter(name.to_owned()));
-                }
-                filled.push_str(value);
-            }
-        }
+        filled.push_str(match part {
+            Part::Text(text) => text,
+            Part::Var(name) => value(name, values)?,
+        });
     }
     Ok(filled)
+}
+
+/// `body` as it stands while the values are being typed.
+pub fn preview(body: &str, values: &BTreeMap<String, String>) -> Vec<Piece> {
+    parts(body)
+        .into_iter()
+        .map(|part| match part {
+            Part::Text(text) => Piece::Text(text.to_owned()),
+            Part::Var(name) => match value(name, values) {
+                Ok(value) => Piece::Value(value.to_owned()),
+                Err(_) => Piece::Missing(name.to_owned()),
+            },
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -154,6 +182,20 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_preview_keeps_the_names_that_have_no_value() {
+        let typed = values(&[("lines", "50"), ("file", "a\tb")]);
+        assert_eq!(
+            preview("tail -n {{lines}} {{file}}", &typed),
+            [
+                Piece::Text("tail -n ".into()),
+                Piece::Value("50".into()),
+                Piece::Text(" ".into()),
+                Piece::Missing("file".into()),
+            ]
+        );
     }
 
     #[test]

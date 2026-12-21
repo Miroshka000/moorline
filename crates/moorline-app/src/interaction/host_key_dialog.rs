@@ -1,4 +1,4 @@
-use super::{DIALOG_WIDTH, ReplySlot, answer_button, field};
+use super::{DIALOG_WIDTH, ReplySlot, answer_button, fact};
 use crate::approvals::escape_hidden;
 use gpui::{App, IntoElement, ParentElement, Styled, Window, div, px};
 use gpui_component::WindowExt as _;
@@ -69,8 +69,8 @@ pub fn host_key_dialog(
 fn host_key_body(question: &HostKeyQuestion, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
-    let line = |label: std::borrow::Cow<str>, value: &str| {
-        field(label.into_owned(), escape_hidden(value), muted)
+    let line = |name: std::borrow::Cow<str>, value: &str| {
+        fact(name.into_owned(), escape_hidden(value), cx)
     };
     let mut body = v_flex()
         .gap_2()
