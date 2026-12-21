@@ -133,6 +133,8 @@ async fn locked(store: &dyn HostStore, fx: &VaultFixture<'_>) {
     expect_locked(store.agent_settings().await, "host_store: agent_settings()");
     let set = store.set_agent_settings(Default::default()).await;
     expect_locked(set, "host_store: set_agent_settings");
+    let update = store.update_agent_settings(Box::new(|_| {})).await;
+    expect_locked(update, "host_store: update_agent_settings");
     fx.unlock(SUITE).await;
     assert!(
         store.hosts().await.is_ok(),

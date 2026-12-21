@@ -8,7 +8,7 @@ use moorline_api::event::CoreEvent;
 use moorline_api::forward::{ForwardKind, ForwardSpec};
 use moorline_api::ids::{ForwardId, GroupId, HostId, SnippetId};
 use moorline_api::model::{Group, Snippet};
-use moorline_api::store::HostStore;
+use moorline_api::store::{AgentSettingsChange, HostStore};
 
 fn group(name: String, sort_index: i32) -> Group {
     Group {
@@ -139,6 +139,41 @@ pub(super) async fn agent_settings(store: &dyn HostStore, probe: &mut EventProbe
         .await;
     let read = ok(store.agent_settings().await, "host_store: agent_settings");
     assert_eq!(read, changed_settings, "{SUITE}: agent settings round trip");
+    let updated = store
+        .update_agent_settings(Box::new(|settings| settings.approval_timeout_secs = 45))
+        .await;
+    let updated = ok(updated, "host_store: update_agent_settings");
+    probe
+        .expect("host_store: AgentSettingsChanged after an update", |e| {
+            matches!(e, CoreEvent::AgentSettingsChanged)
+        })
+        .await;
+    let expected = AgentSettings {
+        approval_timeout_secs: 45,
+        ..changed_settings
+    };
+    assert_eq!(
+        updated, expected,
+        "{SUITE}: update_agent_settings keeps the rest"
+    );
+    let read = ok(store.agent_settings().await, "host_store: agent_settings");
+    assert_eq!(read, expected, "{SUITE}: an update is saved");
+    let add = |path: &'static str| -> AgentSettingsChange {
+        Box::new(move |settings| settings.sensitive_paths.push(path.to_owned()))
+    };
+    let (first, second) = tokio::join!(
+        store.update_agent_settings(add("/conformance/a")),
+        store.update_agent_settings(add("/conformance/b")),
+    );
+    ok(first, "host_store: update_agent_settings at once");
+    ok(second, "host_store: update_agent_settings at once");
+    let read = ok(store.agent_settings().await, "host_store: agent_settings");
+    for path in ["/conformance/a", "/conformance/b"] {
+        assert!(
+            read.sensitive_paths.iter().any(|p| p == path),
+            "{SUITE}: concurrent updates both land: {path} missing"
+        );
+    }
     ok(
         store.set_agent_settings(original).await,
         "host_store: restore agent settings",

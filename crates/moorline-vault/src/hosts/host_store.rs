@@ -8,7 +8,7 @@ use moorline_api::event::CoreEvent;
 use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::{ForwardId, GroupId, HostId, SnippetId};
 use moorline_api::model::{Group, Host, Snippet};
-use moorline_api::store::HostStore;
+use moorline_api::store::{AgentSettingsChange, HostStore};
 
 /// Lists come sorted as the conformance suite requires: hosts and snippets by name without case,
 /// groups by `sort_index` and name, then id. Host and group changes publish `HostsChanged`,
@@ -112,5 +112,13 @@ impl HostStore for SqliteVault {
             .await?;
         self.publish(CoreEvent::AgentSettingsChanged);
         Ok(())
+    }
+
+    async fn update_agent_settings(&self, change: AgentSettingsChange) -> KResult<AgentSettings> {
+        let settings = self
+            .with_records(move |conn, cipher| agent_settings::update(conn, cipher, change))
+            .await?;
+        self.publish(CoreEvent::AgentSettingsChanged);
+        Ok(settings)
     }
 }

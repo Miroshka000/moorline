@@ -7,7 +7,7 @@ use moorline_api::event::CoreEvent;
 use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::{ForwardId, GroupId, HostId, SnippetId};
 use moorline_api::model::{Group, Host, Snippet};
-use moorline_api::store::HostStore;
+use moorline_api::store::{AgentSettingsChange, HostStore};
 use moorline_api::{KError, KResult};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -174,5 +174,14 @@ impl HostStore for FakeHostStore {
             d.agent_settings = settings;
             Ok(())
         })
+    }
+
+    async fn update_agent_settings(&self, change: AgentSettingsChange) -> KResult<AgentSettings> {
+        let updated = self.with(|d| {
+            change(&mut d.agent_settings);
+            Ok(d.agent_settings.clone())
+        })?;
+        publish(&self.events, CoreEvent::AgentSettingsChanged);
+        Ok(updated)
     }
 }
