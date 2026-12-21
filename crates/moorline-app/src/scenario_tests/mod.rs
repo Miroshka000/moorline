@@ -3,31 +3,41 @@
 //!
 //! - [`round_one`]: the scenario of PLAN.md (P9).
 //! - [`feed_guards`]: the approval feed never answers a request the user did not read.
+//! - [`left_column`]: pages, folding, the host menu, the right panel and the keyboard rule.
 //! - [`questions`]: host keys, passwords and forwarded-agent signatures.
 //! - [`window_life`]: OS notifications, timeouts, locking, appearance.
+//! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers, and
+//!   [`real_terminal`]: terminal throughput on them (both ignored without testenv).
 
 mod feed_guards;
+mod left_column;
 mod questions;
+mod real_app;
+mod real_servers;
+mod real_shell_keys;
+mod real_terminal;
 mod round_one;
 mod window_life;
 
 use crate::app_files::AppDirs;
 use crate::approvals::{ARMING_DELAY, ApprovalBroker, ApprovalFeed};
+use crate::bridge::BridgeControl;
 use crate::interaction::InteractionBroker;
 use crate::launch::init_ui;
 use crate::prefs::Prefs;
 use crate::services::Services;
 use crate::shell::AppShell;
-use crate::terminal::PaneState;
-use crate::workspace::Workspace;
+use crate::workspace::{SHORTCUTS, Workspace, keys_here};
 use gpui::{
-    AppContext as _, Bounds, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext,
+    Action, AppContext as _, Bounds, Entity, Modifiers, Pixels, Point, TestAppContext,
+    VisualTestContext,
 };
 use gpui_component::Root;
 use moorline_api::KResult;
 use moorline_api::agent::{AgentMode, CallContext, ExecReq, ExecResult};
 use moorline_api::ids::HostId;
 use moorline_testkit::{FakeCore, VaultStart};
+use moorline_ui_term::ShellState;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -81,7 +91,14 @@ fn open_app(cx: &mut TestAppContext, start: VaultStart) -> (TestApp, &mut Visual
     cx.update(|cx| {
         init_ui(cx);
         cx.set_reduce_motion(true);
-        Services::install(core, handle, approvals, app_dirs, cx);
+        Services::install(
+            core,
+            handle,
+            approvals,
+            app_dirs,
+            BridgeControl::default(),
+            cx,
+        );
         Prefs::install(cx);
     });
     let mut shell = None;
@@ -226,16 +243,41 @@ fn host_mode(
     })
 }
 
+/// The keys of the app command `A` on this OS, as a person types them (ARCHITECTURE §7).
+fn keys_of<A: Action>() -> &'static str {
+    SHORTCUTS
+        .iter()
+        .find(|shortcut| (shortcut.action)().name() == A::name_for_type())
+        .map(keys_here)
+        .unwrap_or_else(|| panic!("{} has no shortcut", A::name_for_type()))
+}
+
 fn active_pane_state(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
-) -> Option<PaneState> {
+) -> Option<ShellState> {
     cx.read(|cx| {
         let workspace = workspace.read(cx);
         let tab = workspace.tabs().active()?;
         let pane = tab.focused()?.terminal()?;
         Some(pane.read(cx).state().clone())
     })
+}
+
+/// A fresh install creates its vault through the window: `password` typed twice, then
+/// "Create"; returns once the workspace shows.
+fn create_vault(shell: &Entity<AppShell>, password: &str, cx: &mut VisualTestContext) {
+    let unlock = cx
+        .read(|cx| shell.read(cx).unlock_view().cloned())
+        .expect("a new install starts on the create-vault screen");
+    assert!(cx.read(|cx| unlock.read(cx).is_creating()));
+    assert!(click(cx, "unlock-password"), "the password field is drawn");
+    cx.simulate_input(password);
+    assert!(click(cx, "unlock-repeat"), "the repeat field is drawn");
+    cx.simulate_input(password);
+    assert!(click(cx, "unlock-submit"), "the create button is drawn");
+    let opened = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).workspace().is_some());
+    assert!(settle(cx, opened), "the vault opens");
 }
 
 fn has_dialog(cx: &mut VisualTestContext) -> bool {

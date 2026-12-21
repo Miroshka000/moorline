@@ -4606,17 +4606,18 @@ version = "0.1.0-beta.1"
 dependencies = [
  "anyhow",
  "async-trait",
- "bytes",
  "chrono",
  "dirs 6.0.0",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
- "hex",
  "moorline-api",
+ "moorline-core",
+ "moorline-mcp",
  "moorline-testkit",
- "rand 0.9.5",
+ "moorline-ui-panels",
+ "moorline-ui-term",
  "rust-i18n",
  "serde_json",
  "sys-locale",
@@ -4624,7 +4625,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4826,6 +4826,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

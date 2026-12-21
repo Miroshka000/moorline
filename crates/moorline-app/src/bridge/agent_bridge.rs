@@ -1,59 +1,108 @@
-use async_trait::async_trait;
 use moorline_api::agent::AgentService;
 use moorline_api::{KError, KResult};
-use std::path::PathBuf;
-use std::sync::Arc;
+use moorline_mcp::AgentToken;
+use moorline_mcp::ipc::{IpcEndpoint, IpcServer, IpcServerConfig, ServeEnd, ServerControl};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
-/// What a starting GUI found on the bridge socket.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HandoverOutcome {
-    /// Nobody serves the socket: the GUI binds it.
-    Free,
-    /// A headless instance accepted the handover; it releases the socket after `in_flight` calls.
-    Accepted { in_flight: u32 },
-    /// Another GUI serves it: this one runs without the bridge.
-    TakenByGui,
+/// The version bridges see in `HelloOk`.
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Reaches the bridge server once it is bound: a rotated token takes effect without a restart.
+#[derive(Clone, Default)]
+pub struct BridgeControl {
+    server: Arc<OnceLock<ServerControl>>,
 }
 
-/// How the app reaches the agent bridge protocol (`moorline_api::ipc`), implemented by the
-/// `moorline-mcp` library (P7: `IpcServer`, `IpcClient`).
-#[async_trait]
-pub trait AgentBridge: Send + Sync {
-    /// Serves the bridge socket with `agent` until the process ends or, in headless mode, a GUI
-    /// takes the socket over.
-    async fn serve(
-        &self,
-        agent: Arc<dyn AgentService>,
-        token_file: PathBuf,
-        headless: bool,
-    ) -> KResult<()>;
-    /// Sent by a starting GUI: asks a headless instance on the socket to hand it over.
-    async fn request_handover(&self, token_file: PathBuf) -> KResult<HandoverOutcome>;
-}
-
-/// The bridge before round 2 wires `moorline-mcp` in: every call says so, the app runs without
-/// agents. Kept behind [`AgentBridge`] so the wiring is one constructor.
-pub struct UnwiredBridge;
-
-const UNWIRED: &str = "the agent bridge (moorline-mcp) is wired into the app in round 2";
-
-#[async_trait]
-impl AgentBridge for UnwiredBridge {
-    async fn serve(
-        &self,
-        _agent: Arc<dyn AgentService>,
-        _token_file: PathBuf,
-        _headless: bool,
-    ) -> KResult<()> {
-        Err(KError::Unsupported(UNWIRED.to_owned()))
+impl BridgeControl {
+    /// Bridges must present `token` from now on; those holding the old one are refused.
+    pub fn set_token(&self, token: AgentToken) {
+        if let Some(server) = self.server.get() {
+            server.set_token(token);
+        }
     }
 
-    async fn request_handover(&self, _token_file: PathBuf) -> KResult<HandoverOutcome> {
-        Err(KError::Unsupported(UNWIRED.to_owned()))
+    /// Stops serving (the window is closing).
+    pub fn shutdown(&self) {
+        if let Some(server) = self.server.get() {
+            server.shutdown();
+        }
+    }
+
+    /// Whether this window serves agents.
+    pub fn is_serving(&self) -> bool {
+        self.server.get().is_some()
     }
 }
 
-/// The bridge this build uses.
-pub fn agent_bridge() -> Arc<dyn AgentBridge> {
-    Arc::new(UnwiredBridge)
+/// Where this build listens: the user's endpoint, or one of its own for fake builds, so a demo
+/// never answers the bridge of a real installation.
+pub fn bridge_endpoint() -> KResult<IpcEndpoint> {
+    let endpoint = IpcEndpoint::for_current_user()?;
+    if cfg!(feature = "fake") {
+        let mut name = endpoint.as_os_str().to_owned();
+        name.push("-fake");
+        return Ok(IpcEndpoint::at(name));
+    }
+    Ok(endpoint)
+}
+
+/// The window's bridge: records `app_path`, binds the endpoint (a headless instance there hands
+/// it over first) and serves `agent` until [`BridgeControl::shutdown`]. When another window
+/// already serves agents this one runs without the bridge.
+pub async fn serve_gui(agent: Arc<dyn AgentService>, config_dir: PathBuf, control: BridgeControl) {
+    record_app_path(&config_dir).await;
+    let server = match bind(&config_dir, false).await {
+        Ok(server) => server,
+        Err(KError::Conflict(why)) => {
+            tracing::info!(%why, "this window runs without the agent bridge");
+            return;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "the agent bridge could not start");
+            return;
+        }
+    };
+    // A takeover from a headless instance may take minutes; a token rotated in the meantime is
+    // the one bridges present now.
+    match AgentToken::load(&config_dir).await {
+        Ok(token) => server.control().set_token(token),
+        Err(error) => tracing::warn!(%error, "the bridge token could not be read again"),
+    }
+    if control.server.set(server.control()).is_err() {
+        tracing::warn!("the agent bridge was started twice; the second one stops");
+        return;
+    }
+    tracing::info!(endpoint = %server.endpoint(), "serving agents");
+    let end = server.serve(agent).await;
+    tracing::info!(?end, "the agent bridge stopped");
+}
+
+/// `--headless-agent`: serves `agent` until a starting window takes the endpoint over.
+/// `Conflict` when a window (or another headless instance) already serves agents.
+pub async fn serve_headless(agent: Arc<dyn AgentService>, config_dir: &Path) -> KResult<ServeEnd> {
+    let server = bind(config_dir, true).await?;
+    tracing::info!(endpoint = %server.endpoint(), "headless: serving agents");
+    Ok(server.serve(agent).await)
+}
+
+async fn bind(config_dir: &Path, headless: bool) -> KResult<IpcServer> {
+    IpcServer::bind(IpcServerConfig {
+        endpoint: bridge_endpoint()?,
+        token: AgentToken::load_or_create(config_dir).await?,
+        app_version: APP_VERSION.to_owned(),
+        headless,
+    })
+    .await
+}
+
+/// Writes this binary's path for the bridge, which starts it with `--headless-agent`.
+async fn record_app_path(config_dir: &Path) {
+    let written = match std::env::current_exe() {
+        Ok(exe) => moorline_mcp::write_app_path(config_dir, &exe).await,
+        Err(error) => Err(KError::from(error)),
+    };
+    if let Err(error) = written {
+        tracing::warn!(%error, "could not record app_path; the bridge cannot start this app");
+    }
 }

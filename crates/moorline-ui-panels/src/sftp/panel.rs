@@ -29,6 +29,8 @@ pub struct SftpPanel {
     pub(super) notice: Option<Notice>,
     /// Where each transfer started here lands, to refresh that pane when it is done.
     pub(super) started: HashMap<TransferId, CopyTarget>,
+    /// The panes one above the other (a narrow column) instead of side by side.
+    pub(super) stacked: bool,
     _subscriptions: Vec<Subscription>,
     _bus: Task<()>,
 }
@@ -64,8 +66,33 @@ impl SftpPanel {
             pending: None,
             notice: None,
             started: HashMap::new(),
+            stacked: false,
             _subscriptions: subscriptions,
             _bus: bus,
+        }
+    }
+
+    /// Lays the panes out one above the other, the right one (normally the host) on top: for a
+    /// narrow column such as the app's right panel.
+    pub fn stacked(mut self) -> Self {
+        self.stacked = true;
+        self
+    }
+
+    /// Opens `path` in each pane that shows `host`: the folder of the host's terminal (OSC 7).
+    pub fn follow_remote_folder(
+        &mut self,
+        host: HostId,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for pane in [&self.left, &self.right] {
+            pane.update(cx, |pane, cx| {
+                if pane.location == Location::Remote(host) && pane.path != path {
+                    pane.load(path.to_owned(), window, cx);
+                }
+            });
         }
     }
 
@@ -172,4 +199,11 @@ async fn kinds_and_names(
     let fs = PaneFs::open(&core, target.to).await?;
     let entries = fs.list(target.dir).await?;
     Ok((files, entries.into_iter().map(|e| e.name).collect()))
+}
+
+impl gpui::Focusable for SftpPanel {
+    /// The left pane's file list.
+    fn focus_handle(&self, cx: &gpui::App) -> gpui::FocusHandle {
+        gpui::Focusable::focus_handle(self.left.read(cx), cx)
+    }
 }

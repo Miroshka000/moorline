@@ -162,10 +162,14 @@ fn address_field(
     } else {
         (div().flex_1(), "forwards.bad_address")
     };
-    let caption = t!(caption).into_owned();
+    // Tests find the field by its caption key, e.g. `field-forwards.bind_port`.
+    let selector = format!("field-{caption}");
+    let control = div()
+        .debug_selector(move || selector)
+        .child(small_input(input));
     slot.child(field(
-        caption,
-        small_input(input),
+        t!(caption).into_owned(),
+        control,
         error(form, which, problem),
         cx,
     ))

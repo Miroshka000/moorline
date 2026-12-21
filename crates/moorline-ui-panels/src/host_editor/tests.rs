@@ -17,9 +17,9 @@ use moorline_testkit::fixtures::ids;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type Events = Rc<RefCell<Vec<HostEditorEvent>>>;
+pub(super) type Events = Rc<RefCell<Vec<HostEditorEvent>>>;
 
-fn editor(
+pub(super) fn editor(
     cx: &mut TestAppContext,
     host: Option<HostId>,
 ) -> (FakeCore, Entity<HostEditor>, Events, &mut VisualTestContext) {
@@ -43,12 +43,12 @@ fn editor(
     (fake, view, events, cx)
 }
 
-fn stored(fake: &FakeCore, id: HostId) -> Host {
+pub(super) fn stored(fake: &FakeCore, id: HostId) -> Host {
     let hosts = fake.core.hosts.clone();
     on_tokio(async move { hosts.host(id).await }).unwrap()
 }
 
-fn saved(cx: &mut VisualTestContext, events: &Events) {
+pub(super) fn saved(cx: &mut VisualTestContext, events: &Events) {
     wait_until(cx, "the save", |_| {
         events
             .borrow()

@@ -7,7 +7,6 @@ use crate::settings_ui::SettingsView;
 use gpui::{AppContext as _, Context, Focusable as _, Window};
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{HostId, SnippetId};
-use rust_i18n::t;
 
 impl Workspace {
     /// Settings open in a tab of their own; a second request selects it. `agents` scrolls to the
@@ -34,7 +33,8 @@ impl Workspace {
         }
     }
 
-    /// Ctrl/Cmd+Shift+A: the next mode for the focused host; "no questions" asks first.
+    /// Ctrl+Shift+A (Cmd+Shift+A): the next mode for the focused host; "no questions" asks
+    /// first.
     pub fn next_agent_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
         let Some(host) = self.tabs.active().and_then(|tab| tab.host(cx)) else {
@@ -60,7 +60,8 @@ impl Workspace {
         request_host_mode(&stored, mode, window, cx);
     }
 
-    /// Ctrl/Cmd+K and Ctrl/Cmd+T: opens the palette, or closes it when it shows `scope`.
+    /// The palette (Ctrl+Shift+K) and quick connect (Ctrl+Shift+T): opens the palette, or closes
+    /// it when it shows `scope`.
     pub fn toggle_palette(
         &mut self,
         scope: PaletteScope,
@@ -100,7 +101,8 @@ impl Workspace {
         }
     }
 
-    /// Ctrl/Cmd+Shift+Y: the oldest waiting request, or back to the pane when there is none.
+    /// Ctrl+Shift+Y (Cmd+Shift+Y): the oldest waiting request, or back to the pane when there is
+    /// none.
     pub(super) fn focus_approvals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
         let feed = self.feed.clone();
@@ -118,22 +120,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_palette(window, cx);
-        let directory = self.directory.read(cx);
-        let Some(body) = directory.snippet(snippet).map(|s| s.body.clone()) else {
-            return;
-        };
-        let pane = self
-            .tabs
-            .active()
-            .and_then(|tab| tab.focused())
-            .and_then(|content| content.terminal().cloned());
-        match pane {
-            Some(pane) => pane.read(cx).paste(&body),
-            None => show_error(t!("workspace.snippet_needs_terminal").into_owned(), cx),
+        let body = self
+            .directory
+            .read(cx)
+            .snippet(snippet)
+            .map(|s| s.body.clone());
+        if let Some(body) = body {
+            self.paste_snippet(&body, false, window, cx);
         }
     }
 
-    /// Ctrl/Cmd+Shift+L: locks the vault; the shell shows the unlock screen.
+    /// Ctrl+Shift+L (Cmd+Shift+L): locks the vault; the shell shows the unlock screen.
     pub(super) fn lock_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_palette(window, cx);
         let core = Services::core(cx);

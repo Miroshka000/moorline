@@ -1,16 +1,16 @@
-//! What the host column lists: group headings that fold, host rows with a menu, and the
-//! colored initials of the folded column.
+//! What the host part of the column lists: group headings that fold, host rows (color, session
+//! state, agent mode) with a menu, and the colored initials of the folded column.
 
-use super::{HostSection, HostSidebar, SidebarEvent};
-use crate::agent_modes::{mode_label, mode_menu};
+use super::{HostSection, HostSidebar, SidebarEvent, host_menu};
+use crate::agent_modes::mode_label;
 use crate::hosts::host_color;
+use crate::terminal::Liveness;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
 };
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId};
 use moorline_api::model::Host;
 use rust_i18n::t;
@@ -20,14 +20,16 @@ const HEADING_INDENT: (f32, f32) = (8., 12.);
 
 impl HostSidebar {
     /// A group heading and its hosts; `None` when a group around it is folded. While a search
-    /// or tag filter is on, nothing is folded.
+    /// or tag filter is on, or the column is folded to icons, no group is folded.
     pub(super) fn render_section(
         &self,
         section: HostSection,
         filtering: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let folded = |group: Option<GroupId>| !filtering && self.folded.contains(&group);
+        // The folded column has no headings to unfold a group with: it lists every host.
+        let folded =
+            |group: Option<GroupId>| !filtering && !self.collapsed && self.folded.contains(&group);
         if section.ancestors.iter().any(|g| folded(Some(*g))) {
             return None;
         }
@@ -62,8 +64,10 @@ impl HostSidebar {
             section.title.clone()
         };
         let indent = HEADING_INDENT.0 + HEADING_INDENT.1 * section.depth as f32;
+        let selector = format!("sidebar-group-{title}");
         h_flex()
             .id(group_element_id(group))
+            .debug_selector(move || selector)
             .gap_1()
             .pl(px(indent))
             .pr_2()
@@ -93,6 +97,7 @@ impl HostSidebar {
         let mode = host.agent_mode;
         let label = host.label.clone();
         let sidebar = cx.weak_entity();
+        let liveness = self.directory.read(cx).liveness(id);
         let theme = cx.theme();
         let row = h_flex()
             .id(host_element_id(id))
@@ -108,10 +113,11 @@ impl HostSidebar {
         let color = host_color(host, cx);
         let row = if self.collapsed {
             row.justify_center()
-                .child(initial_badge(&host.label, color, cx))
+                .child(initial_badge(&host.label, color, liveness, cx))
         } else {
-            row.child(div().size(px(8.)).rounded_full().bg(color).flex_none())
+            row.child(div().size(px(8.)).rounded_sm().bg(color).flex_none())
                 .child(host_label(&host.label))
+                .children(state_dot(liveness, cx))
                 .child(
                     div()
                         .flex_none()
@@ -125,6 +131,17 @@ impl HostSidebar {
     }
 }
 
+/// The session dot of a host with a session; nothing without one.
+fn state_dot(liveness: Liveness, cx: &App) -> Option<impl IntoElement> {
+    (liveness != Liveness::None).then(|| {
+        div()
+            .size(px(7.))
+            .rounded_full()
+            .flex_none()
+            .bg(liveness.color(cx))
+    })
+}
+
 fn host_label(label: &str) -> impl IntoElement {
     div()
         .flex_1()
@@ -135,67 +152,15 @@ fn host_label(label: &str) -> impl IntoElement {
         .child(label.to_owned())
 }
 
-/// "All tags" and every tag in use; the current one is checked.
-pub fn tag_menu(
-    menu: PopupMenu,
-    tags: &[String],
-    current: Option<&str>,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let pick = |tag: Option<String>| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |this, cx| {
-                this.tag = tag.clone();
-                cx.notify();
-            });
-        }
-    };
-    let all = PopupMenuItem::new(t!("sidebar.all_tags").into_owned())
-        .checked(current.is_none())
-        .on_click(pick(None));
-    tags.iter().fold(menu.item(all).separator(), |menu, tag| {
-        menu.item(
-            PopupMenuItem::new(tag.clone())
-                .checked(current == Some(tag.as_str()))
-                .on_click(pick(Some(tag.clone()))),
-        )
-    })
-}
-
-/// A host's menu: connect, then its agent mode.
-fn host_menu(
-    menu: PopupMenu,
-    host: HostId,
-    current: AgentMode,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let emit = |event: SidebarEvent| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |_, cx| cx.emit(event.clone()));
-        }
-    };
-    let connect = PopupMenuItem::new(t!("sidebar.connect").into_owned())
-        .on_click(emit(SidebarEvent::Connect(host)));
-    let menu = menu
-        .item(connect)
-        .separator()
-        .label(t!("agent_mode.title").into_owned());
-    let sidebar = sidebar.clone();
-    mode_menu(menu, current, move |mode, _, cx| {
-        let _gone = sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::SetMode(host, mode)));
-    })
-}
-
-/// The collapsed column's marker: the label's first letter on the host color.
-fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
+/// The folded column's marker: the label's first letter on the host color, with the session
+/// dot in its corner.
+fn initial_badge(label: &str, color: gpui::Hsla, liveness: Liveness, cx: &App) -> impl IntoElement {
     let initial: String = label
         .chars()
         .next()
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
-    div()
+    let badge = div()
         .size(px(26.))
         .flex()
         .items_center()
@@ -204,7 +169,11 @@ fn initial_badge(label: &str, color: gpui::Hsla, cx: &App) -> impl IntoElement {
         .bg(color)
         .text_color(gpui::white())
         .text_xs()
-        .child(initial)
+        .child(initial);
+    div().relative().child(badge).children(
+        state_dot(liveness, cx)
+            .map(|dot| div().absolute().bottom(px(-2.)).right(px(-2.)).child(dot)),
+    )
 }
 
 fn host_element_id(id: HostId) -> ElementId {

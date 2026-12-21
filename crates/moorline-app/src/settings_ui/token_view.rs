@@ -6,7 +6,8 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Sizable as _, v_flex};
-use moorline_api::KError;
+use moorline_api::paths::TOKEN_FILE_NAME;
+use moorline_mcp::AgentToken;
 use rust_i18n::t;
 
 /// Settings → Agents → bridge token: where it lives and a "new token" button. The token itself
@@ -42,13 +43,15 @@ impl Default for TokenView {
     }
 }
 
+/// Writes a new token and hands it to the running bridge server, which drops bridges that still
+/// hold the old one.
 fn rotate(view: WeakEntity<TokenView>, cx: &mut App) {
-    let token = Services::global(cx).token.clone();
+    let services = Services::global(cx);
+    let (config_dir, bridge) = (services.dirs.config_dir.clone(), services.bridge.clone());
     let rotated = Services::call(cx, async move {
-        tokio::task::spawn_blocking(move || token.rotate())
-            .await
-            .map_err(|e| KError::Internal(e.to_string()))?
-            .map_err(KError::from)
+        let token = AgentToken::rotate(&config_dir).await?;
+        bridge.set_token(token);
+        Ok(())
     });
     let _gone = view.update(cx, |view, cx| {
         view._rotating = Some(cx.spawn(async move |view, cx| {
@@ -66,7 +69,12 @@ fn rotate(view: WeakEntity<TokenView>, cx: &mut App) {
 
 impl Render for TokenView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let path = Services::global(cx).token.path().display().to_string();
+        let path = Services::global(cx)
+            .dirs
+            .config_dir
+            .join(TOKEN_FILE_NAME)
+            .display()
+            .to_string();
         let theme = cx.theme();
         v_flex()
             .gap_1()

@@ -60,6 +60,7 @@ impl HostEditor {
         };
         let save = small_button("host-save", t!("common.save").into_owned())
             .primary()
+            .debug_selector(|| "host-save".into())
             .loading(self.saving)
             .tooltip(t!("common.save_hint").into_owned())
             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
@@ -84,12 +85,12 @@ impl HostEditor {
         cx: &mut Context<Self>,
     ) -> Div {
         let error = at.and_then(|at| self.error_at(at));
-        field(
-            t!(caption).into_owned(),
-            Input::new(input).small(),
-            error,
-            cx,
-        )
+        // Tests find the field by its caption key, e.g. `field-hosts.address`.
+        let selector = format!("field-{caption}");
+        let control = div()
+            .debug_selector(move || selector)
+            .child(Input::new(input).small());
+        field(t!(caption).into_owned(), control, error, cx)
     }
 
     fn render_main(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -115,9 +116,15 @@ impl HostEditor {
     }
 
     fn render_login(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let identity = Select::new(&self.inputs.identity).small();
+        let identity = field(
+            t!("hosts.identity").into_owned(),
+            Select::new(&self.inputs.identity).small(),
+            None,
+            cx,
+        );
+        let password = self.text_field("hosts.password", &self.inputs.password, None, cx);
         section(t!("hosts.section_login").into_owned(), cx)
-            .child(field(t!("hosts.identity").into_owned(), identity, None, cx))
+            .child(two(identity, div().flex_1().child(password)))
             .child(muted(t!("hosts.identity_hint").into_owned(), cx).text_xs())
     }
 

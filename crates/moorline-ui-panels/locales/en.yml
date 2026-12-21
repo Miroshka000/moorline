@@ -219,7 +219,7 @@ hosts.bad_port: A port from 1 to 65535
 hosts.user_missing: Enter a user name
 hosts.section_login: Sign-in
 hosts.identity: Key or password
-hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt."
+hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt. A password typed here is kept in the vault and used to sign in."
 hosts.section_jumps: Jump hosts
 hosts.no_jumps: Direct connection
 hosts.jump_add: Add a jump host
@@ -269,3 +269,25 @@ modes.auto_edits_text: Agents read and change files; commands and dangerous step
 modes.bypass_text: Agents do everything without asking; dangerous steps still ask by default.
 hosts.changed_meanwhile: The host changed meanwhile; check it and save again
 import.proxy_command: "runs ProxyCommand %{command}"
+known_hosts.title: Known hosts
+known_hosts.refresh: Refresh
+known_hosts.empty: No trusted host keys yet
+known_hosts.loading: Loading…
+known_hosts.no_host: "—"
+known_hosts.address: Address
+known_hosts.host: Host
+known_hosts.key_type: Key type
+known_hosts.fingerprint: Fingerprint
+known_hosts.confirm_forget: "Forget the keys of %{endpoint}? The next connection asks about its key again."
+known_hosts.forgotten: "Keys of %{endpoint} forgotten"
+logs.placeholder: "Unit or file: nginx.service, /var/log/syslog"
+logs.show: Show
+logs.refresh: Refresh
+logs.loading: Loading…
+logs.nothing: Nothing read yet
+logs.journal: System journal
+logs.empty: No lines
+logs.bad_source: "Type a systemd unit (nginx.service) or an absolute path (/var/log/syslog)"
+hosts.password: Password
+hosts.password_placeholder: "Typed: replaces the login on save"
+hosts.password_label: "Password for %{host}"

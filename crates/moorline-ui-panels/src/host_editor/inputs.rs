@@ -8,6 +8,7 @@ use gpui_component::input::{InputState, TextareaState};
 use gpui_component::select::SelectState;
 use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId, IdentityId};
+use rust_i18n::t;
 
 pub(super) type OptionSelect<T> = SelectState<Vec<Choice<Option<T>>>>;
 pub(super) type HostSelect = SelectState<Vec<Choice<HostId>>>;
@@ -33,6 +34,8 @@ pub(super) struct Inputs {
     pub proxy_username: Entity<InputState>,
     /// A new proxy password; saved as a `Password` identity on save.
     pub proxy_password: Entity<InputState>,
+    /// A new sign-in password; saved as a `Password` identity and chosen for the host on save.
+    pub password: Entity<InputState>,
     pub proxy_command: Entity<InputState>,
     pub group: Entity<OptionSelect<GroupId>>,
     pub identity: Entity<OptionSelect<IdentityId>>,
@@ -65,6 +68,11 @@ impl Inputs {
             proxy_username: input(""),
             proxy_command: input("ssh -W %h:%p gateway"),
             proxy_password: cx.new(|cx| InputState::new(window, cx).masked(true)),
+            password: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .masked(true)
+                    .placeholder(t!("hosts.password_placeholder").into_owned())
+            }),
             env: cx.new(|cx| area(ENV_ROWS, "APP_ENV=prod", window, cx)),
             notes: cx.new(|cx| area(NOTES_ROWS, "", window, cx)),
             group: cx.new(|cx| SelectState::new(Vec::new(), None, window, cx)),

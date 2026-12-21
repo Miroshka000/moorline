@@ -1,6 +1,6 @@
 //! The key manager panel: its state, loading, copying, deleting and keys.
 
-use super::texts::{default_key_path, proxy_identity};
+use super::texts::{default_key_path, host_uses_identity};
 use crate::common::{BusEvent, CoreRuntime, Notice, listen, on_enter};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString,
@@ -149,9 +149,7 @@ impl KeyManager {
     pub(super) fn used_by(&self, identity: IdentityId) -> Vec<&str> {
         self.hosts
             .iter()
-            .filter(|host| {
-                host.identity == Some(identity) || proxy_identity(host) == Some(identity)
-            })
+            .filter(|host| host_uses_identity(host, identity))
             .map(|host| host.label.as_str())
             .collect()
     }

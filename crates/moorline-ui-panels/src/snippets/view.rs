@@ -42,7 +42,7 @@ pub struct SnippetsPanel {
     pub(super) focus: FocusHandle,
     pub(super) list_focus: FocusHandle,
     pub(super) host: Option<Host>,
-    host_id: Option<HostId>,
+    pub(super) host_id: Option<HostId>,
     pub(super) snippets: Vec<Snippet>,
     /// Indices into `snippets` that match the search, pinned first.
     pub(super) visible: Vec<usize>,
@@ -153,5 +153,12 @@ pub(super) fn fill_error_text(error: &FillError) -> String {
         FillError::ControlCharacter(name) => {
             t!("snippets.control_character", name = name).into_owned()
         }
+    }
+}
+
+impl gpui::Focusable for SnippetsPanel {
+    /// The search field: typing filters the snippets right away.
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        gpui::Focusable::focus_handle(self.search.read(cx), cx)
     }
 }

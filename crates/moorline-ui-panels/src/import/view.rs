@@ -135,3 +135,10 @@ impl ImportWizard {
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.close(cx)))
     }
 }
+
+impl gpui::Focusable for ImportWizard {
+    /// The file field: Enter shows what the file holds.
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        gpui::Focusable::focus_handle(self.path_input.read(cx), cx)
+    }
+}

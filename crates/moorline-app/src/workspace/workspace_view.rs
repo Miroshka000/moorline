@@ -4,29 +4,35 @@ use crate::hosts::{DirectoryChanged, HostDirectory};
 use crate::layout::{PaneId, TabList};
 use crate::palette::{CommandPalette, PaletteDismissed};
 use crate::services::{EventHub, HubEvent, Services};
-use crate::side_panel::PanelKind;
+use crate::side_panel::ContextPanel;
 use crate::sidebar::{HostSidebar, SidebarEvent};
 use crate::status::{SessionCounts, TransferTotals, count_sessions, transfer_totals};
-use crate::terminal::PaneChanged;
-use gpui::{AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, Window};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window,
+};
 use moorline_api::event::CoreEvent;
+use moorline_ui_term::TerminalView;
 use std::collections::HashMap;
 
-/// The window after unlock: host column, tabs with split panes, the right panel, the approval
-/// feed and the status line. Shortcuts from ARCHITECTURE §7 work anywhere inside it.
+/// The window after unlock: the left column (pages and hosts), tabs with split panes, the right
+/// panel of the focused host, the approval feed and the status line. Shortcuts from
+/// ARCHITECTURE §7 work anywhere inside it.
 pub struct Workspace {
     pub(super) directory: Entity<HostDirectory>,
     pub(super) sidebar: Entity<HostSidebar>,
     pub(super) feed: Entity<ApprovalFeed>,
     pub(super) tabs: TabList<WorkspaceTab>,
     pub(super) palette: Option<Entity<CommandPalette>>,
-    pub(super) panel: Option<PanelKind>,
+    /// The right panel: shown or hidden, its page and the panel built for the focused host.
+    pub(super) panel: ContextPanel,
     pub(super) next_id: u64,
     pub(super) focus: FocusHandle,
     pub(super) sessions: SessionCounts,
     pub(super) transfers: TransferTotals,
+    /// The terminal that had the keyboard last: snippets from a page tab go there.
+    pub(super) last_terminal: Option<WeakEntity<TerminalView>>,
     _subscriptions: Vec<Subscription>,
-    /// One per terminal pane, dropped with the pane.
+    /// One per pane (terminal and page events), dropped with the pane.
     pub(super) pane_subscriptions: HashMap<PaneId, Subscription>,
     _palette_subscription: Option<Subscription>,
 }
@@ -46,13 +52,42 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let sidebar = cx.new(|cx| HostSidebar::new(directory.clone(), window, cx));
+        let subscriptions = Self::listen(&sidebar, &directory, &feed, window, cx);
+        let mut workspace = Self {
+            directory,
+            sidebar,
+            feed,
+            tabs: TabList::default(),
+            palette: None,
+            panel: ContextPanel::default(),
+            next_id: 0,
+            focus: cx.focus_handle(),
+            sessions: SessionCounts::default(),
+            transfers: TransferTotals::default(),
+            last_terminal: None,
+            _subscriptions: subscriptions,
+            pane_subscriptions: HashMap::new(),
+            _palette_subscription: None,
+        };
+        workspace.refresh_counts(cx);
+        workspace
+    }
+
+    /// The column's requests, directory changes, the feed and the core bus.
+    fn listen(
+        sidebar: &Entity<HostSidebar>,
+        directory: &Entity<HostDirectory>,
+        feed: &Entity<ApprovalFeed>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
         let hub = Services::global(cx).events.clone();
-        let subscriptions = vec![
-            cx.subscribe_in(&sidebar, window, Self::on_sidebar),
-            cx.subscribe(&directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
-            cx.observe(&feed, |_, _, cx| cx.notify()),
+        vec![
+            cx.subscribe_in(sidebar, window, Self::on_sidebar),
+            cx.subscribe(directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
+            cx.observe(feed, |_, _, cx| cx.notify()),
             cx.subscribe_in(
-                &feed,
+                feed,
                 window,
                 |this, _, _: &FeedReleasedFocus, window, cx| {
                     this.focus_active(window, cx);
@@ -61,24 +96,7 @@ impl Workspace {
             cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
                 this.on_core_event(event, cx);
             }),
-        ];
-        let mut workspace = Self {
-            directory,
-            sidebar,
-            feed,
-            tabs: TabList::default(),
-            palette: None,
-            panel: None,
-            next_id: 0,
-            focus: cx.focus_handle(),
-            sessions: SessionCounts::default(),
-            transfers: TransferTotals::default(),
-            _subscriptions: subscriptions,
-            pane_subscriptions: HashMap::new(),
-            _palette_subscription: None,
-        };
-        workspace.refresh_counts(cx);
-        workspace
+        ]
     }
 
     /// The open tabs.
@@ -101,6 +119,21 @@ impl Workspace {
         &self.directory
     }
 
+    /// The left column.
+    pub fn sidebar(&self) -> &Entity<HostSidebar> {
+        &self.sidebar
+    }
+
+    /// The right panel.
+    pub fn context_panel(&self) -> &ContextPanel {
+        &self.panel
+    }
+
+    /// What the focused pane of the active tab shows.
+    pub fn focused_content(&self) -> Option<&PaneContent> {
+        self.tabs.active().and_then(WorkspaceTab::focused)
+    }
+
     pub(super) fn next_pane_id(&mut self) -> PaneId {
         self.next_id += 1;
         PaneId(self.next_id)
@@ -116,18 +149,11 @@ impl Workspace {
         match event {
             SidebarEvent::Connect(host) => self.open_host(*host, window, cx),
             SidebarEvent::SetMode(host, mode) => self.set_mode(*host, *mode, window, cx),
-        }
-    }
-
-    pub(super) fn watch_pane(
-        &mut self,
-        pane_id: PaneId,
-        content: &PaneContent,
-        cx: &mut Context<Self>,
-    ) {
-        if let PaneContent::Terminal(pane) = content {
-            let subscription = cx.subscribe(pane, |_, _, _: &PaneChanged, cx| cx.notify());
-            self.pane_subscriptions.insert(pane_id, subscription);
+            SidebarEvent::OpenSection(section) => self.open_section(*section, window, cx),
+            SidebarEvent::NewHost => self.open_host_editor(None, window, cx),
+            SidebarEvent::EditHost(host) => self.open_host_editor(Some(*host), window, cx),
+            SidebarEvent::ImportConfig => self.open_import(window, cx),
+            SidebarEvent::OpenSftp(host) => self.open_sftp(Some(*host), window, cx),
         }
     }
 

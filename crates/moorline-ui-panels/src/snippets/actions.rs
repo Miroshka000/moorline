@@ -38,8 +38,15 @@ impl SnippetsPanel {
         Some(template::fill(&snippet.body, &values))
     }
 
-    /// Pastes the filled snippet (and presses Enter when `run`).
+    /// Runs only for a host: the panel of all hosts pastes into whichever terminal the app
+    /// picks, and that one may be another host than the user thinks of, so Enter stays theirs.
+    pub(super) fn can_run(&self) -> bool {
+        self.host_id.is_some()
+    }
+
+    /// Pastes the filled snippet (and presses Enter when `run` and the panel is a host's).
     pub(super) fn paste(&mut self, run: bool, cx: &mut Context<Self>) {
+        let run = run && self.can_run();
         match self.filled(cx) {
             Some(Ok(text)) => {
                 self.notice = None;

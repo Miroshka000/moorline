@@ -1,20 +1,26 @@
 use crate::services::{EventHub, HubEvent, Services};
+use crate::terminal::Liveness;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use moorline_api::KResult;
-use moorline_api::event::CoreEvent;
+use moorline_api::event::{CoreEvent, SessionState};
 use moorline_api::ids::{HostId, SnippetId};
 use moorline_api::model::{Group, Host, Snippet};
+use moorline_api::ssh::SessionInfo;
+use std::collections::HashMap;
 
 /// The directory has new contents.
 #[derive(Debug, Clone)]
 pub struct DirectoryChanged;
 
 /// Hosts, groups and snippets from the vault, shared by the sidebar, tabs, palette and status
-/// bar. Reloads when the vault opens or the hosts change; empties when the vault locks.
+/// bar, plus the session state of each host. Reloads when the vault opens or the hosts change;
+/// empties when the vault locks.
 pub struct HostDirectory {
     hosts: Vec<Host>,
     groups: Vec<Group>,
     snippets: Vec<Snippet>,
+    /// The best state of each host's sessions; hosts without one are absent.
+    sessions: HashMap<HostId, Liveness>,
     _loading: Option<Task<()>>,
     _events: Subscription,
 }
@@ -35,8 +41,14 @@ impl HostDirectory {
             cx.subscribe(
                 &hub,
                 |this, _: Entity<EventHub>, event: &HubEvent, cx| match event {
-                    HubEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked)
-                    | HubEvent::Resync => this.reload(cx),
+                    HubEvent::Core(CoreEvent::HostsChanged | CoreEvent::VaultUnlocked) => {
+                        this.reload(cx)
+                    }
+                    HubEvent::Resync => {
+                        this.refresh_sessions(cx);
+                        this.reload(cx);
+                    }
+                    HubEvent::Core(CoreEvent::SessionState { .. }) => this.refresh_sessions(cx),
                     HubEvent::Core(CoreEvent::VaultLocked) => this.clear(cx),
                     HubEvent::Core(_) => {}
                 },
@@ -45,11 +57,24 @@ impl HostDirectory {
             hosts: Vec::new(),
             groups: Vec::new(),
             snippets: Vec::new(),
+            sessions: best_states(&Services::global(cx).core.sessions.sessions()),
             _loading: None,
             _events: events,
         };
         directory.reload(cx);
         directory
+    }
+
+    /// How the sessions of `host` look: live, busy, down, or none.
+    pub fn liveness(&self, host: HostId) -> Liveness {
+        self.sessions.get(&host).copied().unwrap_or(Liveness::None)
+    }
+
+    fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
+        let sessions = Services::global(cx).core.sessions.sessions();
+        self.sessions = best_states(&sessions);
+        cx.emit(DirectoryChanged);
+        cx.notify();
     }
 
     /// Every saved host.
@@ -118,5 +143,61 @@ impl HostDirectory {
         self.snippets.clear();
         cx.emit(DirectoryChanged);
         cx.notify();
+    }
+}
+
+/// Per host, its best session: live beats busy beats down.
+fn best_states(sessions: &[SessionInfo]) -> HashMap<HostId, Liveness> {
+    let rank = |liveness: Liveness| match liveness {
+        Liveness::Live => 3,
+        Liveness::Busy => 2,
+        Liveness::Down => 1,
+        Liveness::None => 0,
+    };
+    let mut best: HashMap<HostId, Liveness> = HashMap::new();
+    for session in sessions {
+        let state = match session.state {
+            SessionState::Connected => Liveness::Live,
+            SessionState::Disconnected { .. } => Liveness::Down,
+            SessionState::Connecting { .. }
+            | SessionState::Authenticating
+            | SessionState::Reconnecting { .. } => Liveness::Busy,
+        };
+        let entry = best.entry(session.host).or_insert(state);
+        if rank(state) > rank(*entry) {
+            *entry = state;
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moorline_api::ids::SessionId;
+
+    fn session(host: HostId, state: SessionState) -> SessionInfo {
+        SessionInfo {
+            id: SessionId::new(),
+            host,
+            state,
+            server_version: None,
+            remote_os: None,
+            connected_at: None,
+        }
+    }
+
+    #[test]
+    fn a_host_shows_its_best_session() {
+        let (web, db) = (HostId::new(), HostId::new());
+        let states = best_states(&[
+            session(web, SessionState::Reconnecting { attempt: 2 }),
+            session(web, SessionState::Connected),
+            session(db, SessionState::Disconnected { reason: None }),
+            session(db, SessionState::Authenticating),
+        ]);
+        assert_eq!(states.get(&web), Some(&Liveness::Live));
+        assert_eq!(states.get(&db), Some(&Liveness::Busy));
+        assert_eq!(states.get(&HostId::new()), None);
     }
 }

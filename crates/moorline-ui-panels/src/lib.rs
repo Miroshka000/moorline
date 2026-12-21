@@ -2,7 +2,8 @@
 //!
 //! The gpui panels of Moorline, on any `moorline_api::core::Core` (real or `fake_core()`):
 //! [`HostEditor`], [`SftpPanel`] (two [`FilePane`]s and a [`TransferQueue`]), [`ForwardsPanel`],
-//! [`DockerPanel`], [`SnippetsPanel`], [`ImportWizard`] and [`KeyManager`].
+//! [`DockerPanel`], [`LogsPanel`], [`SnippetsPanel`], [`ImportWizard`], [`KeyManager`] and
+//! [`KnownHostsPanel`].
 //!
 //! How the app uses them:
 //! 1. Enter the tokio runtime the core runs on, on the UI thread, before creating a panel
@@ -25,8 +26,10 @@ mod forwards;
 mod host_editor;
 mod import;
 mod keys;
+mod known_hosts;
 #[cfg(test)]
 mod locale_tests;
+mod logs;
 mod sftp;
 mod snippets;
 #[cfg(test)]
@@ -38,6 +41,8 @@ pub use forwards::ForwardsPanel;
 pub use host_editor::{HostEditor, HostEditorEvent};
 pub use import::{ImportEvent, ImportWizard};
 pub use keys::{KeyManager, KeyManagerEvent};
+pub use known_hosts::KnownHostsPanel;
+pub use logs::{LogSource, LogsPanel};
 pub use sftp::{
     CopyItem, CopyTarget, DraggedFiles, FilePane, FilePaneEvent, Location, SftpPanel, TransferQueue,
 };

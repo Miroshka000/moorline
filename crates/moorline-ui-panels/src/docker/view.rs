@@ -179,3 +179,9 @@ impl DockerPanel {
         }
     }
 }
+
+impl gpui::Focusable for DockerPanel {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}

@@ -27,6 +27,7 @@ impl Render for ForwardsPanel {
         };
         let add = small_button("forwards-new", t!("forwards.new").into_owned())
             .primary()
+            .debug_selector(|| "forwards-new".into())
             .tooltip(t!("forwards.new_hint").into_owned())
             .on_click(cx.listener(|this, _, window, cx| this.open_form(window, cx)));
         self.wire_actions(root, cx)

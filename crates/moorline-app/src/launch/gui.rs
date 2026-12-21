@@ -1,21 +1,19 @@
-use super::{CoreSetup, open_core};
-use crate::app_files::{AgentTokenFile, AppDirs, record_app_path};
+use super::open_core;
+use crate::app_files::AppDirs;
 use crate::approvals::{ApprovalBroker, FeedUpdate};
-use crate::bridge::{AgentBridge, HandoverOutcome, agent_bridge};
+use crate::bridge::{BridgeControl, serve_gui};
 use crate::interaction::{InteractionBroker, Question};
 use crate::prefs::Prefs;
 use crate::services::Services;
 use crate::shell::AppShell;
-use crate::terminal::bind_terminal_keys;
+use crate::theme::AppAssets;
 use crate::workspace::bind_workspace_keys;
 use gpui::{
     App, AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px,
     size,
 };
 use gpui_component::Root;
-use moorline_api::KError;
-use moorline_api::core::Core;
-use std::sync::Arc;
+use moorline_api::core::CoreConfig;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
@@ -25,53 +23,52 @@ pub const APP_IDENTITY: &str = "org.moorline.app";
 const WINDOW_SIZE: (f32, f32) = (1280., 800.);
 const MIN_WINDOW_SIZE: (f32, f32) = (720., 480.);
 
-/// The window: records `app_path`, takes the bridge socket over from a headless instance,
-/// opens the window on the core and runs until it is closed.
+/// The window: opens the core, starts the agent bridge (taking the socket over from a headless
+/// instance), opens the window and runs until it is closed.
 pub fn run_gui(dirs: AppDirs, runtime: Runtime) -> anyhow::Result<()> {
-    match record_app_path(&dirs.config_dir) {
-        Ok(exe) => tracing::debug!(path = %exe.display(), "app_path recorded"),
-        Err(error) => {
-            tracing::warn!(%error, "could not record app_path; the bridge cannot start this app")
-        }
-    }
-    let token = AgentTokenFile::new(&dirs.config_dir);
-    if let Err(error) = token.ensure() {
-        tracing::warn!(%error, "could not prepare the bridge token");
-    }
     let (approvals, feed_updates) = ApprovalBroker::new();
     let (interaction, questions) = InteractionBroker::new();
-    let setup = CoreSetup {
-        dirs: dirs.clone(),
+    let config = CoreConfig {
+        data_dir: dirs.data_dir.clone(),
+        config_dir: dirs.config_dir.clone(),
         interaction,
         approver: approvals.clone(),
         headless: false,
     };
-    let core = open_core(setup)?;
-    serve_bridge(&runtime, agent_bridge(), &core, &token);
+    let core = runtime.block_on(open_core(config))?;
+    let bridge = BridgeControl::default();
+    runtime.spawn(serve_gui(
+        core.agent.clone(),
+        dirs.config_dir.clone(),
+        bridge.clone(),
+    ));
     let handle = runtime.handle().clone();
-    // The fakes and some backends spawn tasks from the UI thread: they go to this runtime.
+    // Views hand core calls to this runtime; some backends spawn from the UI thread too.
     let entered = runtime.enter();
+    let closing = bridge.clone();
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(AppAssets)
         .run(move |cx| {
             init_ui(cx);
-            Services::install(core, handle, approvals, dirs, cx);
+            Services::install(core, handle, approvals, dirs, bridge, cx);
             Prefs::install(cx);
             open_main_window(feed_updates, questions, cx);
             cx.activate(true);
         });
+    closing.shutdown();
     drop(entered);
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
     Ok(())
 }
 
-/// Components, key bindings and the answer to a click on an approval notification.
+/// Components, the views' key bindings and the answer to a click on an approval notification.
 pub fn init_ui(cx: &mut App) {
     // Before any window or notification: Windows needs the AppUserModelID for its toasts.
     cx.set_app_identity(APP_IDENTITY, &rust_i18n::t!("app.name"));
     gpui_component::init(cx);
+    moorline_ui_term::init(cx);
+    moorline_ui_panels::init(cx);
     bind_workspace_keys(cx);
-    bind_terminal_keys(cx);
     cx.on_system_notification_response(|_, cx| {
         // The request is answered in the window, never from the notification.
         if let Some(window) = cx.windows().first() {
@@ -101,35 +98,4 @@ fn open_main_window(
         cx.new(|cx| Root::new(shell, window, cx))
     })
     .detach_and_log_err(cx);
-}
-
-/// Takes the socket over from a headless instance if one holds it, then serves agents.
-fn serve_bridge(
-    runtime: &Runtime,
-    bridge: Arc<dyn AgentBridge>,
-    core: &Core,
-    token: &AgentTokenFile,
-) {
-    let agent = core.agent.clone();
-    let token = token.path().to_owned();
-    runtime.spawn(async move {
-        match bridge.request_handover(token.clone()).await {
-            Ok(HandoverOutcome::TakenByGui) => {
-                tracing::info!("another window serves agents; this one runs without the bridge");
-                return;
-            }
-            Ok(HandoverOutcome::Accepted { in_flight }) => {
-                tracing::info!(in_flight, "a headless instance hands the bridge over");
-            }
-            Ok(HandoverOutcome::Free) => {}
-            Err(KError::Unsupported(why)) => {
-                tracing::info!(%why, "agents are not available in this build");
-                return;
-            }
-            Err(error) => tracing::warn!(%error, "handover failed; trying to serve anyway"),
-        }
-        if let Err(error) = bridge.serve(agent, token, false).await {
-            tracing::warn!(%error, "the agent bridge stopped");
-        }
-    });
 }

@@ -178,3 +178,14 @@ fn counter_ticker(cx: &mut Context<ForwardsPanel>) -> Task<()> {
         }
     })
 }
+
+impl gpui::Focusable for ForwardsPanel {
+    /// The list while it has rows (arrows, Delete), the panel otherwise (Ctrl+N, Ctrl+R).
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        if self.rows.is_empty() {
+            self.focus.clone()
+        } else {
+            self.list_focus.clone()
+        }
+    }
+}
