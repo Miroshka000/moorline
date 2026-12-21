@@ -5,7 +5,9 @@
 use super::super::*;
 use super::text;
 use moorline_api::agent::LocalPathKind;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 
 /// A Moorline config folder with its secrets, inside a temporary folder.
 struct Setup {
@@ -34,11 +36,13 @@ fn setup() -> Setup {
     }
 }
 
+#[cfg(windows)]
 fn kind(raw: &str, moorline: &MoorlinePaths) -> LocalPathKind {
     canonicalize_local(raw, moorline).unwrap().kind
 }
 
 /// `path` with `\` separators and no drive (`\Users\me\…`).
+#[cfg(windows)]
 fn below_drive(path: &Path) -> String {
     let text = text(path).replace('/', "\\");
     text.get(2..).unwrap_or(&text).to_owned()
