@@ -55,31 +55,66 @@ impl Drop for FileSlot {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use moorline_api::KResult;
-    use moorline_api::settings::Settings;
+/// The slot of one file, given back while its transfer is paused and taken again on resume.
+pub(crate) struct SlotHold {
+    slots: Arc<FileSlots>,
+    held: tokio::sync::Mutex<Option<FileSlot>>,
+}
 
+impl SlotHold {
+    pub(crate) fn new(slots: Arc<FileSlots>, slot: FileSlot) -> Self {
+        Self {
+            slots,
+            held: tokio::sync::Mutex::new(Some(slot)),
+        }
+    }
+
+    /// Returns once the file has a slot, waiting for one if it gave its slot back.
+    pub(crate) async fn ensure(&self) {
+        let mut held = self.held.lock().await;
+        if held.is_none() {
+            *held = Some(self.slots.acquire().await);
+        }
+    }
+
+    /// Gives the slot back until the next [`SlotHold::ensure`].
+    pub(crate) async fn release(&self) {
+        drop(self.held.lock().await.take());
+    }
+}
+
+/// Slots for `parallel_files` files, for tests.
+#[cfg(test)]
+pub(crate) fn fixed_slots(parallel_files: u32) -> Arc<FileSlots> {
     struct Fixed(u32);
 
     #[async_trait::async_trait]
     impl SettingsStore for Fixed {
-        fn get(&self) -> Settings {
-            Settings {
+        fn get(&self) -> moorline_api::settings::Settings {
+            moorline_api::settings::Settings {
                 transfer_parallel_files: self.0,
-                ..Settings::default()
+                ..Default::default()
             }
         }
 
-        async fn update(&self, _settings: Settings) -> KResult<()> {
+        async fn update(
+            &self,
+            _settings: moorline_api::settings::Settings,
+        ) -> moorline_api::KResult<()> {
             Ok(())
         }
     }
 
+    FileSlots::new(Arc::new(Fixed(parallel_files)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
     #[tokio::test]
     async fn at_most_the_setting_run_at_once() {
-        let slots = FileSlots::new(Arc::new(Fixed(2)));
+        let slots = fixed_slots(2);
         let a = slots.acquire().await;
         let _b = slots.acquire().await;
         let third = tokio::time::timeout(Duration::from_millis(50), slots.acquire()).await;

@@ -155,6 +155,36 @@ async fn a_hung_connection_is_left_for_a_new_one() {
 }
 
 #[tokio::test]
+async fn a_paused_transfer_lets_others_run() {
+    let settings = Settings {
+        transfer_parallel_files: 1,
+        ..Settings::default()
+    };
+    let world = World::with_settings(settings).await;
+    let big = content(24 * 1024 * 1024, 16);
+    world.server(world.a).write("/srv/big.bin", &big);
+    world.server(world.a).write("/srv/small.txt", b"small");
+    let first = spec(
+        remote(world.a, "/srv/big.bin"),
+        remote(world.b, "/srv/big.bin"),
+    );
+    let paused = world.engine.start(first).await.unwrap();
+    wait_bytes(&world, paused, 1024 * 1024).await;
+    world.engine.pause(paused).await.unwrap();
+    let second = spec(
+        remote(world.a, "/srv/small.txt"),
+        remote(world.b, "/srv/small.txt"),
+    );
+    let other = world.engine.start(second).await.unwrap();
+    let done = wait_finished(world.engine.as_ref(), other, Duration::from_secs(10)).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+    world.engine.resume(paused).await.unwrap();
+    assert_eq!(world.wait(paused).await.state, TransferState::Done);
+    let copied = world.server(world.b).read("/srv/big.bin").unwrap();
+    assert_eq!(sha256(&copied), sha256(&big));
+}
+
+#[tokio::test]
 async fn resume_trusts_the_bytes_already_in_the_part() {
     let world = World::new().await;
     let data = content(3 * 1024 * 1024, 13);

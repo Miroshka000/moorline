@@ -25,10 +25,11 @@ const TRUNCATE_TIMEOUT: Duration = Duration::from_secs(10);
 /// setuid and setgid never survive `preserve`.
 const SET_ID_BITS: u32 = 0o6000;
 
-/// Copies one planned file; returns once it is in place (or not needed).
-pub(crate) async fn copy_file(ctx: Arc<RunCtx>, item: FileItem) -> KResult<()> {
-    let mut control = ctx.control.clone();
-    control.proceed().await?;
+/// Copies one planned file; returns once it is in place (or not needed). `control` holds the
+/// file's slot.
+pub(crate) async fn copy_file(ctx: Arc<RunCtx>, item: FileItem, control: ControlRx) -> KResult<()> {
+    let file = FileRun { ctx: &ctx, control };
+    file.control.clone().proceed().await?;
     let target = match place_file(&ctx.dest, &item.dst, ctx.policy, &item.meta).await? {
         Placement::NotNeeded => {
             ctx.job.file_not_copied(item.meta.size);
@@ -37,12 +38,19 @@ pub(crate) async fn copy_file(ctx: Arc<RunCtx>, item: FileItem) -> KResult<()> {
         Placement::CopyTo(target) => target,
     };
     ctx.job.file_started(&item.src);
-    let copied = copy_to(&ctx, &item, &target).await;
+    let copied = copy_to(&file, &item, &target).await;
     ctx.job.file_finished(&item.src, copied.is_ok());
     copied
 }
 
-async fn copy_to(ctx: &RunCtx, item: &FileItem, target: &str) -> KResult<()> {
+/// A file being copied: the transfer's context and the file's own view of the controls.
+struct FileRun<'a> {
+    ctx: &'a RunCtx,
+    control: ControlRx,
+}
+
+async fn copy_to(file: &FileRun<'_>, item: &FileItem, target: &str) -> KResult<()> {
+    let ctx = file.ctx;
     let part = format!("{target}{PART_SUFFIX}");
     let start = if ctx.policy == ConflictPolicy::Resume {
         resume_offset(ctx, item, &part).await?
@@ -51,7 +59,7 @@ async fn copy_to(ctx: &RunCtx, item: &FileItem, target: &str) -> KResult<()> {
     };
     ctx.job.add_bytes(start);
     let frontier = Frontier::new(start);
-    if let Err(error) = copy_with_retries(ctx, item, &part, &frontier, start == 0).await {
+    if let Err(error) = copy_with_retries(file, item, &part, &frontier, start == 0).await {
         keep_written_prefix(&ctx.dest, &part, &frontier).await;
         return Err(error);
     }
@@ -84,16 +92,17 @@ fn is_retryable(error: &KError) -> bool {
 }
 
 async fn copy_with_retries(
-    ctx: &RunCtx,
+    file: &FileRun<'_>,
     item: &FileItem,
     part: &str,
     frontier: &Frontier,
     fresh: bool,
 ) -> KResult<()> {
-    let mut control = ctx.control.clone();
+    let ctx = file.ctx;
+    let mut control = file.control.clone();
     let mut attempt = 0;
     loop {
-        match attempt_copy(ctx, item, part, frontier, fresh && attempt == 0).await {
+        match attempt_copy(file, item, part, frontier, fresh && attempt == 0).await {
             Err(error) if is_retryable(&error) && attempt < MAX_RETRIES => {
                 attempt += 1;
                 ctx.job.sub_bytes(frontier.forget_ahead());
@@ -118,12 +127,13 @@ async fn wait_before_retry(attempt: u32, control: &mut ControlRx) -> KResult<()>
 
 /// One try: open both ends, copy from the frontier to the end, close.
 async fn attempt_copy(
-    ctx: &RunCtx,
+    file: &FileRun<'_>,
     item: &FileItem,
     part: &str,
     frontier: &Frontier,
     fresh: bool,
 ) -> KResult<()> {
+    let ctx = file.ctx;
     let lanes = ctx.lanes_for(item.meta.size);
     let source = Source::open(&ctx.source, &item.src, lanes).await?;
     let sink = match Sink::open(&ctx.dest, part, lanes, fresh).await {
@@ -136,7 +146,7 @@ async fn attempt_copy(
     let chunk = source.chunk_len().min(sink.chunk_len());
     let env = CopyEnv {
         budget: &ctx.budget,
-        control: &ctx.control,
+        control: &file.control,
         frontier,
         job: &ctx.job,
     };

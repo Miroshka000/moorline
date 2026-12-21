@@ -124,18 +124,14 @@ async fn copy_files(
     let mut control = ctx.control.clone();
     let mut tasks = JoinSet::new();
     for item in files {
-        control.proceed().await?;
         let slot = loop {
             tokio::select! {
-                slot = engine.slots.acquire() => break slot,
+                slot = control.acquire(&engine.slots) => break slot?,
                 Some(finished) = tasks.join_next(), if !tasks.is_empty() => joined(finished)?,
             }
         };
-        let ctx = Arc::clone(&ctx);
-        tasks.spawn(async move {
-            let _slot = slot;
-            copy_file(ctx, item).await
-        });
+        let file_control = ctx.control.with_slot(&engine.slots, slot);
+        tasks.spawn(copy_file(Arc::clone(&ctx), item, file_control));
     }
     while let Some(finished) = tasks.join_next().await {
         joined(finished)?;
