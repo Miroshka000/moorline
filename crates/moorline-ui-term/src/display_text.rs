@@ -2,18 +2,27 @@
 //! previews): control, bidi and zero-width characters become visible escapes, so a remote
 //! cannot hide or reorder what the user is asked about.
 
-/// Bidi controls and invisible format characters that change how text reads without showing.
+/// Bidi controls, invisible format characters, blank fillers and line separators: they change
+/// how text reads without showing (`is_control` covers none of them).
 fn is_invisible_format(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
+            | '\u{034F}'
             | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
+            | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{2069}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -65,6 +74,20 @@ mod tests {
         assert_eq!(escape_for_display("x\u{200b}y", 100), "x\\u{200b}y");
         assert_eq!(escape_for_display("\u{1b}[31m", 100), "\\u{001b}[31m");
         assert_eq!(escape_for_display("\u{9b}", 100), "\\u{009b}");
+    }
+
+    #[test]
+    fn separators_fillers_and_tags_become_visible_too() {
+        assert_eq!(
+            escape_for_display("a\u{2028}b\u{2029}", 100),
+            "a\\u{2028}b\\u{2029}"
+        );
+        assert_eq!(
+            escape_for_display("\u{3164}\u{115f}", 100),
+            "\\u{3164}\\u{115f}"
+        );
+        assert_eq!(escape_for_display("x\u{e0041}", 100), "x\\u{e0041}");
+        assert_eq!(clean_title("a\u{2028}\u{34f}\u{e007f}b"), "ab");
     }
 
     #[test]
