@@ -82,8 +82,8 @@ async fn listeners_the_policy_calls_loopback_bind_loopback_only() {
     for addr in ADDRESSES {
         for kind in [local(addr), dynamic(addr)] {
             let class = kind.class();
-            // Windows asks the user about a new program listening on every interface.
-            if cfg!(windows) && class != ToolClass::Write {
+            // Windows and macOS ask the user about a new program listening on every interface.
+            if !cfg!(target_os = "linux") && class != ToolClass::Write {
                 continue;
             }
             let spec = ForwardSpec {
@@ -113,7 +113,7 @@ async fn listeners_the_policy_calls_loopback_bind_loopback_only() {
         }
     }
     assert!(
-        cfg!(windows) || reached_from_outside > 0,
+        !cfg!(target_os = "linux") || reached_from_outside > 0,
         "a listener on every interface is reachable at {network}: the check can see it"
     );
 }

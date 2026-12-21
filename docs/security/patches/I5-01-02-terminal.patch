@@ -1,0 +1,238 @@
+diff --git a/crates/moorline-term/fuzz/src/advance.rs b/crates/moorline-term/fuzz/src/advance.rs
+index 4b7ee87..922e68a 100644
+--- a/crates/moorline-term/fuzz/src/advance.rs
++++ b/crates/moorline-term/fuzz/src/advance.rs
+@@ -25,10 +25,6 @@ const PASTE_START: &[u8] = b"\x1b[200~";
+ const PASTE_END: &[u8] = b"\x1b[201~";
+ /// Longest piece of the output that is also pasted.
+ const PASTED_BYTES: usize = 256;
+-/// Kitty graphics keys with which wezterm opens a local file or shared memory by name. Open
+-/// finding I5-01 (`docs/security/findings.md`): until the model refuses them, input holding one
+-/// is skipped, so a fuzzing run never reads or deletes files of the machine it runs on.
+-const LOCAL_MEDIUMS: [&[u8]; 3] = [b"t=f", b"t=t", b"t=s"];
+ 
+ /// Output servers print, queries included: the starting points of the fuzzer.
+ pub const SEEDS: &[&[u8]] = &[
+@@ -66,9 +62,6 @@ pub fn run(data: &[u8]) {
+         .get(usize::from(*seed))
+         .map_or_else(Vec::new, |seed| seed.to_vec());
+     output.extend_from_slice(rest);
+-    if LOCAL_MEDIUMS.iter().any(|key| contains(&output, key)) {
+-        return;
+-    }
+     let mut term = WeztermTerminal::new(screen(*shape), SCROLLBACK_LINES);
+     let chunk = usize::from(*cut % 128) + 1;
+     for piece in output.chunks(chunk) {
+diff --git a/crates/moorline-term/src/terminal/feed.rs b/crates/moorline-term/src/terminal/feed.rs
+index 40f4583..9e6bcb3 100644
+--- a/crates/moorline-term/src/terminal/feed.rs
++++ b/crates/moorline-term/src/terminal/feed.rs
+@@ -3,6 +3,7 @@
+ //! action may have produced one, so plain output never waits for wezterm's writer thread.
+ 
+ use super::command_line::guess_command;
++use super::kitty_guard;
+ use super::model::WeztermTerminal;
+ use super::viewport::oldest;
+ use moorline_api::term::{Outbound, TermEvent};
+@@ -26,6 +27,7 @@ impl WeztermTerminal {
+     pub(super) fn feed(&mut self, bytes: &[u8]) -> Outbound {
+         let mut actions = Vec::with_capacity(bytes.len() / BYTES_PER_ACTION_GUESS);
+         self.output.parse(bytes, &mut actions);
++        actions.retain(kitty_guard::allowed);
+         let replies_possible = actions.iter().any(may_reply);
+         if actions.iter().any(|action| hook(action).is_some()) {
+             self.perform_around_hooks(actions);
+diff --git a/crates/moorline-term/src/terminal/input.rs b/crates/moorline-term/src/terminal/input.rs
+index db65cc1..84578e4 100644
+--- a/crates/moorline-term/src/terminal/input.rs
++++ b/crates/moorline-term/src/terminal/input.rs
+@@ -26,7 +26,14 @@ pub(super) fn encode_key(
+ }
+ 
+ pub(super) fn encode_paste(term: &mut Terminal, replies: &Replies, text: &str) -> Outbound {
+-    if let Err(error) = term.send_paste(text) {
++    // wezterm drops paste brackets from the text in one pass, so `ESC[20` `ESC[201~` `1~` leaves
++    // an end bracket behind and the rest would run as typed: no control character but tab and
++    // line breaks goes in (security finding I5-02).
++    let text: String = text
++        .chars()
++        .filter(|&c| matches!(c, '\t' | '\n' | '\r') || !c.is_control())
++        .collect();
++    if let Err(error) = term.send_paste(&text) {
+         tracing::warn!(%error, "paste was not encoded");
+     }
+     replies.collect(term)
+diff --git a/crates/moorline-term/src/terminal/kitty_guard.rs b/crates/moorline-term/src/terminal/kitty_guard.rs
+new file mode 100644
+index 0000000..d7e46ee
+--- /dev/null
++++ b/crates/moorline-term/src/terminal/kitty_guard.rs
+@@ -0,0 +1,67 @@
++//! Kitty graphics may name a local file, a temporary file (deleted once read) or shared memory to
++//! take an image from. Over SSH the terminal runs on this machine, so those names are this
++//! machine's, chosen by whatever the server prints: such requests are dropped before wezterm sees
++//! them, and so is compressed data, which a few KiB can inflate to gigabytes before any size
++//! check. Images sent in the stream itself still work. Security finding I5-01
++//! (`docs/security/findings.md`).
++
++use termwiz::escape::Action;
++use termwiz::escape::apc::{KittyImage, KittyImageCompression, KittyImageData, KittyImageTransmit};
++
++/// Whether wezterm may apply `action`: false for a kitty image request this terminal refuses.
++pub(super) fn allowed(action: &Action) -> bool {
++    let Action::KittyImage(image) = action else {
++        return true;
++    };
++    match image.as_ref() {
++        KittyImage::TransmitData { transmit, .. }
++        | KittyImage::TransmitDataAndDisplay { transmit, .. }
++        | KittyImage::TransmitFrame { transmit, .. }
++        | KittyImage::Query { transmit } => in_stream(transmit),
++        KittyImage::Display { .. }
++        | KittyImage::Delete { .. }
++        | KittyImage::ComposeFrame { .. } => true,
++    }
++}
++
++/// The image data came in the stream, uncompressed.
++fn in_stream(transmit: &KittyImageTransmit) -> bool {
++    matches!(
++        transmit.data,
++        KittyImageData::Direct(_) | KittyImageData::DirectBin(_)
++    ) && matches!(transmit.compression, KittyImageCompression::None)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use termwiz::escape::parser::Parser;
++
++    fn actions(bytes: &[u8]) -> Vec<Action> {
++        let mut parsed = Vec::new();
++        Parser::new().parse(bytes, |action| parsed.push(action));
++        parsed
++    }
++
++    #[test]
++    fn only_uncompressed_images_in_the_stream_pass() {
++        let path = "L3RtcC94"; // "/tmp/x"
++        for refused in [
++            format!("\x1b_Ga=q,i=1,t=f;{path}\x1b\\"),
++            format!("\x1b_Ga=T,i=1,t=t,f=32,s=1,v=1;{path}\x1b\\"),
++            format!("\x1b_Ga=t,i=1,t=s;{path}\x1b\\"),
++            "\x1b_Ga=T,i=1,f=32,s=1,v=1,o=z;eJxjYGBgAAAABAAB\x1b\\".to_owned(),
++        ] {
++            let parsed = actions(refused.as_bytes());
++            assert!(!parsed.iter().all(allowed), "{refused:?}: {parsed:?}");
++        }
++        for passed in [
++            "\x1b_Ga=T,i=1,f=32,s=1,v=1;AAAA/w==\x1b\\",
++            "\x1b_Ga=q,i=1,f=24,s=1,v=1;AAAA\x1b\\",
++            "\x1b_Ga=p,i=1\x1b\\\x1b_Ga=d\x1b\\",
++            "plain text\x1b[31m",
++        ] {
++            assert!(actions(passed.as_bytes()).iter().all(allowed), "{passed:?}");
++        }
++    }
++}
+diff --git a/crates/moorline-term/src/terminal/mod.rs b/crates/moorline-term/src/terminal/mod.rs
+index e4faf4c..3c93eec 100644
+--- a/crates/moorline-term/src/terminal/mod.rs
++++ b/crates/moorline-term/src/terminal/mod.rs
+@@ -14,6 +14,7 @@ mod feed;
+ mod image_cache;
+ mod images;
+ mod input;
++mod kitty_guard;
+ mod kitty_keys;
+ mod model;
+ mod output_parser;
+diff --git a/crates/moorline-term/src/terminal/tests.rs b/crates/moorline-term/src/terminal/tests.rs
+index 1d4ca46..54da3c9 100644
+--- a/crates/moorline-term/src/terminal/tests.rs
++++ b/crates/moorline-term/src/terminal/tests.rs
+@@ -289,7 +289,7 @@ fn paste_mouse_and_focus_follow_the_modes() {
+     let press = (MouseButton::Left, MouseAction::Press);
+     assert!(t.encode_mouse(press.0, press.1, at(2, 4), NONE).is_none());
+     t.advance(b"\x1b[?2004h\x1b[?1004h\x1b[?1000h");
+-    assert_eq!(t.encode_paste("x\x1b[201~y"), b"\x1b[200~xy\x1b[201~");
++    assert_eq!(t.encode_paste("x\x1b[201~y"), b"\x1b[200~x[201~y\x1b[201~");
+     assert_eq!(t.encode_focus(true).unwrap(), b"\x1b[I");
+     assert_eq!(t.mouse_reporting(), MouseReporting::Click);
+     let x10 = t.encode_mouse(press.0, press.1, at(2, 4), NONE).unwrap();
+diff --git a/crates/moorline-term/tests/security_terminal.rs b/crates/moorline-term/tests/security_terminal.rs
+index 0901567..91c8293 100644
+--- a/crates/moorline-term/tests/security_terminal.rs
++++ b/crates/moorline-term/tests/security_terminal.rs
+@@ -3,8 +3,8 @@
+ //! - Text the server chose never comes back as input to the remote shell: no title, icon,
+ //!   clipboard, path or setting is echoed in a reply, and no reply ends a line.
+ //! - OSC 52 writes reach the view as a question; the clipboard is never read back to the server.
+-//! - Open findings are pinned by `#[should_panic]` tests that assert the safe behaviour: each
+-//!   passes while the hole is there and fails once it is fixed; then drop the attribute.
++//! - Kitty graphics never read, show or delete a file of this machine (finding I5-01), and
++//!   pasted text never ends its bracketed paste early (finding I5-02).
+ 
+ use base64::Engine;
+ use base64::engine::general_purpose::STANDARD;
+@@ -165,7 +165,6 @@ fn kitty(keys: &str, path: &str) -> Vec<u8> {
+ }
+ 
+ #[test]
+-#[should_panic(expected = "open finding I5-01")]
+ fn kitty_graphics_tell_nothing_about_local_files() {
+     let file = LocalFile::new();
+     let mut term = term();
+@@ -174,39 +173,36 @@ fn kitty_graphics_tell_nothing_about_local_files() {
+     assert_eq!(
+         existing,
+         missing,
+-        "open finding I5-01: the server learns which local files exist: {} / {}",
++        "finding I5-01: the server learns which local files exist: {} / {}",
+         shown(&existing),
+         shown(&missing)
+     );
+ }
+ 
+ #[test]
+-#[should_panic(expected = "open finding I5-01")]
+ fn kitty_graphics_never_show_a_local_file() {
+     let file = LocalFile::new();
+     let mut term = term();
+     term.advance(&kitty("a=T,i=2,t=f,f=32,s=2,v=2", &file.path));
+     assert!(
+         term.images().is_empty(),
+-        "open finding I5-01: a local file was read and drawn as an image"
++        "finding I5-01: a local file was read and drawn as an image"
+     );
+ }
+ 
+ #[test]
+-#[should_panic(expected = "open finding I5-01")]
+ fn kitty_graphics_never_delete_a_local_file() {
+     let file = LocalFile::new();
+     let mut term = term();
+     term.advance(&kitty("a=q,i=3,t=t", &file.under_tmp()));
+     assert!(
+         file.exists(),
+-        "open finding I5-01: server output deleted {}",
++        "finding I5-01: server output deleted {}",
+         file.path
+     );
+ }
+ 
+ #[test]
+-#[should_panic(expected = "open finding I5-02")]
+ fn raw_paste_text_cannot_end_bracketed_paste_early() {
+     let mut term = term();
+     term.advance(b"\x1b[?2004h");
+@@ -218,7 +214,7 @@ fn raw_paste_text_cannot_end_bracketed_paste_early() {
+         .expect("a bracketed paste");
+     assert!(
+         !contains(inner, b"\x1b[201~"),
+-        "open finding I5-02: the paste ends early and its next line runs: {}",
++        "finding I5-02: the paste ends early and its next line runs: {}",
+         shown(&bytes)
+     );
+ }

@@ -18,7 +18,8 @@ use moorline_testkit::FakeCore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Runtime;
@@ -28,6 +29,10 @@ const TOKEN: &str = "i5-fuzz-token-5a1f0c3e9b7d2468";
 /// A conversation ends once the server has been quiet this long (or has closed). Leaving then
 /// cancels the calls still running, as a bridge that goes away does.
 const QUIET: Duration = Duration::from_millis(100);
+/// Conversations one server serves before a fresh one replaces it.
+const CONVERSATIONS_PER_SERVER: u32 = 1000;
+/// How long a replaced server may take to stop its tasks.
+const RETIRE: Duration = Duration::from_secs(1);
 /// Longest conversation, however chatty the server.
 const CONVERSATION: Duration = Duration::from_secs(2);
 /// Tries to open the pipe while the server re-arms it after the last connection.
@@ -72,7 +77,7 @@ pub fn conversation(data: &[u8]) -> Vec<u8> {
         .map_or_else(Vec::new, |seed| seed.to_vec());
     wire.extend_from_slice(rest);
     parse_lines(&wire);
-    harness().converse(mode & 1 == 1, &wire)
+    with_harness(|harness| harness.converse(mode & 1 == 1, &wire))
 }
 
 /// Each line as a frame of either direction and as a call outcome.
@@ -109,21 +114,39 @@ fn round_trips<T: Serialize + DeserializeOwned>(frame: &T) {
     );
 }
 
-/// The app's server for the whole run, on a runtime of its own.
+/// The app's server, on a runtime of its own.
 struct Harness {
     runtime: Runtime,
     endpoint: IpcEndpoint,
     _dir: tempfile::TempDir,
 }
 
-fn harness() -> &'static Harness {
-    static HARNESS: OnceLock<Harness> = OnceLock::new();
-    HARNESS.get_or_init(Harness::start)
+/// Runs `f` on the current server. After [`CONVERSATIONS_PER_SERVER`] a fresh one replaces it:
+/// the fake core keeps every audit record, job and forward, so a long run would only grow.
+fn with_harness<T>(f: impl FnOnce(&Harness) -> T) -> T {
+    static HARNESS: Mutex<Option<(Harness, u32)>> = Mutex::new(None);
+    static GENERATION: AtomicU32 = AtomicU32::new(0);
+    let mut slot = HARNESS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if slot
+        .as_ref()
+        .is_none_or(|(_, served)| *served >= CONVERSATIONS_PER_SERVER)
+    {
+        if let Some((old, _)) = slot.take() {
+            old.runtime.shutdown_timeout(RETIRE);
+        }
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        *slot = Some((Harness::start(generation), 0));
+    }
+    let (harness, served) = slot.as_mut().expect("a server was just started");
+    *served += 1;
+    f(harness)
 }
 
 impl Harness {
     /// A window instance (it never hands its endpoint over) serving the fake core's agent.
-    fn start() -> Self {
+    fn start(generation: u32) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -131,7 +154,7 @@ impl Harness {
             .expect("a tokio runtime");
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::write(dir.path().join(TOKEN_FILE_NAME), TOKEN).expect("the token file");
-        let endpoint = endpoint(dir.path());
+        let endpoint = endpoint(dir.path(), generation);
         let config_dir = dir.path().to_owned();
         let bound = endpoint.clone();
         runtime.block_on(async move {
@@ -224,13 +247,16 @@ fn check_answers(hello_sent: bool, answers: &[u8]) {
 }
 
 #[cfg(unix)]
-fn endpoint(dir: &Path) -> IpcEndpoint {
+fn endpoint(dir: &Path, _generation: u32) -> IpcEndpoint {
     IpcEndpoint::at(dir.join("run").join("agent.sock"))
 }
 
 #[cfg(windows)]
-fn endpoint(_dir: &Path) -> IpcEndpoint {
-    IpcEndpoint::at(format!(r"\\.\pipe\moorline-i5-fuzz-{}", std::process::id()))
+fn endpoint(_dir: &Path, generation: u32) -> IpcEndpoint {
+    IpcEndpoint::at(format!(
+        r"\\.\pipe\moorline-i5-fuzz-{}-{generation}",
+        std::process::id()
+    ))
 }
 
 #[cfg(unix)]

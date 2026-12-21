@@ -23,6 +23,9 @@ const FENCE_PREFIX: &[u8] = "\u{FDD0}moorline-fence-".as_bytes();
 const CANARY: &[u8] = "\u{FDD0}".as_bytes();
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
+/// Chunks between two full reads of the screen (the view draws far less often than it gets
+/// output; drawing after every byte would make the fuzzer slow).
+const DRAW_EVERY: usize = 8;
 /// Longest piece of the output that is also pasted.
 const PASTED_BYTES: usize = 256;
 /// Kitty graphics keys with which wezterm opens a local file or shared memory by name. Open
@@ -71,9 +74,12 @@ pub fn run(data: &[u8]) {
     }
     let mut term = WeztermTerminal::new(screen(*shape), SCROLLBACK_LINES);
     let chunk = usize::from(*cut % 128) + 1;
-    for piece in output.chunks(chunk) {
+    for (n, piece) in output.chunks(chunk).enumerate() {
         check_reply(&term.advance(piece));
-        look(&mut term);
+        glance(&mut term);
+        if n % DRAW_EVERY == 0 {
+            look(&mut term);
+        }
     }
     poke(&mut term, *shape, &output);
 }
@@ -112,9 +118,7 @@ fn check_fence(bytes: &[u8]) {
 }
 
 /// What the view reads after every chunk.
-fn look(term: &mut WeztermTerminal) {
-    let _ = term.visible_lines();
-    let _ = term.images();
+fn glance(term: &mut WeztermTerminal) {
     let _ = term.cursor();
     let _ = term.take_damage();
     let _ = term.take_events();
@@ -122,6 +126,13 @@ fn look(term: &mut WeztermTerminal) {
     let _ = term.is_alt_screen();
     let _ = term.scrollback_len();
     let _ = term.mouse_reporting();
+}
+
+/// What the view reads to draw a frame: the whole screen and its images.
+fn look(term: &mut WeztermTerminal) {
+    glance(term);
+    let _ = term.visible_lines();
+    let _ = term.images();
 }
 
 /// The rest of what the view does with a terminal: select, search, links, zones, input, resize.

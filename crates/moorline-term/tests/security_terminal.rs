@@ -144,12 +144,14 @@ impl LocalFile {
         Self { _dir: dir, path }
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     fn exists(&self) -> bool {
         Path::new(&self.path).exists()
     }
 
     /// The same file through `/tmp/..`: wezterm deletes a `t=t` file whose name starts with
     /// `/tmp/` after reading it, without resolving `..` first.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     fn under_tmp(&self) -> String {
         let plain = self.path.strip_prefix(r"\\?\").unwrap_or(&self.path);
         let rooted = match plain.split_once(':') {
@@ -192,6 +194,9 @@ fn kitty_graphics_never_show_a_local_file() {
     );
 }
 
+// On macOS `/tmp` links to `/private/tmp`, so `/tmp/..` is `/private`: the same deletion goes
+// through `$TMPDIR` there, which this test does not build.
+#[cfg(not(target_os = "macos"))]
 #[test]
 #[should_panic(expected = "open finding I5-01")]
 fn kitty_graphics_never_delete_a_local_file() {
