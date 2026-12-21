@@ -5,7 +5,8 @@ use super::*;
 #[async_trait]
 impl RemoteFs for SftpFs {
     async fn canonicalize(&self, path: &str) -> KResult<String> {
-        self.sftp.canonicalize(path).await.map_err(error)
+        let resolved = self.sftp.canonicalize(path).await.map_err(error)?;
+        Ok(resolved.to_string_lossy().into_owned())
     }
 
     async fn home_dir(&self) -> KResult<String> {
@@ -15,7 +16,10 @@ impl RemoteFs for SftpFs {
     async fn list(&self, path: &str) -> KResult<Vec<FileEntry>> {
         let listing = self.sftp.read_dir(path).await.map_err(error)?;
         Ok(listing
-            .map(|item| entry(&join(path, &item.file_name()), &item.metadata()))
+            .map(|item| {
+                let name = item.file_name();
+                entry(&join(path, &name.to_string_lossy()), &item.metadata())
+            })
             .collect())
     }
 

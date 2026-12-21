@@ -104,7 +104,8 @@ impl SftpFs {
                 return self.sftp.remove_file(path).await.map_err(error);
             }
             for child in self.sftp.read_dir(path).await.map_err(error)? {
-                self.remove_tree(&join(path, &child.file_name())).await?;
+                let child_path = join(path, &child.file_name().to_string_lossy());
+                self.remove_tree(&child_path).await?;
             }
             self.sftp.remove_dir(path).await.map_err(error)
         })

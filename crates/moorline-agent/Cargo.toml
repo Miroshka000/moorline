@@ -27,5 +27,8 @@ thiserror.workspace = true
 moorline-testkit = { path = "../moorline-testkit" }
 tempfile.workspace = true
 # e2e only: an SFTP client over `ssh -s sftp`, until the real moorline-ssh/moorline-sftp land.
-russh-sftp.workspace = true
+# `raw-string` changes the API (names become `SftpString`) and moorline-sftp turns it on; cargo
+# unifies features across the workspace, so it is on here too and the tests build the same way
+# alone and next to moorline-sftp.
+russh-sftp = { workspace = true, features = ["raw-string"] }
 uuid.workspace = true
