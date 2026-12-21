@@ -97,6 +97,8 @@ transfers.paused: Paused
 transfers.done: Done
 transfers.failed: "Failed: %{error}"
 transfers.cancelled: Cancelled
+transfers.skipped: "Skipped %{count}: %{names}"
+transfers.skipped_more: "Skipped %{count}: %{names} and %{more} more"
 forwards.title: Port forwarding
 forwards.title_host: "Port forwarding on %{host}"
 forwards.new: New forward

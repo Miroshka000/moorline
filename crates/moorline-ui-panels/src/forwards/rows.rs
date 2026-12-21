@@ -13,6 +13,7 @@ pub struct ForwardRow {
 }
 
 impl ForwardRow {
+    /// The host the forward goes through.
     pub fn host(&self) -> HostId {
         self.spec.host
     }

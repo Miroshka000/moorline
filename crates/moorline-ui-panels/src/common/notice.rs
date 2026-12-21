@@ -5,6 +5,7 @@ use gpui::{App, IntoElement, ParentElement, SharedString, Styled};
 use gpui_component::{ActiveTheme, h_flex};
 use moorline_api::KError;
 
+/// Whether a notice reports an error or just informs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
     Info,
@@ -19,6 +20,7 @@ pub struct Notice {
 }
 
 impl Notice {
+    /// A neutral message, such as a confirmation.
     pub fn info(text: impl Into<SharedString>) -> Self {
         Self {
             kind: NoticeKind::Info,
@@ -26,10 +28,12 @@ impl Notice {
         }
     }
 
+    /// The error in the interface language.
     pub fn error(error: &KError) -> Self {
         Self::error_text(format::error(error))
     }
 
+    /// An error already put into words.
     pub fn error_text(text: impl Into<SharedString>) -> Self {
         Self {
             kind: NoticeKind::Error,
@@ -37,6 +41,7 @@ impl Notice {
         }
     }
 
+    /// One muted line, red for errors.
     pub fn render(&self, cx: &App) -> impl IntoElement + use<> {
         let color = match self.kind {
             NoticeKind::Info => cx.theme().muted_foreground,

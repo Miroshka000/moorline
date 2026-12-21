@@ -2,6 +2,7 @@
 
 use super::queue::{Control, TransferQueue};
 use super::queue_model::{is_finished, ratio};
+use super::queue_text::{detail_text, skipped_text, state_text};
 use crate::common::{element_id, format, muted, render_notice};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -111,6 +112,7 @@ impl TransferQueue {
                 )
             })
             .child(muted(detail_text(progress), cx).text_xs())
+            .children(skipped_text(progress).map(|text| muted(text, cx).text_xs().truncate()))
             .when(progress.active_files.len() > 1, |this| {
                 this.child(
                     muted(progress.active_files.join(", "), cx)
@@ -156,34 +158,5 @@ impl TransferQueue {
             Some(file) => file.clone(),
             None => t!("transfers.untitled").into_owned(),
         }
-    }
-}
-
-/// `40 MB / 200 MB · 12 MB/s · 3 of 10 files` while running, size and files otherwise.
-fn detail_text(progress: &TransferProgress) -> String {
-    let files = t!(
-        "transfers.files",
-        done = progress.files_done,
-        total = progress.files_total
-    );
-    match progress.state {
-        TransferState::Running => format!(
-            "{} / {} · {} · {files}",
-            format::bytes(progress.bytes_done),
-            format::bytes(progress.bytes_total),
-            format::speed(progress.bytes_per_sec),
-        ),
-        _ => format!("{} · {files}", format::bytes(progress.bytes_total)),
-    }
-}
-
-fn state_text(progress: &TransferProgress) -> String {
-    match &progress.state {
-        TransferState::Queued => t!("transfers.queued").into_owned(),
-        TransferState::Running => format!("{:.0}%", ratio(progress) * 100.0),
-        TransferState::Paused => t!("transfers.paused").into_owned(),
-        TransferState::Done => t!("transfers.done").into_owned(),
-        TransferState::Failed { error } => t!("transfers.failed", error = error).into_owned(),
-        TransferState::Cancelled => t!("transfers.cancelled").into_owned(),
     }
 }

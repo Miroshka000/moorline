@@ -33,6 +33,7 @@ pub struct CopyTarget {
     pub dir: String,
 }
 
+/// Why a copy cannot start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CopyProblem {
     /// Copying a folder into one of its own subfolders.

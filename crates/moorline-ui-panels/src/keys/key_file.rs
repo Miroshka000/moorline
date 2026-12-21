@@ -11,6 +11,7 @@ const OPENSSH_MAGIC: &[u8] = b"openssh-key-v1\0";
 const PPK_PREFIX: &str = "PuTTY-User-Key-File-";
 const NO_CIPHER: &[u8] = b"none";
 
+/// The file format of a private key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyFormat {
     /// `ssh-keygen`'s format since OpenSSH 7.8.
@@ -21,6 +22,7 @@ pub enum KeyFormat {
     Pem,
 }
 
+/// What a private key file shows without its passphrase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyFileInfo {
     pub format: KeyFormat,
@@ -29,6 +31,7 @@ pub struct KeyFileInfo {
     pub encrypted: bool,
 }
 
+/// Why the text is not a usable private key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyFileError {
     /// Not a private key in a format we know.

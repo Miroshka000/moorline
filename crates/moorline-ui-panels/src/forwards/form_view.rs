@@ -1,6 +1,7 @@
 //! The "new forward" form: its inputs, opening, closing and submitting it.
 
 use super::form::{DEFAULT_BIND_ADDR, ForwardField, ForwardForm, ForwardType};
+use super::start::{StartError, start_forward};
 use super::view::ForwardsPanel;
 use crate::common::{Choice, Notice, host_title, sorted_hosts};
 use gpui::{AppContext as _, Context, Entity, Window};
@@ -12,6 +13,9 @@ use moorline_api::ids::{ForwardId, HostId};
 use rust_i18n::t;
 
 pub(super) type HostSelect = SelectState<Vec<Choice<HostId>>>;
+
+/// What a submit came to once the forward was saved.
+type Started = Result<(), StartError>;
 
 /// The "new forward" form's inputs.
 pub(super) struct FormInputs {
@@ -103,12 +107,12 @@ impl ForwardsPanel {
         form.errors.clear();
         form.submitting = true;
         let (id, save) = (form.id, form.save);
-        let (store, forwards) = (self.core.hosts.clone(), self.core.forwards.clone());
+        let core = self.core.clone();
         let work = async move {
             if save {
-                store.upsert_forward(id, spec.clone()).await?;
+                core.hosts.upsert_forward(id, spec.clone()).await?;
             }
-            forwards.open(spec).await.map(drop)
+            Ok(start_forward(&core, save.then_some(id), None, spec).await)
         };
         self.runtime
             .run_in(window, cx, work, |this, result, window, cx| {
@@ -134,11 +138,16 @@ impl ForwardsPanel {
     }
 
     /// Closes the form once the forward runs; keeps it open with the error otherwise.
-    fn submitted(&mut self, result: KResult<()>, window: &mut Window, cx: &mut Context<Self>) {
-        match result {
-            Ok(()) => self.close_form(window, cx),
-            Err(error) => {
-                self.notice = Some(Notice::error(&error));
+    fn submitted(&mut self, result: KResult<Started>, window: &mut Window, cx: &mut Context<Self>) {
+        let failure = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error.notice()),
+            Err(error) => Some(Notice::error(&error)),
+        };
+        match failure {
+            None => self.close_form(window, cx),
+            Some(notice) => {
+                self.notice = Some(notice);
                 if let Some(form) = self.form.as_mut() {
                     form.submitting = false;
                 }

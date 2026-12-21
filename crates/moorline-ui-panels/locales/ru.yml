@@ -97,6 +97,8 @@ transfers.paused: На паузе
 transfers.done: Готово
 transfers.failed: "Ошибка: %{error}"
 transfers.cancelled: Отменено
+transfers.skipped: "Пропущено %{count}: %{names}"
+transfers.skipped_more: "Пропущено %{count}: %{names} и ещё %{more}"
 forwards.title: Проброс портов
 forwards.title_host: "Проброс портов: %{host}"
 forwards.new: Новый проброс

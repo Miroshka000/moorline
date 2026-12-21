@@ -9,6 +9,7 @@ mod problems;
 mod proxy;
 mod render;
 mod render_agent;
+mod render_delete;
 mod render_sections;
 mod replaced_identity;
 mod save;

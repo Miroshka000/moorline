@@ -14,11 +14,13 @@ mod pane_ops;
 mod pane_render;
 mod pane_rows;
 mod panel;
+mod panel_copy;
 mod panel_render;
 mod panel_start;
 mod queue;
 mod queue_model;
 mod queue_render;
+mod queue_text;
 mod selection;
 #[cfg(test)]
 mod tests;

@@ -2,10 +2,10 @@
 
 use super::problems::{self, Spot};
 use super::view::{HostEditor, HostEditorEvent};
-use crate::common::{confirm_row, field, header, muted, render_notice, section, small_button};
+use crate::common::{field, header, muted, render_notice, section, small_button};
 use gpui::{
-    AnyElement, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::{Input, InputState, Textarea};
@@ -159,41 +159,6 @@ impl HostEditor {
         section(t!("hosts.section_look").into_owned(), cx)
             .child(div().w(px(MEDIUM_FIELD)).child(color))
             .child(notes)
-    }
-
-    fn render_delete(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.is_new || self.base.is_none() {
-            return None;
-        }
-        let content = if self.confirm_delete {
-            confirm_row(
-                "host-delete",
-                t!("hosts.confirm_delete").into_owned(),
-                t!("common.delete").into_owned(),
-                cx.listener(|this, _, _, cx| this.delete(cx)),
-                cx.listener(|this, _, _, cx| {
-                    this.confirm_delete = false;
-                    cx.notify();
-                }),
-            )
-            .into_any_element()
-        } else {
-            small_button("host-delete", t!("hosts.delete").into_owned())
-                .ghost()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_delete = true;
-                    cx.notify();
-                }))
-                .into_any_element()
-        };
-        Some(
-            h_flex()
-                .pt_4()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(content)
-                .into_any_element(),
-        )
     }
 }
 

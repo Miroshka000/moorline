@@ -48,6 +48,7 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
+    /// Empty inputs with their placeholders.
     pub fn new<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Self {
         let mut input = |placeholder: &str| {
             let placeholder = placeholder.to_owned();

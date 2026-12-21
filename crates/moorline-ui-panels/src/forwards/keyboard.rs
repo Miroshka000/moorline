@@ -54,7 +54,7 @@ impl ForwardsPanel {
         };
         match (&row.live, row.is_running()) {
             (Some(live), true) => self.stop(live.id, cx),
-            _ => self.start(row.spec, cx),
+            _ => self.start(&row, cx),
         }
     }
 }

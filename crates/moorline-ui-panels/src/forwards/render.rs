@@ -150,10 +150,10 @@ fn toggle_button(index: usize, row: &ForwardRow, cx: &mut Context<ForwardsPanel>
         (true, Some(id)) => button("forward-stop", "forwards.stop")
             .on_click(cx.listener(move |this, _, _, cx| this.stop(id, cx))),
         _ => {
-            let spec = row.spec.clone();
+            let row = row.clone();
             button("forward-start", "forwards.start")
                 .primary()
-                .on_click(cx.listener(move |this, _, _, cx| this.start(spec.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.start(&row, cx)))
         }
     }
 }

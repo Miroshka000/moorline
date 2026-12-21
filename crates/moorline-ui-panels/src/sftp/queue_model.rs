@@ -46,10 +46,12 @@ impl TransferBook {
         }
     }
 
+    /// Names a transfer the panel started.
     pub fn set_title(&mut self, id: TransferId, title: String) {
         self.titles.insert(id, title);
     }
 
+    /// The name the panel gave the transfer, if it started it.
     pub fn title(&self, id: TransferId) -> Option<&str> {
         self.titles.get(&id).map(String::as_str)
     }
@@ -67,6 +69,7 @@ impl TransferBook {
             .filter(|row| !self.cleared.contains(&row.id))
     }
 
+    /// Whether a shown transfer is finished, so "clear finished" applies.
     pub fn has_finished(&self) -> bool {
         self.visible().any(|row| is_finished(&row.state))
     }

@@ -3,6 +3,7 @@
 use moorline_api::ids::IdentityId;
 use moorline_api::model::{ProxyServer, ProxySpec};
 
+/// How the host is reached: directly, through SOCKS5 or HTTP, or a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProxyType {
     #[default]
@@ -13,6 +14,7 @@ pub enum ProxyType {
 }
 
 impl ProxyType {
+    /// Every type, in the order the editor offers them.
     pub const ALL: [ProxyType; 4] = [Self::None, Self::Socks5, Self::Http, Self::Command];
 
     /// SOCKS5 and HTTP have an address, a port and an optional login.
@@ -21,6 +23,7 @@ impl ProxyType {
     }
 }
 
+/// A proxy field the user has to fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyProblem {
     AddressMissing,
@@ -41,6 +44,7 @@ pub struct ProxyForm {
 }
 
 impl ProxyForm {
+    /// The fields of a saved proxy; empty for `None`.
     pub fn from_spec(spec: Option<&ProxySpec>) -> Self {
         let server = |kind, server: &ProxyServer| Self {
             kind,

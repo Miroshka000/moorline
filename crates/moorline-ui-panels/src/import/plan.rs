@@ -59,12 +59,14 @@ impl ImportChoice {
         }
     }
 
+    /// Picks or drops the host at `index` of the preview.
     pub fn toggle_host(&mut self, index: usize) {
         if !self.hosts.remove(&index) {
             self.hosts.insert(index);
         }
     }
 
+    /// Picks or drops the key file at `index` of the preview.
     pub fn toggle_key_file(&mut self, index: usize) {
         if !self.key_files.remove(&index) {
             self.key_files.insert(index);
@@ -115,6 +117,7 @@ impl ImportChoice {
         host
     }
 
+    /// Paths of the picked key files.
     pub fn key_files_to_add(&self) -> Vec<String> {
         self.key_files
             .iter()

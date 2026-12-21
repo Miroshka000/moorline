@@ -12,6 +12,7 @@ pub struct Choice<T> {
 }
 
 impl<T> Choice<T> {
+    /// An option showing `title` for `value`.
     pub fn new(value: T, title: impl Into<SharedString>) -> Self {
         Self {
             value,

@@ -14,6 +14,7 @@ pub struct DragPreview {
 }
 
 impl DragPreview {
+    /// The label for `files`.
     pub fn new(files: &DraggedFiles) -> Self {
         let text = match files.items.as_slice() {
             [one] => one.name.clone(),
