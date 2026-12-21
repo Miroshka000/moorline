@@ -5,7 +5,7 @@
 любыми двумя машинами, пробросы портов, Docker и systemd, зашифрованное хранилище хостов и ключей.
 Что можно агенту, решаете вы: режим на каждый хост и подтверждения в окне приложения.
 
-Версия 0.1.0-beta: проект в разработке (раунды из `PLAN.md`), сборки не подписаны.
+Версия 0.1.0-beta.1 — первая бета: сборки не подписаны, известные ограничения — в [CHANGELOG.md](CHANGELOG.md).
 
 ## Установка
 
@@ -62,15 +62,52 @@
 | Linux, deb | `/usr/bin/moorline-mcp` |
 | Linux, AppImage | `./moorline-<версия>-linux-x86_64.AppImage --appimage-extract` распакует его в `squashfs-root/usr/bin/moorline-mcp` |
 
-Сначала один раз откройте Moorline: приложение запишет путь к себе и токен моста. Потом:
+Сначала один раз откройте Moorline и создайте хранилище: приложение запишет путь к себе (`app_path`)
+и токен моста. Если окно закрыто, мост сам запустит Moorline без окна; тогда хранилище открывается,
+только если при разблокировке была отмечена галка «Запомнить на этом устройстве», а всё, что требует
+подтверждения, отклоняется — откройте окно, и вопросы появятся в нём.
 
-- **Claude Desktop** (macOS, Windows): поставьте расширение `moorline-<версия>-<os>-<arch>.mcpb` из
-  релиза двойным щелчком или через «Настройки → Расширения → Установить расширение». Для Mac на Intel
-  расширения нет, подключите мост JSON-конфигом.
-- **Claude Code**: `claude mcp add --scope user moorline -- "<путь к moorline-mcp>"`.
+### Claude Desktop (macOS, Windows)
 
-JSON-конфиг для Claude Desktop, параметры моста и навык для модели — в
+Расширение: скачайте из релиза `moorline-<версия>-<os>-<arch>.mcpb` и откройте его двойным щелчком
+или через «Настройки → Расширения → Установить расширение». Для Mac на Intel расширения нет.
+
+Вручную: «Настройки → Разработчик → Изменить конфиг» откроет `claude_desktop_config.json`
+(`%APPDATA%\Claude\` на Windows, `~/Library/Application Support/Claude/` на macOS). Добавьте мост
+и перезапустите Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "moorline": {
+      "command": "C:\\Program Files\\Moorline\\moorline-mcp.exe"
+    }
+  }
+}
+```
+
+На macOS — `"command": "/Applications/Moorline.app/Contents/MacOS/moorline-mcp"`.
+
+### Claude Code
+
+```bash
+# Windows (PowerShell)
+claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.exe"
+# macOS
+claude mcp add --scope user moorline -- /Applications/Moorline.app/Contents/MacOS/moorline-mcp
+# Linux, deb
+claude mcp add --scope user moorline -- /usr/bin/moorline-mcp
+
+claude mcp list        # moorline: ✓ Connected
+```
+
+Навык для модели (как работать с инструментами): скопируйте `packaging/skill` в
+`~/.claude/skills/moorline/`. Параметры моста, логи и навык для Claude Desktop — в
 [packaging/mcpb/README.md](packaging/mcpb/README.md).
+
+Проверка: попросите Claude «покажи мои хосты в moorline». Действие, которое требует подтверждения,
+появится карточкой в ленте окна Moorline; режим агента для хоста меняется на его вкладке или
+по Ctrl/Cmd+Shift+A.
 
 ## Сборка из исходников
 
