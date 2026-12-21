@@ -34,40 +34,44 @@ async fn fetch_page(port: u16) -> std::io::Result<String> {
     Ok(page)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs testenv"]
-async fn an_agent_forward_serves_nginx_and_closes() {
-    let e2e = E2e::start(ScriptedApprover::denying()).await;
+/// A `-L` on loopback to nginx: listed with the agent's name and its TTL, serves the page;
+/// returns its id and port.
+async fn a_local_forward_serves_nginx(e2e: &E2e) -> (Value, u16) {
     let local = json!({"type": "local", "bind_addr": "127.0.0.1", "bind_port": 0, "target_host": NGINX_HOST, "target_port": NGINX_PORT});
     let open = json!({"host": TARGET_A, "kind": local, "ttl_minutes": 5});
     let id = e2e.call(ToolName::ForwardOpen, open).await.unwrap();
-    let info = listed(&e2e, &id).await.expect("the forward is listed");
+    let info = listed(e2e, &id).await.expect("the forward is listed");
     assert_eq!(info["spec"]["created_by"], CLIENT, "{info}");
     assert!(info["spec"]["expires_at"].is_string(), "{info}");
     assert_eq!(info["state"]["state"], "listening", "{info}");
     let port = u16::try_from(info["state"]["bound_port"].as_u64().unwrap()).unwrap();
     let page = fetch_page(port).await.unwrap();
     assert!(page.contains(NGINX_MARKER), "{page}");
+    (id, port)
+}
 
+async fn closing_it_stops_the_listener(e2e: &E2e, id: &Value, port: u16) {
     e2e.call(ToolName::ForwardClose, json!({"forward": id}))
         .await
         .unwrap();
-    let after = listed(&e2e, &id).await;
-    assert!(
-        after
-            .as_ref()
-            .is_none_or(|info| info["state"]["state"] == "stopped"),
-        "{after:?}"
-    );
+    let after = listed(e2e, id).await;
+    let stopped = after
+        .as_ref()
+        .is_none_or(|info| info["state"]["state"] == "stopped");
+    assert!(stopped, "{after:?}");
     assert!(fetch_page(port).await.is_err(), "the listener is gone");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs testenv"]
+async fn an_agent_forward_serves_nginx_and_closes() {
+    let e2e = E2e::start(ScriptedApprover::denying()).await;
+    let (id, port) = a_local_forward_serves_nginx(&e2e).await;
+    closing_it_stops_the_listener(&e2e, &id, port).await;
 
     let remote = json!({"type": "remote", "bind_addr": "127.0.0.1", "bind_port": 0, "target_host": "127.0.0.1", "target_port": 9});
-    let refused = e2e
-        .call(
-            ToolName::ForwardOpen,
-            json!({"host": TARGET_A, "kind": remote}),
-        )
-        .await;
+    let open = json!({"host": TARGET_A, "kind": remote});
+    let refused = e2e.call(ToolName::ForwardOpen, open).await;
     assert!(matches!(refused, Err(KError::UserDenied)), "{refused:?}");
     let asked = e2e.approver.requests();
     assert_eq!(asked.len(), 1, "only the -R asked: {asked:?}");
