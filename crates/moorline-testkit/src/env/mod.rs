@@ -7,6 +7,7 @@
 mod control;
 mod keys;
 
+pub use control::Netem;
 pub use keys::TestKey;
 
 use crate::fixtures::new_host;

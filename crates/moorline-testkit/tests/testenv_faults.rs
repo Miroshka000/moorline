@@ -20,15 +20,32 @@ async fn banner_time(env: &TestEnv, server: Server) -> Duration {
 #[ignore = "needs testenv"]
 async fn netem_delays_a_server_until_cleared() {
     let env = TestEnv::from_env();
-    env.set_netem(Server::TargetB, "delay 100ms").await.unwrap();
+    let netem = env.netem(Server::TargetB, "delay 100ms").await.unwrap();
     let delayed = banner_time(&env, Server::TargetB).await;
-    env.clear_netem(Server::TargetB).await.unwrap();
+    netem.off().await.unwrap();
     let cleared = banner_time(&env, Server::TargetB).await;
     assert!(
         delayed >= Duration::from_millis(150),
         "delayed: {delayed:?}"
     );
     assert!(cleared < Duration::from_millis(150), "cleared: {cleared:?}");
+
+    // A test that panics with the guard alive leaves no delay behind.
+    let panicking_env = env.clone();
+    let panicked = tokio::spawn(async move {
+        let _netem = panicking_env
+            .netem(Server::TargetB, "delay 100ms")
+            .await
+            .unwrap();
+        panic!("a failed measurement");
+    })
+    .await;
+    assert!(panicked.is_err_and(|e| e.is_panic()));
+    let after_panic = banner_time(&env, Server::TargetB).await;
+    assert!(
+        after_panic < Duration::from_millis(150),
+        "after a panic: {after_panic:?}"
+    );
 }
 
 #[tokio::test]
