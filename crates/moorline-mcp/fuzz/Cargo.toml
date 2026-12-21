@@ -1,0 +1,31 @@
+[package]
+name = "moorline-mcp-fuzz"
+description = "cargo-fuzz targets of moorline-mcp: bytes from anyone who reaches the app's agent socket."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+moorline-api = { path = "../../moorline-api" }
+moorline-mcp = { path = ".." }
+moorline-testkit = { path = "../../moorline-testkit" }
+serde = "1"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+
+[[bin]]
+name = "ipc_frames"
+path = "fuzz_targets/ipc_frames.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: cargo-fuzz builds it with sanitizer flags, apart from the Moorline workspace.
+[workspace]
+members = ["."]

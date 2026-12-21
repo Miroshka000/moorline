@@ -1,0 +1,26 @@
+[package]
+name = "moorline-term-fuzz"
+description = "cargo-fuzz targets of moorline-term: server output through TerminalModel::advance."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+moorline-api = { path = "../../moorline-api" }
+moorline-term = { path = ".." }
+
+[[bin]]
+name = "advance"
+path = "fuzz_targets/advance.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: cargo-fuzz builds it with sanitizer flags, apart from the Moorline workspace.
+[workspace]
+members = ["."]
