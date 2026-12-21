@@ -51,7 +51,13 @@ impl FakeAgentService {
             .await?;
         let plan = CallPlan::new(ToolName::ForwardOpen, &subject);
         let plan = self
-            .on_host(plan, &host, req.kind.class(), RemoteSubject::Name(subject))
+            .on_host(
+                cx,
+                plan,
+                &host,
+                req.kind.class(),
+                RemoteSubject::Name(subject),
+            )
             .await?;
         let pass = self.gate.authorize(cx, &plan).await?;
         let minutes = req.ttl_minutes.clamp(1, MAX_FORWARD_TTL_MINUTES);
@@ -68,8 +74,9 @@ impl FakeAgentService {
     }
 
     pub(super) async fn list_forwards(&self, cx: &CallContext) -> KResult<Vec<ForwardInfo>> {
-        let hidden = self.hidden_hosts().await?;
         let plan = CallPlan::new(ToolName::ForwardList, "");
+        let hidden = self.hidden_hosts().await;
+        let hidden = self.gate.audited(cx, &plan, hidden).await?;
         let visible = self
             .gate
             .deps
@@ -90,13 +97,16 @@ impl FakeAgentService {
     ) -> KResult<()> {
         let id = req.forward;
         let plan = CallPlan::new(ToolName::ForwardClose, id.to_string());
-        let info = match self.own_forward(cx, id).await? {
+        let own = self.own_forward(cx, id).await;
+        let info = match self.gate.audited(cx, &plan, own).await? {
             Ok(info) => info,
             Err((outcome, error)) => return self.gate.refuse(cx, &plan, outcome, error).await,
         };
-        let host = self.gate.deps.hosts.host(info.spec.host).await?;
+        let host = self.gate.deps.hosts.host(info.spec.host).await;
+        let host = self.gate.audited(cx, &plan, host).await?;
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &host,
                 ToolClass::Write,
@@ -139,8 +149,9 @@ impl FakeAgentService {
         cx: &CallContext,
         req: AuditTailReq,
     ) -> KResult<Vec<AuditEntry>> {
-        let hidden = self.hidden_hosts().await?;
         let plan = CallPlan::new(ToolName::AuditTail, req.limit.to_string());
+        let hidden = self.hidden_hosts().await;
+        let hidden = self.gate.audited(cx, &plan, hidden).await?;
         let result = self
             .gate
             .deps

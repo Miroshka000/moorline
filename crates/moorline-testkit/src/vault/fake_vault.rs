@@ -43,7 +43,7 @@ impl FakeVault {
         let state = self.gate.state();
         match &state.master {
             None => Err(KError::Invalid("the vault is not initialized".into())),
-            Some(expected) if expected == master.expose() => Ok(()),
+            Some(expected) if expected.expose() == master.expose() => Ok(()),
             Some(_) => Err(KError::AuthFailed("wrong master password".into())),
         }
     }
@@ -61,7 +61,7 @@ impl Vault for FakeVault {
             if state.master.is_some() {
                 return Err(KError::Invalid("the vault already exists".into()));
             }
-            state.master = Some(master.expose().to_owned());
+            state.master = Some(master);
         }
         self.open(remember_on_device);
         Ok(())
@@ -96,7 +96,7 @@ impl Vault for FakeVault {
     async fn change_master(&self, old: Secret, new: Secret) -> KResult<()> {
         self.gate.check()?;
         self.check_master(&old)?;
-        self.gate.state().master = Some(new.expose().to_owned());
+        self.gate.state().master = Some(new);
         Ok(())
     }
 }

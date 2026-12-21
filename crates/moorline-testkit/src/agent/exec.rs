@@ -36,7 +36,9 @@ impl FakeAgentService {
             .await?;
         let subject = RemoteSubject::Command(req.command.clone());
         let plan = CallPlan::new(ToolName::Exec, &req.command);
-        let plan = self.on_host(plan, &host, exec_class(&req), subject).await?;
+        let plan = self
+            .on_host(cx, plan, &host, exec_class(&req), subject)
+            .await?;
         let pass = self.gate.authorize(cx, &plan).await?;
         let result = self.exec_on(cx, &host, req).await;
         self.gate.finish(cx, &plan, pass, result).await

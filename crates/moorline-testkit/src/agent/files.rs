@@ -35,6 +35,7 @@ impl FakeAgentService {
         let plan = CallPlan::new(ToolName::FsList, &path);
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &host,
                 ToolClass::Read,
@@ -79,6 +80,7 @@ impl FakeAgentService {
         let plan = CallPlan::new(ToolName::FsRead, &path);
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &host,
                 ToolClass::Read,
@@ -103,7 +105,13 @@ impl FakeAgentService {
             .await?;
         let plan = CallPlan::new(ToolName::FsWrite, &args);
         let plan = self
-            .on_host(plan, &host, req.class(), RemoteSubject::Path(path.clone()))
+            .on_host(
+                cx,
+                plan,
+                &host,
+                req.class(),
+                RemoteSubject::Path(path.clone()),
+            )
             .await?;
         let pass = self.gate.authorize(cx, &plan).await?;
         let result = async {
@@ -143,8 +151,9 @@ impl FakeAgentService {
         let host = self
             .resolve_audited(cx, ToolName::FsOp, &req.host, &args)
             .await?;
-        let fs = self.remote_fs(cx, &host).await?;
         let mut plan = CallPlan::new(ToolName::FsOp, &args);
+        let fs = self.remote_fs(cx, &host).await;
+        let fs = self.gate.audited(cx, &plan, fs).await?;
         let mut class = req.op.class();
         let paths: Vec<String> = match &req.op {
             FsOp::Rename { from, to } => {
@@ -164,7 +173,7 @@ impl FakeAgentService {
         };
         for path in paths {
             plan = self
-                .on_host(plan, &host, class, RemoteSubject::Path(path))
+                .on_host(cx, plan, &host, class, RemoteSubject::Path(path))
                 .await?;
         }
         let pass = self.gate.authorize(cx, &plan).await?;

@@ -44,7 +44,9 @@ impl FakeAgentService {
             .resolve_audited(cx, call.tool, call.host, &call.args)
             .await?;
         let plan = CallPlan::new(call.tool, &call.args);
-        let plan = self.on_host(plan, &host, call.class, call.subject).await?;
+        let plan = self
+            .on_host(cx, plan, &host, call.class, call.subject)
+            .await?;
         let pass = self.gate.authorize(cx, &plan).await?;
         // Like the real tools, the work happens over a session to the host.
         let result = match self.session(cx, host.id).await {

@@ -119,6 +119,7 @@ impl FakeAgentService {
         let plan = CallPlan::new(tool, &args);
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &from,
                 ToolClass::Read,
@@ -127,6 +128,7 @@ impl FakeAgentService {
             .await?;
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &to,
                 ToolClass::Write,

@@ -160,6 +160,7 @@ impl FakeAgentService {
         let plan = super::plan::CallPlan::new(ToolName::Logs, path);
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &host,
                 ToolClass::Read,

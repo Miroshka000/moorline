@@ -103,9 +103,9 @@ async fn settle(
                 .await
         }
         Some(decision) => {
-            keep_grants(gate, cx, grants, decision).await?;
             resolved(events, id, ApprovalOutcome::Approved);
-            Ok(())
+            let kept = keep_grants(gate, cx, grants, decision).await;
+            gate.audited(cx, plan, kept).await
         }
     }
 }

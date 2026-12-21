@@ -41,9 +41,13 @@ mod remote_fs_changes;
 mod session_exec;
 pub mod session_manager;
 mod transfer_checks;
+mod transfer_control;
 mod transfer_engine;
 mod transfer_wait;
 mod vault;
+
+#[cfg(test)]
+mod event_rate_tests;
 
 pub use audit_log::{AuditTamper, audit_log};
 pub use forward_manager::{ForwardFixture, forward_manager};

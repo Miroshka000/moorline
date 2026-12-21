@@ -74,15 +74,18 @@ impl FakeAgentService {
         })
     }
 
-    /// One remote part on `host`.
+    /// One remote part on `host`; a failure to read the facts is audited.
     pub(super) async fn on_host(
         &self,
+        cx: &CallContext,
         plan: CallPlan,
         host: &Host,
         class: ToolClass,
         subject: RemoteSubject,
     ) -> KResult<CallPlan> {
-        Ok(plan.remote(host, self.facts(host).await?, class, subject))
+        let facts = self.facts(host).await;
+        let facts = self.gate.audited(cx, &plan, facts).await?;
+        Ok(plan.remote(host, facts, class, subject))
     }
 
     /// A session to `host`, shared with the UI, opened on behalf of the calling client.
@@ -137,6 +140,7 @@ impl FakeAgentService {
         let plan = CallPlan::new(ToolName::HostStatus, &host.label);
         let plan = self
             .on_host(
+                cx,
                 plan,
                 &host,
                 ToolClass::Read,
