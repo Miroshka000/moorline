@@ -4,7 +4,7 @@
 //!   or frame quotes a token a bridge presented;
 //! - the MCP client name, which a bridge reports about itself, reaches calls and the audit log
 //!   without control, bidi or zero-width characters;
-//! - `Debug` of a `Hello` frame keeps the token out (open finding I5-06, pinned below).
+//! - `Debug` of a `Hello` frame keeps the token out (finding I5-06, fixed in `moorline-api`).
 
 mod common;
 #[path = "../../moorline-agent/tests/security_support/log_capture.rs"]
@@ -99,7 +99,6 @@ async fn a_client_name_reaches_audit_without_controls_bidi_or_zero_width() {
 }
 
 #[test]
-#[should_panic(expected = "open finding I5-06")]
 fn a_hello_frame_prints_without_its_token() {
     let token = "i5-token-in-a-debug-print";
     let hello = Hello {
@@ -111,6 +110,6 @@ fn a_hello_frame_prints_without_its_token() {
     let printed = format!("{hello:?} {:?}", ClientFrame::Hello(hello.clone()));
     assert!(
         !printed.contains(token),
-        "open finding I5-06: `Debug` of a Hello frame prints the bridge token: {printed}"
+        "I5-06: `Debug` of a Hello frame prints the bridge token: {printed}"
     );
 }

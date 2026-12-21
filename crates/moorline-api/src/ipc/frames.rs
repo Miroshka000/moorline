@@ -1,13 +1,25 @@
 use crate::agent::ToolInfo;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// `Debug` hides `token`, so a `?frame` in a log line never leaks it (security finding I5-06).
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
     pub token: String,
     /// MCP `clientInfo.name` relayed by the bridge, e.g. "claude-ai" / "claude-code".
     pub client: String,
     pub bridge_version: String,
+}
+
+impl std::fmt::Debug for Hello {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hello")
+            .field("protocol", &self.protocol)
+            .field("token", &"***")
+            .field("client", &self.client)
+            .field("bridge_version", &self.bridge_version)
+            .finish()
+    }
 }
 
 /// Frames from the bridge to the app.
@@ -88,6 +100,19 @@ mod tests {
         let value = serde_json::to_value(frame).unwrap();
         assert_eq!(serde_json::to_value(&back).unwrap(), value);
         value
+    }
+
+    #[test]
+    fn debug_of_a_hello_hides_the_token() {
+        let hello = Hello {
+            protocol: 1,
+            token: "secret-bridge-token".into(),
+            client: "claude-code".into(),
+            bridge_version: "0".into(),
+        };
+        let printed = format!("{hello:?} {:?}", ClientFrame::Hello(hello.clone()));
+        assert!(!printed.contains("secret-bridge-token"), "{printed}");
+        assert!(printed.contains("claude-code"), "{printed}");
     }
 
     #[test]

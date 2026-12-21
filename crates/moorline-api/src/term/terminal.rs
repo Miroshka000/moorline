@@ -30,6 +30,8 @@ pub trait TerminalModel: Send + 'static {
 
     // --- input encoding (respects DECCKM, kitty keyboard protocol, bracketed paste, mouse modes) ---
     fn encode_key(&self, key: &Key, mods: Modifiers) -> Outbound;
+    /// Drops control characters but tab, CR and LF, so pasted text never ends bracketed paste
+    /// early (security finding I5-02).
     fn encode_paste(&self, text: &str) -> Outbound;
     fn encode_mouse(
         &self,
