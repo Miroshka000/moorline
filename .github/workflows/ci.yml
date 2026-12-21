@@ -30,8 +30,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Rust toolchain from rust-toolchain.toml
         # rustup >= 1.28 installs what rust-toolchain.toml names; older ones do it on first use.
         run: rustup toolchain install || rustup show
@@ -42,22 +45,47 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config \
             libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev \
             libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev
-      - name: aws-lc-sys without NASM (prebuilt objects)
+      - name: Metal toolchain for the gpui shaders (Xcode 26 downloads it separately)
+        if: runner.os == 'macOS'
+        run: xcrun -sdk macosx metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: aws-lc-sys without NASM (prebuilt objects; release.yml assembles them with NASM)
         if: runner.os == 'Windows'
         shell: bash
         run: echo "AWS_LC_SYS_PREBUILT_NASM=1" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # Every crate and every test binary, not only up to the first failure.
+      - run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  lint:
+    name: workflows and shell scripts
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint (it also runs shellcheck over every `run:`)
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+      - name: shellcheck
+        run: >-
+          git ls-files -z '*.sh' 'testenv/sshd/bin/*' |
+          xargs -0 -r docker run --rm -v "$PWD:/mnt" -w /mnt
+          koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 
   deny:
     name: licenses and sources
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
           command-arguments: licenses sources
@@ -68,18 +96,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Rust toolchain from rust-toolchain.toml
         # rustup >= 1.28 installs what rust-toolchain.toml names; older ones do it on first use.
         run: rustup toolchain install || rustup show
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: e2e
       - name: Start testenv
         run: docker compose -f testenv/docker-compose.yml up -d --build --wait
       - name: e2e tests (#[ignore = "needs testenv"]), non-UI crates
         run: >-
-          cargo test --workspace
+          cargo test --workspace --locked --no-fail-fast
           --exclude moorline-app --exclude moorline-ui-term --exclude moorline-ui-panels
           -- --ignored
       - name: testenv logs
@@ -95,7 +125,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Nightly toolchain and cargo-fuzz
         run: |
           rustup toolchain install nightly --profile minimal

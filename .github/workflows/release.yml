@@ -1,0 +1,213 @@
+# Installers for every OS, made by packaging/package.sh with cargo-packager:
+#   Linux    .deb and .AppImage, built on Ubuntu 22.04 (they need glibc 2.35 or newer)
+#   macOS    .dmg for Apple Silicon and for Intel, signed ad hoc (not notarized)
+#   Windows  .msi; aws-lc is assembled with NASM, not taken from prebuilt objects
+# and the Claude Desktop extension (.mcpb, packaging/mcpb/build.sh) for Apple Silicon and Windows.
+# Each file is an artifact of the run that downloads as it is, without a zip around it.
+# A v* tag also collects them with SHA256SUMS into a draft release for a person to publish.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "packaging/**"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  # A tag build becomes a release: never stop it halfway.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PACKAGER_VERSION: "0.11.8"
+  CARGO_ABOUT_VERSION: "0.9.3"
+  RETENTION_DAYS: 30
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    name: package (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            formats: deb appimage
+            mcpb: false
+          - name: macos-arm64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            formats: dmg
+            mcpb: true
+          # Cross-built on the Apple Silicon runner.
+          - name: macos-x86_64
+            runner: macos-latest
+            target: x86_64-apple-darwin
+            formats: dmg
+            mcpb: false
+          - name: windows-x86_64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            formats: msi
+            mcpb: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    env:
+      TARGET: ${{ matrix.target }}
+      FORMATS: ${{ matrix.formats }}
+      # macOS only; the same floor as LSMinimumSystemVersion in packaging/package.sh.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain from rust-toolchain.toml, and the target
+        # rustup >= 1.28 installs what rust-toolchain.toml names; older ones do it on first use.
+        run: |
+          rustup toolchain install || rustup show
+          rustup target add "$TARGET"
+      - name: The tag names the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(cargo pkgid -p moorline-app | sed 's/.*[#@]//')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but moorline-app is $version"
+            exit 1
+          fi
+      - name: gpui system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev \
+            libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev
+      - name: Metal toolchain for the gpui shaders (Xcode 26 downloads it separately)
+        if: runner.os == 'macOS'
+        run: xcrun -sdk macosx metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: NASM for aws-lc
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      # A tag is built from scratch, so a cache written by another ref cannot reach a release.
+      # Release caches are big: only main saves them, pull requests reuse main's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3 # zizmor: ignore[cache-poisoning]
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: cargo-packager and cargo-about (third-party notices)
+        run: |
+          cargo install cargo-packager --version "$CARGO_PACKAGER_VERSION" --locked
+          cargo install cargo-about --version "$CARGO_ABOUT_VERSION" --locked --features cli
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET" -p moorline-app -p moorline-mcp
+      - name: Package
+        # Each upload below takes exactly one file, so nothing older may be left in these folders.
+        run: |
+          rm -rf target/packages target/mcpb
+          for format in $FORMATS; do
+            sh packaging/package.sh --format "$format" --target "$TARGET"
+          done
+      - name: Claude Desktop extension
+        if: matrix.mcpb
+        run: sh packaging/mcpb/build.sh
+      # upload-artifact without an archive takes one file per step.
+      - name: Upload the .deb
+        if: contains(matrix.formats, 'deb')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/packages/*.deb
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+      - name: Upload the .AppImage
+        if: contains(matrix.formats, 'appimage')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/packages/*.AppImage
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+      - name: Upload the .dmg
+        if: contains(matrix.formats, 'dmg')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/packages/*.dmg
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+      - name: Upload the .msi
+        if: contains(matrix.formats, 'msi')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/packages/*.msi
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+      - name: Upload the .mcpb
+        if: matrix.mcpb
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/mcpb/*.mcpb
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ env.RETENTION_DAYS }}
+
+  release:
+    name: draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the draft release and upload its files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: moorline-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            # A published release keeps the files people downloaded and checked against SHA256SUMS.
+            if [ "$draft" != true ]; then
+              echo "::error::release $TAG is already published; its files stay as they are"
+              exit 1
+            fi
+            # A re-run refreshes the files of the draft made before.
+            gh release upload "$TAG" dist/* --clobber
+            exit 0
+          fi
+          flags=(--draft --verify-tag --generate-notes --title "Moorline ${TAG#v}")
+          # v0.1.0-beta.1 and the like are pre-releases.
+          if [[ $TAG == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" "${flags[@]}" dist/*

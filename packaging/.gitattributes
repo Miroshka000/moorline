@@ -1,0 +1,9 @@
+# Scripts run in sh, on Windows too (Git Bash, GitHub runners): keep LF even with
+# core.autocrlf=true. Templates and plists go into packages as they are.
+*.sh text eol=lf
+*.py text eol=lf
+*.hbs text eol=lf
+*.plist text eol=lf
+*.png binary
+*.ico binary
+*.icns binary
