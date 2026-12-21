@@ -52,7 +52,10 @@ fn listen(endpoint: &IpcEndpoint, tools: Value) -> JoinHandle<()> {
         loop {
             server.connect().await.unwrap();
             let next = ServerOptions::new().create(&name).unwrap();
-            tokio::spawn(converse(std::mem::replace(&mut server, next), tools.clone()));
+            tokio::spawn(converse(
+                std::mem::replace(&mut server, next),
+                tools.clone(),
+            ));
         }
     })
 }
@@ -63,7 +66,9 @@ async fn converse(stream: impl AsyncRead + AsyncWrite, tools: Value) {
     while let Ok(Some(line)) = lines.next_line().await {
         let frame: Value = serde_json::from_str(&line).unwrap();
         let answer = match frame["type"].as_str() {
-            Some("hello") => json!({"type": "hello_ok", "app_version": "scripted", "headless": false}),
+            Some("hello") => {
+                json!({"type": "hello_ok", "app_version": "scripted", "headless": false})
+            }
             Some("list_tools") => json!({"type": "tools", "id": frame["id"], "tools": tools}),
             other => panic!("the scripted app has no answer to {other:?}"),
         };

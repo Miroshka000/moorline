@@ -95,7 +95,7 @@ impl<W: AsyncWrite + Unpin> FrameWriter<W> {
         let mut line = Zeroizing::new(Vec::with_capacity(size.0 + 1));
         serde_json::to_writer(&mut *line, frame)?;
         line.push(b'\n');
-        self.lines.flush().await?;
+        SinkExt::<String>::flush(&mut self.lines).await?;
         let connection = self.lines.get_mut();
         connection.write_all(&line).await?;
         connection.flush().await?;

@@ -82,7 +82,10 @@ async fn converse(stream: ServerStream, greeting: Greeting, outcomes: Vec<Outcom
     let mut lines = BufReader::new(read).lines();
     let mut send = async |frame: ServerFrame| {
         let line = serde_json::to_string(&frame).unwrap();
-        write.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
     };
     lines.next_line().await.unwrap().expect("Hello");
     let headless = match greeting {

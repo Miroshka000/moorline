@@ -142,11 +142,21 @@ async fn the_listed_tools_are_the_ones_the_app_sent() {
     let tools = bridge.client.list_all_tools().await.unwrap();
     let listed: Vec<_> = tools
         .iter()
-        .map(|tool| (tool.name.to_string(), tool.description.as_deref().map(str::to_owned)))
+        .map(|tool| {
+            (
+                tool.name.to_string(),
+                tool.description.as_deref().map(str::to_owned),
+            )
+        })
         .collect();
     let sent: Vec<_> = catalog
         .iter()
-        .map(|info| (info.name.as_str().to_owned(), Some(info.description.clone())))
+        .map(|info| {
+            (
+                info.name.as_str().to_owned(),
+                Some(info.description.clone()),
+            )
+        })
         .collect();
     assert_eq!(listed, sent);
     bridge.stop().await;

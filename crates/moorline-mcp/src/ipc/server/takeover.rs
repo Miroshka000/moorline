@@ -3,10 +3,10 @@
 //! never takes over from anyone.
 
 use super::config::IpcServerConfig;
-use crate::ipc::{HANDOVER_PATIENCE, IpcEndpoint};
 use crate::ipc::client::{ClientIdentity, IpcClient};
 use crate::ipc::refusals::hello_retryable;
 use crate::ipc::transport::{self, Listener, TransportError};
+use crate::ipc::{HANDOVER_PATIENCE, IpcEndpoint};
 use moorline_api::{KError, KResult};
 use std::io;
 use std::time::Duration;

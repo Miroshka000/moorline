@@ -31,7 +31,9 @@ struct EditedMeanwhile {
 impl EditedMeanwhile {
     async fn user_edits_first(&self) -> KResult<()> {
         if !self.edited.swap(true, Ordering::SeqCst) {
-            self.inner.update_agent_settings(Box::new(users_edit)).await?;
+            self.inner
+                .update_agent_settings(Box::new(users_edit))
+                .await?;
         }
         Ok(())
     }

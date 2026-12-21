@@ -178,7 +178,10 @@ mod tests {
             refused.unwrap_err().to_string(),
             "invalid input: fs_read: path must be absolute"
         );
-        let unrelated = said_once(ToolName::FsRead, KError::Invalid("x: invalid input: y".into()));
+        let unrelated = said_once(
+            ToolName::FsRead,
+            KError::Invalid("x: invalid input: y".into()),
+        );
         assert_eq!(unrelated.to_string(), "invalid input: x: invalid input: y");
     }
 
