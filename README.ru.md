@@ -1,82 +1,118 @@
-# Moorline
+<p align="center">
+  <img src="docs/assets/banner.ru.png" alt="Moorline: SSH и SFTP для вас и ваших ИИ-агентов" width="100%">
+</p>
 
-[English](README.md) · Русский
+<p align="center">
+  <a href="https://github.com/Miroshka000/moorline/actions/workflows/ci.yml"><img src="https://github.com/Miroshka000/moorline/actions/workflows/ci.yml/badge.svg" alt="Состояние CI"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0B63EC" alt="Windows 10 и 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0B63EC" alt="Лицензия GPL-3.0"></a>
+</p>
 
-Нативный SSH/SFTP-клиент на Rust (gpui) со встроенным MCP: ИИ-агенты (Claude Desktop, Claude Code)
-работают с серверами через инструменты, а не через сырой терминал. Терминалы, передача файлов между
-любыми двумя машинами, пробросы портов, Docker и systemd, зашифрованное хранилище хостов и ключей.
-Что можно агенту, решаете вы: режим на каждый хост и подтверждения в окне приложения.
+<p align="center"><a href="README.md">English</a> · Русский</p>
 
-Версия 0.1.0-beta.1 — первая бета: сборки не подписаны, известные ограничения — в [CHANGELOG.md](CHANGELOG.md).
+⛵ **Moorline** — нативный SSH- и SFTP-клиент на Rust. Для вас это терминал, файловый менеджер и сейф
+для ключей. Для Claude это набор инструментов: агент читает логи, правит конфиги и перезапускает
+сервисы на сохранённых хостах в тех пределах, которые вы задали каждому. Ваших паролей и ключей он
+не видит.
+
+> [!NOTE]
+> Это первая бета, 0.1.0-beta.1. Пока собирается только установщик для Windows, и он ещё не
+> подписан. Известные ограничения — в [списке изменений](CHANGELOG.md).
+
+## Что умеет
+
+- 🖥️ **Терминал.** Вкладки и сплиты, локальный шелл, поиск по истории вывода с регулярными
+  выражениями, картинки (Sixel и kitty), лигатуры и ряд кнопок для vim, nano, htop, less, mc и tmux.
+- 📁 **Файлы.** Две панели, в каждой этот компьютер или любой хост. Перетаскивайте между любыми
+  двумя, в том числе с сервера на сервер. Передачи идут параллельно, их можно поставить на паузу, а
+  после обрыва они продолжаются с того же места.
+- 🔀 **Пробросы портов.** Локальные, удалённые и SOCKS5. Сохранённые могут запускаться сами при
+  подключении к хосту.
+- 🧭 **Любой маршрут.** Цепочки jump-хостов, прокси SOCKS5 и HTTP, ProxyCommand, ssh-agent и Pageant.
+  Хосты можно импортировать из `~/.ssh/config`.
+- 🐳 **Панели сервера.** Контейнеры, образы и логи Docker, журналы systemd и сниппеты с переменными
+  рядом с терминалом.
+- 🔐 **Хранилище.** Хосты, ключи и пароли зашифрованы на вашем диске (XChaCha20-Poly1305 и Argon2id).
+  Без аккаунта и без облака.
+- 🤖 **ИИ-агенты.** 25 MCP-инструментов для Claude Code и Claude Desktop с правами, подтверждениями и
+  журналом аудита.
+
+## Что можно агенту, решаете вы
+
+У каждого хоста свой режим, его можно поменять в любой момент:
+
+| Режим | Что агент может на этом хосте |
+|---|---|
+| **Скрыт** | Ничего: для агента этого хоста не существует |
+| **Только чтение** (по умолчанию) | Смотреть файлы, логи, сервисы и контейнеры |
+| **Спрашивать** | Смотреть свободно; всё остальное ждёт вашего клика |
+| **Авто-изменения** | Править файлы, перезапускать сервисы и контейнеры; команды и опасные действия ждут вас |
+| **Без вопросов** | Всё, кроме опасных действий и того, что запрещают или требуют спросить ваши правила |
+
+Когда агенту нужно разрешение, в окне появляется карточка с точной командой. Её можно разрешить один
+раз, на 10 минут или навсегда, а можно отклонить.
+
+В любом режиме:
+
+- Агент не получает ни паролей, ни закрытых ключей. Он называет хост, а входит на него Moorline.
+- Файлы самого Moorline для агента закрыты. Чувствительные файлы на вашем компьютере, например
+  `~/.ssh` и `.env`, всегда требуют вопроса.
+- Всё, что похоже на ключ, токен или пароль, вырезается из того, что читает агент.
+- Каждый вызов записывается в журнал аудита, и Moorline видит, если журнал подделали.
+
+```mermaid
+flowchart LR
+    claude["Claude Code<br>Claude Desktop"] -->|MCP| bridge["moorline-mcp"]
+    bridge --> app["Moorline<br>хранилище, права, журнал"]
+    you(["Вы"]) -->|разрешить или отклонить| app
+    app -->|SSH, SFTP| servers[("Ваши серверы")]
+```
 
 ## Установка
 
-Готовые сборки лежат в [Releases](../../releases) (бета — среди пре-релизов). Сборка каждого коммита
-в `main` — в артефактах запусков [Release](../../actions/workflows/release.yml): откройте запуск,
-внизу страницы список файлов, каждый скачивается как есть (хранятся 30 дней).
+1. Скачайте `moorline-<версия>-windows-x86_64.msi` из [Releases](../../releases). Беты отмечены как
+   пре-релизы.
+2. Запустите. Установщик не подписан, поэтому Windows предупредит о неизвестном издателе: нажмите
+   «Подробнее», затем «Выполнить в любом случае».
+3. Откройте Moorline и создайте хранилище. Мастер-пароль шифрует всё, что в нём лежит, и
+   восстановить его нельзя.
+4. Добавьте хост или импортируйте свой `~/.ssh/config`.
 
-| Система | Файл |
-|---|---|
-| Windows 10/11, x64 | `moorline-<версия>-windows-x86_64.msi` |
-| macOS 11+, Apple Silicon | `moorline-<версия>-macos-arm64.dmg` |
-| macOS 11+, Intel | `moorline-<версия>-macos-x86_64.dmg` |
-| Debian 12+, Ubuntu 22.04+ | `moorline-<версия>-linux-x86_64.deb` |
-| другие Linux x86_64 с glibc 2.35+ | `moorline-<версия>-linux-x86_64.AppImage` |
+Новая версия ставится поверх старой. Чтобы проверить скачанный файл, сравните `Get-FileHash <файл>` с
+`SHA256SUMS` из релиза.
 
-В релизе есть `SHA256SUMS`: `sha256sum -c SHA256SUMS --ignore-missing` (Linux),
-`shasum -a 256 -c SHA256SUMS --ignore-missing` (macOS), `Get-FileHash <файл>` (PowerShell).
+Каждый коммит в `main` тоже собирается: откройте запуск
+[Release](../../actions/workflows/release.yml) и возьмите установщик внизу страницы (хранится
+30 дней, нужен аккаунт GitHub).
 
-### Windows
-
-1. Запустите `.msi`. Установщик не подписан, поэтому SmartScreen скажет «Windows защитила ваш
-   компьютер»: «Подробнее» → «Выполнить в любом случае».
-2. Moorline ставится в `C:\Program Files\Moorline\`, ярлыки появляются в меню «Пуск» и на рабочем столе.
-
-Новая версия ставится поверх старой. Удаление — «Параметры → Приложения».
-
-### macOS
-
-1. Откройте `.dmg` и перетащите Moorline в «Программы».
-2. Приложение подписано ad hoc и не нотаризовано, поэтому первый запуск macOS остановит: нажмите
-   «Готово», затем «Системные настройки → Конфиденциальность и безопасность» → «Всё равно открыть»
-   напротив Moorline. Это нужно один раз. То же из терминала:
-   `xattr -dr com.apple.quarantine /Applications/Moorline.app`.
-3. При первом подключении к серверу в локальной сети macOS спросит доступ к локальной сети — разрешите.
-
-### Linux
-
-- Debian, Ubuntu: `sudo apt install ./moorline-<версия>-linux-x86_64.deb` — apt сам поставит
-  зависимости. Moorline появится в меню приложений; из терминала — `moorline`.
-- AppImage: `chmod +x moorline-<версия>-linux-x86_64.AppImage`, затем запустите файл. Если он
-  жалуется на FUSE, поставьте `libfuse2` (в Ubuntu 24.04 — `libfuse2t64`) или запустите
-  с ключом `--appimage-extract-and-run`.
-
-Нужен драйвер Vulkan или OpenGL (Mesa есть почти в любом дистрибутиве), X11 или Wayland.
+Сборки для macOS и Linux на паузе, но [собрать Moorline](#сборка-из-исходников) там можно самому.
 
 ## Подключение к Claude
 
-Мост `moorline-mcp` устанавливается вместе с приложением:
+Сначала хотя бы один раз откройте Moorline: он запишет путь к себе и токен доступа для моста
+`moorline-mcp`, который ставится вместе с ним.
 
-| Установка | Путь к мосту |
-|---|---|
-| Windows | `C:\Program Files\Moorline\moorline-mcp.exe` |
-| macOS | `/Applications/Moorline.app/Contents/MacOS/moorline-mcp` |
-| Linux, deb | `/usr/bin/moorline-mcp` |
-| Linux, AppImage | `./moorline-<версия>-linux-x86_64.AppImage --appimage-extract` распакует его в `squashfs-root/usr/bin/moorline-mcp` |
+**Claude Code**
 
-Сначала один раз откройте Moorline и создайте хранилище: приложение запишет путь к себе (`app_path`)
-и токен моста. Если окно закрыто, мост сам запустит Moorline без окна; тогда хранилище открывается,
-только если при разблокировке была отмечена галка «Запомнить на этом устройстве», а всё, что требует
-подтверждения, отклоняется — откройте окно, и вопросы появятся в нём.
+```powershell
+claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.exe"
+```
 
-### Claude Desktop (macOS, Windows)
+**Claude Desktop**
 
-Расширение: скачайте из релиза `moorline-<версия>-<os>-<arch>.mcpb` и откройте его двойным щелчком
-или через «Настройки → Расширения → Установить расширение». Для Mac на Intel расширения нет.
+Откройте двойным щелчком `moorline-<версия>-windows-x86_64.mcpb` из релиза.
 
-Вручную: «Настройки → Разработчик → Изменить конфиг» откроет `claude_desktop_config.json`
-(`%APPDATA%\Claude\` на Windows, `~/Library/Application Support/Claude/` на macOS). Добавьте мост
-и перезапустите Claude Desktop:
+Теперь попробуйте:
+
+- «Покажи мои хосты в Moorline».
+- «nginx на web-1 отдаёт 502. Найди причину».
+- «Перезапусти контейнер api на staging и проверь его лог».
+
+<details>
+<summary>Claude Desktop без расширения</summary>
+
+«Настройки → Разработчик → Изменить конфиг» откроет `claude_desktop_config.json`. Добавьте мост и
+перезапустите Claude Desktop:
 
 ```json
 {
@@ -88,60 +124,70 @@
 }
 ```
 
-На macOS — `"command": "/Applications/Moorline.app/Contents/MacOS/moorline-mcp"`.
+</details>
 
-### Claude Code
+<details>
+<summary>Когда окно Moorline закрыто</summary>
 
-```bash
-# Windows (PowerShell)
-claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.exe"
-# macOS
-claude mcp add --scope user moorline -- /Applications/Moorline.app/Contents/MacOS/moorline-mcp
-# Linux, deb
-claude mcp add --scope user moorline -- /usr/bin/moorline-mcp
+Мост сам запустит Moorline в фоне. Хранилище тогда откроется, только если при разблокировке вы
+отметили «Запомнить на этом устройстве», а всё, что требует разрешения, отклоняется. Откройте окно, и
+вопросы появятся в нём.
 
-claude mcp list        # moorline: ✓ Connected
-```
+</details>
 
-Навык для модели (как работать с инструментами): скопируйте `packaging/skill` в
-`~/.claude/skills/moorline/`. Параметры моста, логи и навык для Claude Desktop — в
-[packaging/mcpb/README.md](packaging/mcpb/README.md).
+<details>
+<summary>Навык, который учит модель работать с Moorline</summary>
 
-Проверка: попросите Claude «покажи мои хосты в moorline». Действие, которое требует подтверждения,
-появится карточкой в ленте окна Moorline; режим агента для хоста меняется на его вкладке или
-по Ctrl/Cmd+Shift+A.
+Скопируйте `packaging/skill` в `~/.claude/skills/moorline/`. Навык для Claude Desktop, параметры моста
+и его логи описаны в [packaging/mcpb/README.md](packaging/mcpb/README.md).
+
+</details>
 
 ## Сборка из исходников
 
-Rust нужной версии rustup ставит сам по `rust-toolchain.toml`. Ещё нужно:
-
-- Linux: `pkg-config libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig1-dev
-  libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev` (Debian, Ubuntu).
-- macOS: Xcode; в Xcode 26 компилятор шейдеров Metal ставится отдельно:
-  `xcodebuild -downloadComponent MetalToolchain`.
-- Windows: Visual Studio Build Tools (C++) и NASM (`winget install NASM.NASM`) — его требует
-  `aws-lc-sys`, криптография russh. Без NASM задайте `AWS_LC_SYS_PREBUILT_NASM=1`: крейт возьмёт
-  готовые объекты из своего пакета.
+Rust нужной версии rustup поставит сам (`rust-toolchain.toml`). На Windows ещё нужны Visual Studio
+Build Tools (C++) и NASM (`winget install NASM.NASM`). Без NASM задайте `AWS_LC_SYS_PREBUILT_NASM=1`.
 
 ```bash
+cargo run -p moorline-app --features fake               # демо на выдуманных серверах, ничего не сохраняет
 cargo build --release -p moorline-app -p moorline-mcp   # target/release/moorline и moorline-mcp
-cargo run -p moorline-app --features fake               # демо на тестовых данных, ничего не сохраняет
 ```
 
-Установщики (msi, dmg, deb, AppImage) собирает `packaging/package.sh` — см. [packaging/README.md](packaging/README.md).
+<details>
+<summary>Linux и macOS</summary>
 
-## Разработка
+- Debian, Ubuntu: `sudo apt install pkg-config libxkbcommon-x11-dev libwayland-dev libvulkan-dev
+  libfontconfig1-dev libfreetype6-dev libxcb1-dev libx11-xcb-dev libdbus-1-dev libasound2-dev`
+- macOS: Xcode. В Xcode 26 компилятор Metal скачивается отдельно:
+  `xcodebuild -downloadComponent MetalToolchain`
 
-- `ARCHITECTURE.md` — как устроено; `PLAN.md` — пакеты и раунды; `CLAUDE.md` — правила для агентов.
-- `crates/moorline-api` — контракты между крейтами и общая логика: права агента (`agent::evaluate`),
-  проверенные типы и квотирование для шелла (`shell`), таблица MCP-инструментов (`agent::tool_catalog`).
-- Проверки, как в CI: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace`; e2e против тестовых серверов в Docker — [testenv/README.md](testenv/README.md).
-- CI: `.github/workflows/ci.yml` (Linux, macOS, Windows, лицензии, e2e, линтеры, ночной фаззинг),
-  `.github/workflows/release.yml` (установщики и черновик релиза).
+</details>
+
+Перед pull request прогоните то же, что CI:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+## Документация
+
+| Документ | Что внутри |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | Что изменилось и известные ограничения |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Как устроен Moorline: крейты, права, безопасность, хранилище |
+| [docs/security/findings.md](docs/security/findings.md) | Находки по безопасности и как каждая закрыта |
+| [packaging/README.md](packaging/README.md) | Как собираются установщики |
+| [testenv/README.md](testenv/README.md) | Тестовые серверы в Docker для e2e (на английском) |
+
+Дальше, в 0.2: синхронизация между вашими устройствами по локальной сети, клиент для Android и
+инструменты агента, чтобы добавлять хосты и ключи.
+
+Нашли ошибку? [Создайте issue](../../issues).
 
 ## Лицензия
 
-GPL-3.0-only (файл `LICENSE`, в установленном приложении — `LICENSE.txt`). Лицензии сторонних
-крейтов, из которых собраны бинари, лежат рядом в `THIRD-PARTY-LICENSES.txt`. Исходный код любой
-сборки — коммит, из которого она собрана; у релиза это его тег.
+[GPL-3.0-only](LICENSE). Лицензии крейтов, из которых собраны программы, лежат в
+`THIRD-PARTY-LICENSES.txt` рядом с установленным приложением. Исходный код любой сборки — коммит, из
+которого она сделана; у релиза это его тег.
