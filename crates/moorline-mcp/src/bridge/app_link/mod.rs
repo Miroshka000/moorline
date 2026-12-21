@@ -6,7 +6,7 @@ use super::launcher::Launcher;
 use crate::AgentToken;
 use crate::ipc::refusals::{hello_retryable, is_handing_over};
 use crate::ipc::transport::{self, ClientStream};
-use crate::ipc::{CatalogEntry, ClientIdentity, IpcClient};
+use crate::ipc::{CatalogEntry, ClientIdentity, HANDOVER_PATIENCE, IpcClient};
 use moorline_api::{KError, KResult};
 use serde_json::Value;
 use std::time::Duration;
@@ -17,8 +17,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// An app that just closed our connection is probably coming back (a GUI taking over).
 const RECONNECT_GRACE: Duration = Duration::from_secs(5);
 const HEADLESS_START_TIMEOUT: Duration = Duration::from_secs(15);
-/// How long one connect may keep retrying an app that is handing over.
-const CONNECT_PATIENCE: Duration = Duration::from_secs(30);
+/// How long one connect may keep retrying an app that is handing over: the old app may finish
+/// its calls in flight for up to [`HANDOVER_DRAIN`](crate::ipc::HANDOVER_DRAIN) first.
+const CONNECT_PATIENCE: Duration = HANDOVER_PATIENCE;
+const STILL_SWITCHING: &str =
+    "Moorline is still switching to the app window or does not answer; call again later";
 const BRIDGE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Whether reaching the app may start one.
@@ -152,6 +155,10 @@ impl AppLink {
                     reconnecting = true;
                     tokio::time::sleep(POLL_INTERVAL).await;
                 }
+                Err(e) if hello_retryable(&e) => {
+                    tracing::warn!(error = %e, "the app did not answer Hello in time");
+                    return Err(KError::Connection(STILL_SWITCHING.to_owned()));
+                }
                 other => return other,
             }
         }
@@ -197,3 +204,6 @@ impl AppLink {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
