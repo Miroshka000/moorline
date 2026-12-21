@@ -31,6 +31,18 @@ fn the_harness_reaches_the_server_only_with_the_token() {
     );
 }
 
+/// A fuzzing run replaces its server every thousand conversations; the next one still answers.
+#[test]
+fn a_replaced_server_keeps_answering() {
+    for _ in 0..1100 {
+        // Not `Hello` first: the server closes at once, so these are quick.
+        ipc_frames::run(&[LIST_TOOLS]);
+    }
+    let signed_in = String::from_utf8(ipc_frames::conversation(&[LIST_TOOLS_AFTER_HELLO]))
+        .expect("UTF-8 frames");
+    assert!(signed_in.contains("\"type\":\"tools\""), "{signed_in}");
+}
+
 #[test]
 fn every_seed_reaches_the_server_with_and_without_a_token() {
     let panicked = Arc::new(AtomicBool::new(false));

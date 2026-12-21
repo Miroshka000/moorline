@@ -1,9 +1,9 @@
 diff --git a/crates/moorline-term/fuzz/src/advance.rs b/crates/moorline-term/fuzz/src/advance.rs
-index 4b7ee87..922e68a 100644
+index 083f426..76ab7ba 100644
 --- a/crates/moorline-term/fuzz/src/advance.rs
 +++ b/crates/moorline-term/fuzz/src/advance.rs
-@@ -25,10 +25,6 @@ const PASTE_START: &[u8] = b"\x1b[200~";
- const PASTE_END: &[u8] = b"\x1b[201~";
+@@ -28,10 +28,6 @@ const PASTE_END: &[u8] = b"\x1b[201~";
+ const DRAW_EVERY: usize = 8;
  /// Longest piece of the output that is also pasted.
  const PASTED_BYTES: usize = 256;
 -/// Kitty graphics keys with which wezterm opens a local file or shared memory by name. Open
@@ -13,7 +13,7 @@ index 4b7ee87..922e68a 100644
  
  /// Output servers print, queries included: the starting points of the fuzzer.
  pub const SEEDS: &[&[u8]] = &[
-@@ -66,9 +62,6 @@ pub fn run(data: &[u8]) {
+@@ -69,9 +65,6 @@ pub fn run(data: &[u8]) {
          .get(usize::from(*seed))
          .map_or_else(Vec::new, |seed| seed.to_vec());
      output.extend_from_slice(rest);
@@ -22,7 +22,7 @@ index 4b7ee87..922e68a 100644
 -    }
      let mut term = WeztermTerminal::new(screen(*shape), SCROLLBACK_LINES);
      let chunk = usize::from(*cut % 128) + 1;
-     for piece in output.chunks(chunk) {
+     for (n, piece) in output.chunks(chunk).enumerate() {
 diff --git a/crates/moorline-term/src/terminal/feed.rs b/crates/moorline-term/src/terminal/feed.rs
 index 40f4583..9e6bcb3 100644
 --- a/crates/moorline-term/src/terminal/feed.rs
@@ -162,7 +162,7 @@ index 1d4ca46..54da3c9 100644
      assert_eq!(t.mouse_reporting(), MouseReporting::Click);
      let x10 = t.encode_mouse(press.0, press.1, at(2, 4), NONE).unwrap();
 diff --git a/crates/moorline-term/tests/security_terminal.rs b/crates/moorline-term/tests/security_terminal.rs
-index 0901567..91c8293 100644
+index 7c75b27..32c8521 100644
 --- a/crates/moorline-term/tests/security_terminal.rs
 +++ b/crates/moorline-term/tests/security_terminal.rs
 @@ -3,8 +3,8 @@
@@ -176,7 +176,7 @@ index 0901567..91c8293 100644
  
  use base64::Engine;
  use base64::engine::general_purpose::STANDARD;
-@@ -165,7 +165,6 @@ fn kitty(keys: &str, path: &str) -> Vec<u8> {
+@@ -167,7 +167,6 @@ fn kitty(keys: &str, path: &str) -> Vec<u8> {
  }
  
  #[test]
@@ -184,7 +184,7 @@ index 0901567..91c8293 100644
  fn kitty_graphics_tell_nothing_about_local_files() {
      let file = LocalFile::new();
      let mut term = term();
-@@ -174,39 +173,36 @@ fn kitty_graphics_tell_nothing_about_local_files() {
+@@ -176,21 +175,20 @@ fn kitty_graphics_tell_nothing_about_local_files() {
      assert_eq!(
          existing,
          missing,
@@ -208,6 +208,9 @@ index 0901567..91c8293 100644
      );
  }
  
+@@ -198,20 +196,18 @@ fn kitty_graphics_never_show_a_local_file() {
+ // through `$TMPDIR` there, which this test does not build.
+ #[cfg(not(target_os = "macos"))]
  #[test]
 -#[should_panic(expected = "open finding I5-01")]
  fn kitty_graphics_never_delete_a_local_file() {
@@ -227,7 +230,7 @@ index 0901567..91c8293 100644
  fn raw_paste_text_cannot_end_bracketed_paste_early() {
      let mut term = term();
      term.advance(b"\x1b[?2004h");
-@@ -218,7 +214,7 @@ fn raw_paste_text_cannot_end_bracketed_paste_early() {
+@@ -223,7 +219,7 @@ fn raw_paste_text_cannot_end_bracketed_paste_early() {
          .expect("a bracketed paste");
      assert!(
          !contains(inner, b"\x1b[201~"),
