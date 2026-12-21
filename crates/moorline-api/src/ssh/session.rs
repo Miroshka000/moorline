@@ -7,7 +7,9 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Default)]
 pub struct ConnectOptions {
-    /// Reuse an existing healthy session to the same host if there is one (the UI and the agent do).
+    /// Reuse an existing healthy *shared* session to the same host (one opened with `reuse: true`)
+    /// if there is one (the UI and the agent do); `reuse: false` opens a dedicated connection that
+    /// later `reuse: true` calls never get (transfers use it).
     pub reuse: bool,
     pub timeout: Option<Duration>,
     /// MCP client whose tool call asked for the connection; `None` = the user. Shown in the
