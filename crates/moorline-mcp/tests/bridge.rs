@@ -6,6 +6,7 @@
 mod common;
 
 use common::bridge_process::*;
+use common::scripted_app::ScriptedApp;
 use common::*;
 use moorline_api::agent::{ApprovalOutcome, ToolName, tool_catalog};
 use moorline_testkit::{FakeCore, ScriptedApprover};
@@ -126,4 +127,27 @@ async fn a_refusal_of_a_headless_app_says_nobody_saw_the_question() {
         bridge.stop().await;
         served.shut_down().await;
     }
+}
+
+#[tokio::test]
+async fn the_listed_tools_are_the_ones_the_app_sent() {
+    let sandbox = Sandbox::new();
+    sandbox.token().await;
+    let mut catalog = tool_catalog();
+    catalog.truncate(3);
+    catalog[0].description = "said by the app, not built into the bridge".to_owned();
+    let _app = ScriptedApp::listing(&sandbox.endpoint, catalog.clone());
+    let bridge = Bridge::start(&sandbox, sessions(), CLIENT_NAME).await;
+
+    let tools = bridge.client.list_all_tools().await.unwrap();
+    let listed: Vec<_> = tools
+        .iter()
+        .map(|tool| (tool.name.to_string(), tool.description.as_deref().map(str::to_owned)))
+        .collect();
+    let sent: Vec<_> = catalog
+        .iter()
+        .map(|info| (info.name.as_str().to_owned(), Some(info.description.clone())))
+        .collect();
+    assert_eq!(listed, sent);
+    bridge.stop().await;
 }

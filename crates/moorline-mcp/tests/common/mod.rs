@@ -4,6 +4,7 @@
 #![allow(dead_code)] // each test binary uses its own subset
 
 pub mod bridge_process;
+pub mod scripted_app;
 
 use moorline_api::agent::AgentService;
 use moorline_mcp::AgentToken;

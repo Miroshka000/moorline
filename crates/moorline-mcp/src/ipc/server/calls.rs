@@ -111,12 +111,35 @@ struct Call {
 
 impl Call {
     async fn run(self) {
-        let call = dispatch(&*self.agent, &self.cx, self.tool, self.params);
-        let outcome = guarded(self.tool, call).await;
+        let outcome = outcome(&*self.agent, &self.cx, self.tool, self.params).await;
         let still_wanted = locked(&self.running).remove(&self.id).is_some();
         if still_wanted {
             answer(&self.outbox, self.id, outcome);
         }
+    }
+}
+
+async fn outcome(
+    agent: &dyn AgentService,
+    cx: &CallContext,
+    tool: ToolName,
+    params: Value,
+) -> KResult<Value> {
+    let call = dispatch(agent, cx, tool, params);
+    guarded(tool, call).await.map_err(|e| said_once(tool, e))
+}
+
+/// `dispatch` reports a request it cannot decode as `Invalid("{tool}: {serde error}")`, and when
+/// a checked type (`RemotePath`, ...) refused the value, that serde error is already an
+/// `Invalid` text: "invalid input: fs_read: invalid input: ..." becomes "invalid input: fs_read: ...".
+fn said_once(tool: ToolName, error: KError) -> KError {
+    let KError::Invalid(message) = &error else {
+        return error;
+    };
+    let doubled = format!("{tool}: {}", KError::Invalid(String::new()));
+    match message.strip_prefix(&doubled) {
+        Some(reason) => KError::Invalid(format!("{tool}: {reason}")),
+        None => error,
     }
 }
 
@@ -142,6 +165,22 @@ fn answer(outbox: &Outbox, id: u64, outcome: KResult<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_refused_argument_says_invalid_input_once() {
+        let core = moorline_testkit::FakeCore::builder().build();
+        let cx = CallContext {
+            client: "test".to_owned(),
+        };
+        let params = serde_json::json!({"host": "web-1", "path": "../../etc"});
+        let refused = outcome(&*core.core.agent, &cx, ToolName::FsRead, params).await;
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "invalid input: fs_read: path must be absolute"
+        );
+        let unrelated = said_once(ToolName::FsRead, KError::Invalid("x: invalid input: y".into()));
+        assert_eq!(unrelated.to_string(), "invalid input: x: invalid input: y");
+    }
 
     #[tokio::test]
     async fn a_panicking_tool_still_answers() {
