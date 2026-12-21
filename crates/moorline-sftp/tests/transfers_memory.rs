@@ -6,12 +6,17 @@ mod support;
 use moorline_api::KError;
 use moorline_api::settings::Settings;
 use moorline_api::sftp::{
-    ConflictPolicy, Endpoint, SEGMENTED_FILE_BYTES, TransferEngine, TransferSpec, TransferState,
+    ConflictPolicy, Endpoint, SEGMENTED_FILE_BYTES, TRANSFER_CHUNK_BYTES,
+    TRANSFER_REQUESTS_IN_FLIGHT, TransferEngine, TransferSpec, TransferState,
 };
 use moorline_testkit::conformance::{RemoteSide, TransferFixture, transfer_engine};
 use std::path::Path;
 use std::time::Duration;
-use support::data::{content, sha256};
+use support::data::{content, sha256, write_big_file};
+use support::memory::{NodeKind, name_from_bytes};
+
+/// How far before the end of a server-side part `Resume` starts (the engine's in-flight window).
+const RESUME_BACKOFF: u64 = (TRANSFER_REQUESTS_IN_FLIGHT * TRANSFER_CHUNK_BYTES) as u64;
 use support::world::{World, wait_finished};
 
 fn remote(host: moorline_api::ids::HostId, path: &str) -> Endpoint {
@@ -467,4 +472,110 @@ async fn transfer_engine_conformance_without_openssh_extensions() {
         local_dir: local_dir.path(),
     };
     transfer_engine(&fixture).await;
+}
+
+#[tokio::test]
+async fn names_that_are_not_utf8_are_skipped_not_mangled() {
+    let world = World::new().await;
+    let server = world.server(world.a);
+    server.write("/srv/names/ok.txt", b"ok");
+    let odd = name_from_bytes(b"caf\xe9.txt");
+    server.write(&format!("/srv/names/{odd}"), b"latin-1");
+    let lossy = "/srv/names/caf\u{fffd}.txt";
+    let local_dir = tempfile::tempdir().unwrap();
+    let ends = [
+        remote(world.b, "/dst/names"),
+        local(&local_dir.path().join("names")),
+    ];
+    for destination in ends {
+        let mut copy = spec(remote(world.a, "/srv/names"), destination);
+        copy.recursive = true;
+        let id = world.engine.start(copy).await.unwrap();
+        let done = world.wait(id).await;
+        assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+        assert_eq!(done.files_total, 1);
+        assert_eq!(done.skipped, [lossy]);
+    }
+    assert_eq!(world.server(world.b).names("/dst/names"), ["ok.txt"]);
+    let local_names: Vec<_> = std::fs::read_dir(local_dir.path().join("names"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(local_names, ["ok.txt"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_upload_over_several_connections_cancelled_then_resumed() {
+    let settings = Settings {
+        transfer_connections_per_host: 3,
+        ..Settings::default()
+    };
+    let world = World::with_settings(settings).await;
+    let local_dir = tempfile::tempdir().unwrap();
+    let source = local_dir.path().join("big.bin");
+    let size = SEGMENTED_FILE_BYTES + 8 * 1024 * 1024 + 3;
+    write_big_file(&source, size, 17);
+    let data = std::fs::read(&source).unwrap();
+    let first = world
+        .engine
+        .start(spec(local(&source), remote(world.b, "/up/big.bin")))
+        .await
+        .unwrap();
+    wait_bytes(&world, first, 24 * 1024 * 1024).await;
+    world.engine.cancel(first).await.unwrap();
+    assert_eq!(world.wait(first).await.state, TransferState::Cancelled);
+    // Writes already sent still land; let them.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let b = world.server(world.b);
+    let part = "/up/big.bin.moorline-part";
+    let have = b
+        .read(part)
+        .expect("the cancelled copy left its part")
+        .len() as u64;
+    assert!(
+        have > RESUME_BACKOFF,
+        "the part keeps what was copied: {have}"
+    );
+    // Zero the part: what the resumed copy does not send again stays zero.
+    if let Some(NodeKind::File(bytes)) = b.tree().nodes.get_mut(part).map(|node| &mut node.kind) {
+        bytes.fill(0);
+    }
+    let mut resume = spec(local(&source), remote(world.b, "/up/big.bin"));
+    resume.on_conflict = ConflictPolicy::Resume;
+    let second = world.engine.start(resume).await.unwrap();
+    let done = world.wait(second).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+    assert!(!b.exists(part));
+    let copy = b.read("/up/big.bin").unwrap();
+    let from = (have - RESUME_BACKOFF) as usize;
+    assert_eq!(copy.len(), data.len());
+    assert!(
+        copy[..from].iter().all(|byte| *byte == 0),
+        "kept, not sent again"
+    );
+    assert!(
+        copy[from..] == data[from..],
+        "the rest came from the source"
+    );
+}
+
+/// NTFS takes names that are not valid UTF-16 (a lone surrogate): they have no exact UTF-8 form.
+#[cfg(windows)]
+#[tokio::test]
+async fn local_names_that_are_not_unicode_are_skipped() {
+    use std::os::windows::ffi::OsStringExt;
+    let world = World::new().await;
+    let local_dir = tempfile::tempdir().unwrap();
+    let tree = local_dir.path().join("names");
+    std::fs::create_dir(&tree).unwrap();
+    std::fs::write(tree.join("ok.txt"), b"ok").unwrap();
+    let odd = std::ffi::OsString::from_wide(&[0x61, 0xD800, 0x62]);
+    std::fs::write(tree.join(&odd), b"odd").unwrap();
+    let mut copy = spec(local(&tree), remote(world.b, "/dst/names"));
+    copy.recursive = true;
+    let id = world.engine.start(copy).await.unwrap();
+    let done = world.wait(id).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+    assert_eq!(done.skipped.len(), 1, "{:?}", done.skipped);
+    assert_eq!(world.server(world.b).names("/dst/names"), ["ok.txt"]);
 }

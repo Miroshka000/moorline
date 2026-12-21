@@ -7,7 +7,7 @@ use bytes::Bytes;
 use moorline_api::KError;
 use moorline_api::sftp::{FileKind, RemoteFsFactory};
 use support::data::content;
-use support::memory::{MemoryServer, NodeKind};
+use support::memory::{MemoryServer, NodeKind, name_from_bytes};
 use support::world::World;
 
 #[tokio::test]
@@ -141,15 +141,44 @@ async fn mkdir_and_remove_refuse_the_odd_cases() {
 async fn names_that_are_not_utf8_are_removed_too() {
     let world = World::new().await;
     let server = world.server(world.a);
-    server.mkdir_all("/srv/odd");
-    // The in-memory tree keeps names as strings, so a lossy name stands in for raw bytes here;
-    // the raw path is what the recursive remove sends back.
-    server
-        .tree()
-        .put("/srv/odd/caf\u{e9}", NodeKind::File(b"x".to_vec()), 0o644);
+    // Latin-1 `café` and a folder named `\xff`: the server lists the raw bytes, and only the
+    // raw path (not its lossy UTF-8 form) names them.
+    let file = name_from_bytes(b"caf\xe9");
+    let folder = name_from_bytes(b"\xff");
+    server.mkdir_all(&format!("/srv/odd/{folder}"));
+    let mut tree = server.tree();
+    tree.put(
+        &format!("/srv/odd/{file}"),
+        NodeKind::File(b"x".to_vec()),
+        0o644,
+    );
+    tree.put(
+        &format!("/srv/odd/{folder}/{file}"),
+        NodeKind::File(b"y".to_vec()),
+        0o644,
+    );
+    drop(tree);
     let (_lease, fs) = world.fs(world.a).await;
+    let listed = fs.list("/srv/odd").await.unwrap();
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert!(listed.iter().any(|entry| entry.name == "caf\u{fffd}"));
     fs.remove("/srv/odd", true).await.unwrap();
     assert!(!server.exists("/srv/odd"));
+}
+
+#[tokio::test]
+async fn a_read_reply_longer_than_asked_is_cut_to_the_request() {
+    let world = World::new().await;
+    let server = world.server(world.a);
+    let data = content(3 * 256 * 1024 + 17, 21);
+    server.write("/srv/long.bin", &data);
+    server.send_oversized_reads();
+    let (_lease, fs) = world.fs(world.a).await;
+    let all = fs.read_range("/srv/long.bin", 0, u64::MAX).await.unwrap();
+    assert_eq!(all.len(), data.len());
+    assert!(all == data, "the extra bytes of each reply are dropped");
+    let middle = fs.read_range("/srv/long.bin", 1000, 300_000).await.unwrap();
+    assert!(middle == data[1000..301_000]);
 }
 
 #[tokio::test]

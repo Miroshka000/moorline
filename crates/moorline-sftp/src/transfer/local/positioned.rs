@@ -82,6 +82,7 @@ pub(crate) fn write_at(file: &File, offset: u64, data: &[u8]) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn a_fresh_part_replaces_what_was_there() {
@@ -98,16 +99,45 @@ mod tests {
         assert_eq!(std::fs::read(&part).unwrap(), b"new");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_planted_symlink_is_not_written_through() {
+    /// Plants `part` as a link to `victim`, starts a fresh part there and writes through it.
+    fn write_over_planted(plant: impl Fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
         let dir = tempfile::tempdir().unwrap();
         let victim = dir.path().join("victim");
         std::fs::write(&victim, b"precious").unwrap();
         let part = dir.path().join("x.moorline-part");
-        std::os::unix::fs::symlink(&victim, &part).unwrap();
+        plant(&victim, &part)?;
         let file = open_write(&part.to_string_lossy(), true).unwrap();
         write_at(&file, 0, b"download").unwrap();
+        drop(file);
         assert_eq!(std::fs::read(&victim).unwrap(), b"precious");
+        assert_eq!(std::fs::read(&part).unwrap(), b"download");
+        Ok(())
+    }
+
+    #[test]
+    fn a_planted_hard_link_is_not_written_through() {
+        write_over_planted(|victim, part| std::fs::hard_link(victim, part)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_symlink_is_not_written_through() {
+        write_over_planted(|victim, part| std::os::unix::fs::symlink(victim, part)).unwrap();
+    }
+
+    /// Creating a symlink on Windows needs Developer Mode or an elevated process.
+    #[cfg(windows)]
+    #[test]
+    fn a_planted_symlink_is_not_written_through() {
+        const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+        let planted =
+            write_over_planted(|victim, part| std::os::windows::fs::symlink_file(victim, part));
+        match planted {
+            Ok(()) => {}
+            Err(error) if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => {
+                eprintln!("skipped: this account may not create symlinks");
+            }
+            Err(error) => panic!("{error}"),
+        }
     }
 }

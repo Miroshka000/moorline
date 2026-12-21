@@ -8,6 +8,7 @@ use russh_sftp::protocol::{
     File, FileAttributes, Handle, OpenFlags, SftpHandle, SftpString, Status, StatusCode,
 };
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// OpenSSH's limits: 256 KiB packets, 255 KiB reads and writes.
@@ -23,6 +24,8 @@ pub struct MemoryHandler {
     tree: Arc<Mutex<Tree>>,
     /// Like OpenSSH: its extensions and its SYMLINK order. Otherwise a bare draft-02 server.
     pub(super) openssh: bool,
+    /// Answers reads with more bytes than asked, like a broken server.
+    pub(super) oversized_reads: Arc<AtomicBool>,
     pub(super) open: HashMap<Vec<u8>, Open>,
     next_handle: u64,
 }
@@ -36,15 +39,48 @@ pub(super) fn ok(id: u32) -> Status {
     }
 }
 
+/// Bytes that are not UTF-8 are kept in the tree's string paths as private-use characters
+/// U+F700 + byte, so names that are not UTF-8 survive a round trip exactly.
+const RAW_BYTE_BASE: u32 = 0xF700;
+
+/// The tree's path for what a client sent.
 pub(super) fn text(path: &SftpString) -> String {
-    path.to_string_lossy().into_owned()
+    let mut decoded = String::new();
+    for chunk in path.as_bytes().utf8_chunks() {
+        decoded.push_str(chunk.valid());
+        decoded.extend(
+            chunk
+                .invalid()
+                .iter()
+                .filter_map(|byte| char::from_u32(RAW_BYTE_BASE + u32::from(*byte))),
+        );
+    }
+    decoded
+}
+
+/// What a client gets for a path of the tree: the bytes [`text`] decoded.
+pub(super) fn raw(path: &str) -> SftpString {
+    let mut bytes = Vec::with_capacity(path.len());
+    for ch in path.chars() {
+        match u32::from(ch).checked_sub(RAW_BYTE_BASE) {
+            Some(byte @ 0..=0xFF) => bytes.push(byte as u8),
+            _ => bytes.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    SftpString::from(bytes)
+}
+
+/// The tree's name for raw `bytes` (see [`text`]).
+pub fn name_from_bytes(bytes: &[u8]) -> String {
+    text(&SftpString::from(bytes.to_vec()))
 }
 
 impl MemoryHandler {
-    pub fn new(tree: Arc<Mutex<Tree>>, openssh: bool) -> Self {
+    pub fn new(tree: Arc<Mutex<Tree>>, openssh: bool, oversized_reads: Arc<AtomicBool>) -> Self {
         Self {
             tree,
             openssh,
+            oversized_reads,
             open: HashMap::new(),
             next_handle: 1,
         }
@@ -108,7 +144,7 @@ impl MemoryHandler {
         }
         for child in tree.children(&dir) {
             files.push(File {
-                filename: SftpString::from(name_of(&child)),
+                filename: raw(name_of(&child)),
                 longname: tree.longname(&child)?,
                 attrs: tree.attrs(&child)?,
             });
