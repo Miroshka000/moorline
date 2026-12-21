@@ -52,22 +52,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let sidebar = cx.new(|cx| HostSidebar::new(directory.clone(), window, cx));
-        let hub = Services::global(cx).events.clone();
-        let subscriptions = vec![
-            cx.subscribe_in(&sidebar, window, Self::on_sidebar),
-            cx.subscribe(&directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
-            cx.observe(&feed, |_, _, cx| cx.notify()),
-            cx.subscribe_in(
-                &feed,
-                window,
-                |this, _, _: &FeedReleasedFocus, window, cx| {
-                    this.focus_active(window, cx);
-                },
-            ),
-            cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
-                this.on_core_event(event, cx);
-            }),
-        ];
+        let subscriptions = Self::listen(&sidebar, &directory, &feed, window, cx);
         let mut workspace = Self {
             directory,
             sidebar,
@@ -86,6 +71,32 @@ impl Workspace {
         };
         workspace.refresh_counts(cx);
         workspace
+    }
+
+    /// The column's requests, directory changes, the feed and the core bus.
+    fn listen(
+        sidebar: &Entity<HostSidebar>,
+        directory: &Entity<HostDirectory>,
+        feed: &Entity<ApprovalFeed>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let hub = Services::global(cx).events.clone();
+        vec![
+            cx.subscribe_in(sidebar, window, Self::on_sidebar),
+            cx.subscribe(directory, |_, _, _: &DirectoryChanged, cx| cx.notify()),
+            cx.observe(feed, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                feed,
+                window,
+                |this, _, _: &FeedReleasedFocus, window, cx| {
+                    this.focus_active(window, cx);
+                },
+            ),
+            cx.subscribe(&hub, |this, _: Entity<EventHub>, event: &HubEvent, cx| {
+                this.on_core_event(event, cx);
+            }),
+        ]
     }
 
     /// The open tabs.

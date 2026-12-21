@@ -3,20 +3,22 @@
 //! type; at the merge it becomes a call to `moorline_core::open` (docs/interface-requests/I2.md).
 
 use moorline_agent::{AgentDeps, AgentServiceImpl};
-use moorline_api::KResult;
 use moorline_api::core::{Core, CoreConfig};
 use moorline_api::event::{CoreEvent, EVENT_BUS_CAPACITY};
 use moorline_api::forward::ForwardManager;
+use moorline_api::interact::Interaction;
 use moorline_api::paths::PROFILES_DIR_NAME;
 use moorline_api::settings::SettingsStore;
 use moorline_api::sftp::{RemoteFsFactory, TransferEngine};
 use moorline_api::ssh::SessionManager;
+use moorline_api::{KError, KResult};
 use moorline_config::{OpenSshConfigImporter, SettingsFile};
 use moorline_forward::{ForwardDeps, SshForwardManager};
 use moorline_sftp::{SftpDeps, SftpFsFactory, SftpTransferEngine, TransferDeps};
 use moorline_ssh::{SshDeps, SshOptions, SshSessionManager};
 use moorline_term::{PtyShells, TuiProfileSet, WeztermTerminals};
-use moorline_vault::{DeviceKeyStore, KdfParams, OsKeyring, VaultConfig};
+use moorline_vault::{DeviceKeyStore, KdfParams, OsKeyring, VaultConfig, VaultParts};
+use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -61,43 +63,14 @@ pub async fn open_with(config: CoreConfig, options: BackendOptions) -> KResult<C
     .await?;
     let settings: Arc<dyn SettingsStore> =
         Arc::new(SettingsFile::open(config.config_dir.clone(), events.clone()).await?);
-    let sessions: Arc<dyn SessionManager> = Arc::new(SshSessionManager::new(SshDeps {
-        hosts: vault.hosts.clone(),
-        identities: vault.identities.clone(),
-        secrets: vault.secrets,
-        known_hosts: vault.known_hosts.clone(),
-        interaction: config.interaction,
-        events: events.clone(),
-        options: options.ssh,
-    }));
-    let fs: Arc<dyn RemoteFsFactory> = Arc::new(SftpFsFactory::new(SftpDeps {
-        sessions: sessions.clone(),
-        events: events.clone(),
-    }));
-    let transfers: Arc<dyn TransferEngine> = Arc::new(SftpTransferEngine::new(TransferDeps {
-        sessions: sessions.clone(),
-        hosts: vault.hosts.clone(),
-        settings: settings.clone(),
-        events: events.clone(),
-    }));
-    let forwards: Arc<dyn ForwardManager> = Arc::new(SshForwardManager::new(ForwardDeps {
-        sessions: sessions.clone(),
-        hosts: vault.hosts.clone(),
-        events: events.clone(),
-    })?);
-    let profiles_dir = config.config_dir.join(PROFILES_DIR_NAME);
-    let tui_profiles = tokio::task::spawn_blocking(move || TuiProfileSet::load(&profiles_dir))
-        .await
-        .map_err(|e| moorline_api::KError::Internal(format!("reading TUI profiles: {e}")))?;
-    for problem in tui_profiles.problems() {
-        tracing::warn!(?problem, "a TUI profile was skipped");
-    }
+    let network = Network::open(&vault, config.interaction, &settings, options.ssh, &events)?;
+    let tui_profiles = load_profiles(&config.config_dir).await?;
     let agent = Arc::new(AgentServiceImpl::new(AgentDeps {
         hosts: vault.hosts.clone(),
-        sessions: sessions.clone(),
-        fs: fs.clone(),
-        transfers: transfers.clone(),
-        forwards: forwards.clone(),
+        sessions: network.sessions.clone(),
+        fs: network.fs.clone(),
+        transfers: network.transfers.clone(),
+        forwards: network.forwards.clone(),
         audit: vault.audit.clone(),
         approver: config.approver,
         events: events.clone(),
@@ -112,14 +85,76 @@ pub async fn open_with(config: CoreConfig, options: BackendOptions) -> KResult<C
         audit: vault.audit,
         ssh_config: Arc::new(OpenSshConfigImporter::new()),
         settings,
-        sessions,
-        fs,
-        transfers,
-        forwards,
+        sessions: network.sessions,
+        fs: network.fs,
+        transfers: network.transfers,
+        forwards: network.forwards,
         terminals: Arc::new(WeztermTerminals::new()),
         tui_profiles: Arc::new(tui_profiles),
         local_shells: Arc::new(PtyShells::new()),
         agent,
         events,
     })
+}
+
+/// Everything that talks to servers: sessions, file systems, transfers, forwards.
+struct Network {
+    sessions: Arc<dyn SessionManager>,
+    fs: Arc<dyn RemoteFsFactory>,
+    transfers: Arc<dyn TransferEngine>,
+    forwards: Arc<dyn ForwardManager>,
+}
+
+impl Network {
+    fn open(
+        vault: &VaultParts,
+        interaction: Arc<dyn Interaction>,
+        settings: &Arc<dyn SettingsStore>,
+        ssh: SshOptions,
+        events: &broadcast::Sender<CoreEvent>,
+    ) -> KResult<Self> {
+        let sessions: Arc<dyn SessionManager> = Arc::new(SshSessionManager::new(SshDeps {
+            hosts: vault.hosts.clone(),
+            identities: vault.identities.clone(),
+            secrets: vault.secrets.clone(),
+            known_hosts: vault.known_hosts.clone(),
+            interaction,
+            events: events.clone(),
+            options: ssh,
+        }));
+        let fs = Arc::new(SftpFsFactory::new(SftpDeps {
+            sessions: sessions.clone(),
+            events: events.clone(),
+        }));
+        let transfers = Arc::new(SftpTransferEngine::new(TransferDeps {
+            sessions: sessions.clone(),
+            hosts: vault.hosts.clone(),
+            settings: settings.clone(),
+            events: events.clone(),
+        }));
+        let forwards = Arc::new(SshForwardManager::new(ForwardDeps {
+            sessions: sessions.clone(),
+            hosts: vault.hosts.clone(),
+            events: events.clone(),
+        })?);
+        Ok(Self {
+            sessions,
+            fs,
+            transfers,
+            forwards,
+        })
+    }
+}
+
+/// The built-in TUI profiles and the user's in `<config>/profiles`; files that do not parse are
+/// skipped with a warning.
+async fn load_profiles(config_dir: &Path) -> KResult<TuiProfileSet> {
+    let dir = config_dir.join(PROFILES_DIR_NAME);
+    let profiles = tokio::task::spawn_blocking(move || TuiProfileSet::load(&dir))
+        .await
+        .map_err(|e| KError::Internal(format!("reading TUI profiles: {e}")))?;
+    for problem in profiles.problems() {
+        tracing::warn!(?problem, "a TUI profile was skipped");
+    }
+    Ok(profiles)
 }

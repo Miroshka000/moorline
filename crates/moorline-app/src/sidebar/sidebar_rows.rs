@@ -1,17 +1,16 @@
 //! What the host part of the column lists: group headings that fold, host rows (color, session
 //! state, agent mode) with a menu, and the colored initials of the folded column.
 
-use super::{HostSection, HostSidebar, SidebarEvent};
-use crate::agent_modes::{mode_label, mode_menu};
+use super::{HostSection, HostSidebar, SidebarEvent, host_menu};
+use crate::agent_modes::mode_label;
 use crate::hosts::host_color;
 use crate::terminal::Liveness;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
 };
-use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use moorline_api::agent::AgentMode;
 use moorline_api::ids::{GroupId, HostId};
 use moorline_api::model::Host;
 use rust_i18n::t;
@@ -151,68 +150,6 @@ fn host_label(label: &str) -> impl IntoElement {
         .whitespace_nowrap()
         .text_sm()
         .child(label.to_owned())
-}
-
-/// "All tags" and every tag in use; the current one is checked.
-pub fn tag_menu(
-    menu: PopupMenu,
-    tags: &[String],
-    current: Option<&str>,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let pick = |tag: Option<String>| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |this, cx| {
-                this.tag = tag.clone();
-                cx.notify();
-            });
-        }
-    };
-    let all = PopupMenuItem::new(t!("sidebar.all_tags").into_owned())
-        .checked(current.is_none())
-        .on_click(pick(None));
-    tags.iter().fold(menu.item(all).separator(), |menu, tag| {
-        menu.item(
-            PopupMenuItem::new(tag.clone())
-                .checked(current == Some(tag.as_str()))
-                .on_click(pick(Some(tag.clone()))),
-        )
-    })
-}
-
-/// A host's menu: connect, SFTP, edit, then its agent mode.
-fn host_menu(
-    menu: PopupMenu,
-    host: HostId,
-    current: AgentMode,
-    sidebar: &WeakEntity<HostSidebar>,
-) -> PopupMenu {
-    let emit = |event: SidebarEvent| {
-        let sidebar = sidebar.clone();
-        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let _gone = sidebar.update(cx, |_, cx| cx.emit(event.clone()));
-        }
-    };
-    let menu = menu
-        .item(
-            PopupMenuItem::new(t!("sidebar.connect").into_owned())
-                .on_click(emit(SidebarEvent::Connect(host))),
-        )
-        .item(
-            PopupMenuItem::new(t!("sidebar.sftp").into_owned())
-                .on_click(emit(SidebarEvent::OpenSftp(host))),
-        )
-        .item(
-            PopupMenuItem::new(t!("sidebar.edit").into_owned())
-                .on_click(emit(SidebarEvent::EditHost(host))),
-        )
-        .separator()
-        .label(t!("agent_mode.title").into_owned());
-    let sidebar = sidebar.clone();
-    mode_menu(menu, current, move |mode, _, cx| {
-        let _gone = sidebar.update(cx, |_, cx| cx.emit(SidebarEvent::SetMode(host, mode)));
-    })
 }
 
 /// The folded column's marker: the label's first letter on the host color, with the session

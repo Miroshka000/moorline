@@ -1,5 +1,5 @@
-//! The pages of the left column: the sections on top, Settings at the bottom. The page of the
-//! active tab is highlighted; folded, the column shows them as icons.
+//! The pages of the left column: the sections on top, Settings and the fold button at the
+//! bottom. The page of the active tab is highlighted; folded, the column shows them as icons.
 
 use super::{HostSidebar, SidebarEvent};
 use crate::sections::Section;
@@ -8,8 +8,9 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit_assets::IconName;
 use rust_i18n::t;
 
@@ -96,5 +97,36 @@ impl HostSidebar {
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
         }
         row.child(div().flex_1().min_w_0().truncate().child(title))
+    }
+
+    /// Settings and the fold button.
+    pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let fold = Button::new("sidebar-collapse")
+            .debug_selector(|| "sidebar-collapse".to_owned())
+            .icon(if self.collapsed {
+                IconName::PanelLeftOpen
+            } else {
+                IconName::PanelLeftClose
+            })
+            .ghost()
+            .small()
+            .tooltip(t!("sidebar.toggle").into_owned())
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_collapsed(cx)));
+        let footer = v_flex()
+            .py_1()
+            .border_t_1()
+            .border_color(cx.theme().sidebar_border);
+        if self.collapsed {
+            return footer
+                .gap_1()
+                .child(self.render_settings_row(cx))
+                .child(h_flex().justify_center().child(fold));
+        }
+        footer.child(
+            h_flex()
+                .pr_1()
+                .child(div().flex_1().min_w_0().child(self.render_settings_row(cx)))
+                .child(fold),
+        )
     }
 }

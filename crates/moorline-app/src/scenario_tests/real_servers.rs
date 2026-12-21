@@ -1,6 +1,7 @@
 //! The I2 scenario on the real backends and the testenv servers, through the window as a person
 //! uses it: create the vault → add a host → its terminal (host key, password) → a file copied
-//! to it over SFTP → a port forward to the testenv nginx. Run with
+//! to it over SFTP → a port forward to the testenv nginx → its logs → an agent's command, asked
+//! about in the approval feed and allowed there. Run with
 //! `MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-app -- --ignored`.
 
 use super::real_app::{RealApp, open_real_app, settle_real, type_into};
@@ -32,6 +33,7 @@ fn add_a_host_then_terminal_sftp_and_a_forward_on_real_servers(cx: &mut TestAppC
     copy_a_file_to_it(&app, host.id, cx);
     forward_a_port_to_nginx(&app, &terminal, cx);
     read_its_logs(&app, cx);
+    the_agent_asks_and_the_feed_answers(&app, &host, cx);
 }
 
 /// "New host" in the empty column opens the editor; address, port, user and password are
@@ -274,4 +276,38 @@ fn read_its_logs(app: &RealApp, cx: &mut VisualTestContext) {
         };
         assert!(settle_real(cx, changed), "{source} is shown");
     }
+}
+
+/// The host in "Ask": an agent's command (not read-only) waits in the feed; "Allow" runs it on
+/// the server through the real agent service and SSH.
+fn the_agent_asks_and_the_feed_answers(app: &RealApp, host: &Host, cx: &mut VisualTestContext) {
+    let mut asking = host.clone();
+    asking.agent_mode = AgentMode::Ask;
+    let store = app.core.hosts.clone();
+    app.runtime
+        .block_on(async move { store.upsert_host(asking).await })
+        .expect("the host asks agents now");
+    let agent = app.core.agent.clone();
+    let request = ExecReq {
+        host: host.label.clone(),
+        ..exec("", "printf 'i2-%s' agent")
+    };
+    let call = app
+        .runtime
+        .spawn(async move { agent.exec(&claude(), request).await });
+    let feed = cx.read(|cx| app.shell.read(cx).feed().clone());
+    assert!(
+        settle_real(cx, |cx| pending(&feed, cx) == 1),
+        "the request shows"
+    );
+    assert!(
+        click_after_reading(cx, "approval-allow-0"),
+        "\"allow\" is drawn"
+    );
+    let result = app.runtime.block_on(call).expect("the call ends");
+    let Ok(ExecResult::Done(output)) = result else {
+        panic!("the allowed command ran: {result:?}");
+    };
+    assert_eq!(output.stdout.trim(), "i2-agent");
+    assert_eq!(pending(&feed, cx), 0, "answered requests leave the feed");
 }

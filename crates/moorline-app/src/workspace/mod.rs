@@ -4,6 +4,7 @@
 mod action_bindings;
 mod actions;
 mod context_commands;
+mod key_table;
 mod mode_button;
 mod page_commands;
 mod pane_commands;
@@ -16,6 +17,7 @@ mod workspace_tab;
 mod workspace_view;
 
 pub use actions::*;
+pub use key_table::*;
 pub use mode_button::*;
 pub use status_line::*;
 pub use tab_strip::*;

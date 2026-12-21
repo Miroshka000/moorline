@@ -113,7 +113,7 @@ struct OwnContainer<'a> {
 
 impl<'a> OwnContainer<'a> {
     fn start(ssh: &'a Ssh) -> Self {
-        let name = DockerName::new(format!("p10-e2e-{}", std::process::id())).unwrap();
+        let name = DockerName::new(format!("i2-e2e-{}", std::process::id())).unwrap();
         let run = command_line([
             "docker",
             "run",
@@ -207,7 +207,7 @@ fn container_actions_change_a_real_container() {
 #[ignore = "needs testenv"]
 fn fish_and_tcsh_read_the_command_lines_like_sh() {
     let ssh = Ssh::new();
-    let missing = DockerName::new("p10-no-such-container").unwrap();
+    let missing = DockerName::new("i2-no-such-container").unwrap();
     for user in [FISH_USER, TCSH_USER] {
         let listed = ssh.ok(Server::TargetB, user, &command::list_containers().unwrap());
         assert!(parse::containers(&listed).is_ok(), "{user}: {listed}");
@@ -217,7 +217,7 @@ fn fish_and_tcsh_read_the_command_lines_like_sh() {
         let logs = ssh.run(Server::TargetB, user, &command::logs(&missing, 5).unwrap());
         assert!(!logs.ok, "{user}");
         assert!(
-            logs.stdout.contains("p10-no-such-container"),
+            logs.stdout.contains("i2-no-such-container"),
             "{user}: {} / {}",
             logs.stdout,
             logs.stderr

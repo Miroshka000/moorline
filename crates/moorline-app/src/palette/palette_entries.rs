@@ -57,6 +57,7 @@ pub fn palette_entries(
 ) -> Vec<PaletteEntry> {
     let mut entries = host_entries(hosts);
     if scope == PaletteScope::Everything {
+        entries.extend(page_entries());
         entries.extend(action_entries());
         entries.extend(snippet_entries(snippets));
     }
@@ -85,13 +86,8 @@ fn host_entries(hosts: &[Host]) -> Vec<PaletteEntry> {
         .collect()
 }
 
-fn action_entries() -> Vec<PaletteEntry> {
-    let action = |label: std::borrow::Cow<'_, str>, action: Box<dyn Action>| PaletteEntry {
-        group: PaletteGroup::Actions,
-        label: label.into_owned(),
-        keywords: Vec::new(),
-        action,
-    };
+/// The pages of the left column, a new host and the import: the first commands listed.
+fn page_entries() -> Vec<PaletteEntry> {
     let page = |section: Section, action: Box<dyn Action>| PaletteEntry {
         group: PaletteGroup::Actions,
         label: t!("actions.open_page", page = section.title()).into_owned(),
@@ -100,14 +96,30 @@ fn action_entries() -> Vec<PaletteEntry> {
         action,
     };
     vec![
-        action(t!("actions.new_host"), Box::new(NewHost)),
-        action(t!("actions.import_ssh_config"), Box::new(ImportSshConfig)),
+        command(t!("actions.new_host"), Box::new(NewHost)),
+        command(t!("actions.import_ssh_config"), Box::new(ImportSshConfig)),
         page(Section::Sftp, Box::new(OpenSftp)),
         page(Section::Keys, Box::new(OpenKeys)),
         page(Section::Forwards, Box::new(OpenForwards)),
         page(Section::Snippets, Box::new(OpenSnippets)),
         page(Section::KnownHosts, Box::new(OpenKnownHosts)),
         page(Section::Journal, Box::new(OpenJournal)),
+    ]
+}
+
+/// A command row without extra search words.
+fn command(label: std::borrow::Cow<'_, str>, action: Box<dyn Action>) -> PaletteEntry {
+    PaletteEntry {
+        group: PaletteGroup::Actions,
+        label: label.into_owned(),
+        keywords: Vec::new(),
+        action,
+    }
+}
+
+fn action_entries() -> Vec<PaletteEntry> {
+    let action = command;
+    vec![
         action(t!("actions.new_local_terminal"), Box::new(NewLocalTerminal)),
         action(t!("actions.split_right"), Box::new(SplitRight)),
         action(t!("actions.split_down"), Box::new(SplitDown)),

@@ -82,17 +82,29 @@ impl Workspace {
                 built(cx.new(|cx| DockerPanel::new(core, host, window, cx)).into())
             }
             PanelKind::Logs => built(cx.new(|cx| LogsPanel::new(core, host, window, cx)).into()),
-            PanelKind::Snippets => {
-                let panel = cx.new(|cx| SnippetsPanel::new(core, Some(host), window, cx));
-                let subscription = cx.subscribe_in(&panel, window, |this, _, event, window, cx| {
-                    let moorline_ui_panels::SnippetsEvent::Paste { text, run } = event;
-                    this.paste_snippet(text, *run, window, cx);
-                });
-                BuiltPanel {
-                    _subscription: Some(subscription),
-                    ..built(panel.into())
-                }
-            }
+            PanelKind::Snippets => self.build_snippets(core, host, window, cx),
+        }
+    }
+
+    /// The host's snippets; what they paste goes to the terminal that has the keyboard.
+    fn build_snippets(
+        &mut self,
+        core: moorline_api::core::Core,
+        host: HostId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> BuiltPanel {
+        let panel = cx.new(|cx| SnippetsPanel::new(core, Some(host), window, cx));
+        let subscription = cx.subscribe_in(&panel, window, |this, _, event, window, cx| {
+            let moorline_ui_panels::SnippetsEvent::Paste { text, run } = event;
+            this.paste_snippet(text, *run, window, cx);
+        });
+        BuiltPanel {
+            host,
+            kind: PanelKind::Snippets,
+            view: panel.into(),
+            sftp: None,
+            _subscription: Some(subscription),
         }
     }
 

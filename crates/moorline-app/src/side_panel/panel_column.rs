@@ -19,7 +19,38 @@ pub fn panel_column(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let switcher = PanelKind::ALL
+    let content = match body {
+        Some(view) => div().flex_1().min_h_0().child(view).into_any_element(),
+        None => v_flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(empty)
+            .into_any_element(),
+    };
+    v_flex()
+        .id("context-panel")
+        .w(px(PANEL_WIDTH))
+        .flex_none()
+        .h_full()
+        .border_l_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .child(div().p_2().flex_none().child(switcher(kind, on_pick)))
+        .child(content)
+        .into_any_element()
+}
+
+/// SFTP, ports, Docker, logs, snippets: the page shown is selected; tests find each as
+/// `panel-<key>`.
+fn switcher(
+    kind: PanelKind,
+    on_pick: impl Fn(PanelKind, &mut Window, &mut App) + 'static,
+) -> ButtonGroup {
+    PanelKind::ALL
         .iter()
         .enumerate()
         .fold(
@@ -41,28 +72,5 @@ pub fn panel_column(
             {
                 on_pick(*kind, window, cx);
             }
-        });
-    let content = match body {
-        Some(view) => div().flex_1().min_h_0().child(view).into_any_element(),
-        None => v_flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .p_4()
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child(empty)
-            .into_any_element(),
-    };
-    v_flex()
-        .id("context-panel")
-        .w(px(PANEL_WIDTH))
-        .flex_none()
-        .h_full()
-        .border_l_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .child(div().p_2().flex_none().child(switcher))
-        .child(content)
-        .into_any_element()
+        })
 }
