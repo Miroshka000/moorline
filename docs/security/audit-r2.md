@@ -110,7 +110,9 @@ ARCHITECTURE §6, проверка каждой гипотезы тестом, �
 - Windows 11, `AWS_LC_SYS_PREBUILT_NASM=1`: `cargo test` по `moorline-term`, `moorline-mcp`,
   `moorline-agent`, `moorline-vault`, `moorline-ssh`, `moorline-forward`; e2e
   `security_agent_forwarding` против общего testenv (`MOORLINE_TESTENV_PROJECT=moorline`).
+- Linux (контейнер `rust:1.100.1`): все тесты `security_*` этих крейтов и clippy `-D warnings` по
+  ним — зелёные; там же I5-01 воспроизводится и с удалением через `/tmp/..`.
 - Патч I5-01/I5-02 — на отдельной копии репозитория: тесты и clippy `moorline-term` зелёные.
 - Фаззеры: сборка всех трёх проектов (`cargo check` в их workspace), прогон `advance` без
-  инструментирования на Windows; прогон ночной джобы в контейнере Linux — см. отчёт
-  `docs/reports/I5.md`.
+  инструментирования на Windows; цикл ночной джобы в контейнере Linux (nightly, cargo-fuzz, ASan) —
+  числа в `docs/reports/I5.md`.
