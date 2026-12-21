@@ -1,6 +1,6 @@
 [package]
 name = "moorline-core"
-description = "Composition root: builds the Core from real or fake backends. No logic."
+description = "Composition root: builds the Core from the real backends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,4 +9,23 @@ publish = false
 
 [dependencies]
 moorline-api = { path = "../moorline-api" }
+moorline-agent = { path = "../moorline-agent" }
+moorline-config = { path = "../moorline-config" }
+moorline-forward = { path = "../moorline-forward" }
+moorline-sftp = { path = "../moorline-sftp" }
+moorline-ssh = { path = "../moorline-ssh" }
+moorline-term = { path = "../moorline-term" }
+moorline-vault = { path = "../moorline-vault" }
 tokio.workspace = true
+tracing.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+tempfile.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
