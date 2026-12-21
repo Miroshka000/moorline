@@ -10,10 +10,12 @@ use crate::connect::Connection;
 use crate::error::session_error;
 use crate::manager::Hold;
 use bytes::{Bytes, BytesMut};
+use moorline_api::ssh::IncomingForward;
 use moorline_api::ssh::{ChannelIo, RemoteForwardListener};
 use moorline_api::{KError, KResult};
 use russh::ChannelMsg;
-use tokio::sync::mpsc;
+use std::sync::{Arc, Weak};
+use tokio::sync::{mpsc, oneshot};
 
 /// Connections a remote forward may queue before the server's next one is refused.
 const FORWARD_BACKLOG: usize = 16;
@@ -70,7 +72,7 @@ pub(crate) async fn subsystem(conn: &Connection, name: &str, hold: Hold) -> KRes
 
 /// Asks the server to listen on `bind_addr:bind_port` (0 = any free port).
 pub(crate) async fn remote_forward(
-    conn: &Connection,
+    conn: &Arc<Connection>,
     bind_addr: String,
     bind_port: u16,
     hold: Hold,
@@ -89,8 +91,16 @@ pub(crate) async fn remote_forward(
     let routed = match u16::try_from(bound) {
         Ok(port) => conn
             .forwards
-            .add(bind_addr.clone(), bound, sender, hold)
-            .map(|()| port),
+            .add(bind_addr.clone(), bound, sender.clone(), hold)
+            .map(|removed| {
+                let watched = Abandoned {
+                    conn: Arc::downgrade(conn),
+                    bind_addr: bind_addr.clone(),
+                    port: bound,
+                };
+                tokio::spawn(watched.release(sender, removed));
+                port
+            }),
         Err(_) => Err(KError::Remote(format!(
             "the server bound an impossible port {bound}"
         ))),
@@ -104,6 +114,40 @@ pub(crate) async fn remote_forward(
             // Nothing would take the server's connections: take the forward back.
             let _best_effort = conn.handle.cancel_tcpip_forward(bind_addr, bound).await;
             Err(error)
+        }
+    }
+}
+
+/// A remote forward whose listener may be dropped without `cancel_remote_forward`.
+struct Abandoned {
+    conn: Weak<Connection>,
+    bind_addr: String,
+    port: u32,
+}
+
+impl Abandoned {
+    /// Once nobody receives the forward's connections any more, takes its route (and the
+    /// session hold in it) away and asks the server to stop listening. Ends early when the
+    /// route goes first: cancelled, or the connection is gone.
+    async fn release(self, sender: mpsc::Sender<IncomingForward>, removed: oneshot::Receiver<()>) {
+        tokio::select! {
+            biased;
+            _ = removed => return,
+            () = sender.closed() => {}
+        }
+        drop(sender);
+        let Some(conn) = self.conn.upgrade() else {
+            return;
+        };
+        if !conn.forwards.remove_abandoned(&self.bind_addr, self.port) {
+            return;
+        }
+        if let Err(error) = conn
+            .handle
+            .cancel_tcpip_forward(self.bind_addr, self.port)
+            .await
+        {
+            tracing::debug!(%error, port = self.port, "an abandoned remote forward was not cancelled");
         }
     }
 }

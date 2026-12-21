@@ -122,11 +122,15 @@ async fn a_refused_signature_stops_the_next_login() {
     assert_eq!(signature_questions(&auto).len(), 1);
 }
 
+/// Only where agents cannot run commands: elsewhere the grant would also sign for them (I5-03).
 #[tokio::test]
 #[ignore = "needs testenv"]
 async fn allow_for_minutes_covers_the_next_signatures() {
-    let (rig, auto, host) =
-        forwarding_rig(AgentSignDecision::AllowFor { minutes: 10 }, AgentMode::Ask).await;
+    let (rig, auto, host) = forwarding_rig(
+        AgentSignDecision::AllowFor { minutes: 10 },
+        AgentMode::ReadOnly,
+    )
+    .await;
     let lease = rig.connect(host.id).await;
     let mut shell = rig.ssh.open_shell(lease.id, pty()).await.unwrap();
     for _ in 0..2 {

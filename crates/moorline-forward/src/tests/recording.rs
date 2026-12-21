@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The fake session manager, recording where `direct-tcpip` channels were asked to go,
-/// refusing them for [`Self::REFUSED_HOST`], and answering `cancel-tcpip-forward` as late as
-/// [`Self::delay_cancels`] says.
+/// refusing them for [`Self::REFUSED_HOST`], recording `cancel-tcpip-forward` calls and
+/// answering them as late as [`Self::delay_cancels`] says.
 pub(super) struct RecordingSessions {
     pub(super) fake: Arc<FakeSessionManager>,
     opened: Mutex<Vec<(String, u16)>>,
+    cancelled: Mutex<Vec<(String, u16)>>,
     cancel_delay: Mutex<Duration>,
 }
 
@@ -26,6 +27,7 @@ impl RecordingSessions {
         Self {
             fake,
             opened: Mutex::default(),
+            cancelled: Mutex::default(),
             cancel_delay: Mutex::default(),
         }
     }
@@ -33,6 +35,11 @@ impl RecordingSessions {
     /// Every `(host, port)` a `direct-tcpip` channel was asked for, in order.
     pub(super) fn opened(&self) -> Vec<(String, u16)> {
         locked(&self.opened).clone()
+    }
+
+    /// Every `(bind address, port)` a remote forward was cancelled for, in order.
+    pub(super) fn cancelled(&self) -> Vec<(String, u16)> {
+        locked(&self.cancelled).clone()
     }
 
     /// From now on the server takes `delay` to answer a cancel.
@@ -106,6 +113,7 @@ impl SessionManager for RecordingSessions {
         bind_addr: String,
         bind_port: u16,
     ) -> KResult<()> {
+        locked(&self.cancelled).push((bind_addr.clone(), bind_port));
         let delay = *locked(&self.cancel_delay);
         tokio::time::sleep(delay).await;
         self.fake

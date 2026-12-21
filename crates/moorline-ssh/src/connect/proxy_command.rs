@@ -1,7 +1,6 @@
 //! `ProxyCommand`: a local process whose stdin and stdout carry the SSH connection. Runs through
 //! the platform shell like OpenSSH runs it (`/bin/sh -c 'exec …'`, `cmd /D /S /C "…"`).
 
-use moorline_api::model::Host;
 use moorline_api::{KError, KResult};
 use std::io;
 use std::pin::Pin;
@@ -12,30 +11,6 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// Longest stderr line of the command that reaches the log.
 const MAX_LOGGED_LINE: usize = 200;
-
-/// `%h`, `%p`, `%r` and `%%` replaced as OpenSSH does; other `%` sequences stay as written.
-pub(crate) fn expand(template: &str, host: &Host) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut chars = template.chars();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('h') => out.push_str(&host.address),
-            Some('p') => out.push_str(&host.port.to_string()),
-            Some('r') => out.push_str(&host.username),
-            Some('%') => out.push('%'),
-            Some(other) => {
-                out.push('%');
-                out.push(other);
-            }
-            None => out.push('%'),
-        }
-    }
-    out
-}
 
 /// The running command; killed when dropped.
 pub(crate) struct CommandStream {
@@ -141,19 +116,7 @@ impl AsyncWrite for CommandStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moorline_testkit::fixtures::new_host;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    #[test]
-    fn expands_like_openssh() {
-        let mut host = new_host("t", "target-a");
-        host.port = 2222;
-        host.username = "tester".into();
-        assert_eq!(
-            expand("ssh -W %h:%p -l %r bastion %% %x %", &host),
-            "ssh -W target-a:2222 -l tester bastion % %x %"
-        );
-    }
 
     #[tokio::test]
     async fn the_command_carries_the_bytes() {

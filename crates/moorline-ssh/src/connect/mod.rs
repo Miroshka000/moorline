@@ -9,6 +9,7 @@ mod establish;
 mod http_connect;
 mod proxy;
 mod proxy_command;
+mod proxy_line;
 mod socks5;
 mod tcp;
 mod watch;

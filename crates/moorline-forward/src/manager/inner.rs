@@ -54,8 +54,18 @@ impl Inner {
         mut spec: ForwardSpec,
         mode: StartMode,
     ) -> KResult<ForwardId> {
-        spec.expires_at = effective_expiry(&spec, Utc::now())?;
-        let plan = Plan::new(&spec.kind)?;
+        let plan = match checked(&mut spec) {
+            Ok(plan) => plan,
+            Err(error) => {
+                // `open` refuses a bad spec before listing anything; a saved one is listed as
+                // `Failed`, so the user sees why it did not start.
+                if mode == StartMode::Autostart {
+                    let ticket = self.registry.insert(id, spec)?;
+                    self.start_failed(&ticket, mode, &error).await;
+                }
+                return Err(error);
+            }
+        };
         let ticket = self.registry.insert(id, spec.clone())?;
         if let Some(at) = spec.expires_at {
             let expiry = self.schedule_expiry(ticket.clone(), at);
@@ -129,4 +139,10 @@ impl Inner {
         removed.finish().await;
         self.registry.publish(id, ForwardState::Stopped);
     }
+}
+
+/// The plan of `spec`, with the `expires_at` it runs with written back.
+fn checked(spec: &mut ForwardSpec) -> KResult<Plan> {
+    spec.expires_at = effective_expiry(spec, Utc::now())?;
+    Ok(Plan::new(&spec.kind)?)
 }

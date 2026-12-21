@@ -6,17 +6,19 @@ use moorline_api::{KError, KResult};
 use std::collections::HashMap;
 
 /// Every hop from the outermost jump host to `target`, which comes last. `hosts` holds the
-/// hosts the chain may name. A loop, a chain with more than [`MAX_JUMP_DEPTH`] jump hosts, or a
-/// target with both jump hosts and a proxy is `Invalid`; a missing jump host is `NotFound`.
+/// hosts the chain may name. A loop, a chain with more than [`MAX_JUMP_DEPTH`] jump hosts, a
+/// host with both jump hosts and a proxy, or a proxy on any hop but the first (only the first
+/// hop opens a connection of its own) is `Invalid`; a missing jump host is `NotFound`.
 pub(crate) fn expand(target: &Host, hosts: &HashMap<HostId, Host>) -> KResult<Vec<Host>> {
-    if target.proxy.is_some() && !target.jump_hosts.is_empty() {
-        return Err(KError::Invalid(format!(
-            "{} has both jump hosts and a proxy: keep one",
-            target.label
-        )));
-    }
     let mut chain = Vec::new();
     visit(target, hosts, &mut Vec::new(), &mut chain)?;
+    if let Some(later) = chain.iter().skip(1).find(|hop| hop.proxy.is_some()) {
+        return Err(KError::Invalid(format!(
+            "{} has a proxy but is reached through another host: only the first hop of a \
+             jump chain can use a proxy",
+            later.label
+        )));
+    }
     Ok(chain)
 }
 
@@ -29,6 +31,12 @@ fn visit(
     if path.contains(&host.id) {
         return Err(KError::Invalid(format!(
             "the jump chain loops through {}",
+            host.label
+        )));
+    }
+    if host.proxy.is_some() && !host.jump_hosts.is_empty() {
+        return Err(KError::Invalid(format!(
+            "{} has both jump hosts and a proxy: keep one",
             host.label
         )));
     }
@@ -138,5 +146,46 @@ mod tests {
             identity: None,
         }));
         assert!(matches!(expand(&t, &hosts(&[&b])), Err(KError::Invalid(_))));
+    }
+
+    fn socks() -> Option<ProxySpec> {
+        Some(ProxySpec::Socks5(ProxyServer {
+            address: "proxy".into(),
+            port: 1080,
+            username: None,
+            identity: None,
+        }))
+    }
+
+    #[test]
+    fn a_proxy_works_only_on_the_first_hop() {
+        let mut first = new_host("first", "first");
+        first.proxy = socks();
+        let mut t = new_host("t", "t");
+        t.jump_hosts = vec![first.id];
+        assert_eq!(
+            labels(&expand(&t, &hosts(&[&first])).unwrap()),
+            ["first", "t"]
+        );
+
+        let plain = new_host("plain", "plain");
+        let mut second = new_host("second", "second");
+        second.proxy = socks();
+        t.jump_hosts = vec![plain.id, second.id];
+        let error = expand(&t, &hosts(&[&plain, &second])).unwrap_err();
+        assert!(
+            matches!(&error, KError::Invalid(m) if m.contains("second")),
+            "{error}"
+        );
+
+        let mut both = new_host("both", "both");
+        both.proxy = socks();
+        both.jump_hosts = vec![plain.id];
+        t.jump_hosts = vec![both.id];
+        let error = expand(&t, &hosts(&[&plain, &both])).unwrap_err();
+        assert!(
+            matches!(&error, KError::Invalid(m) if m.contains("both")),
+            "{error}"
+        );
     }
 }

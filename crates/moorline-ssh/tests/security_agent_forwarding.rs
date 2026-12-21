@@ -15,9 +15,11 @@ mod common;
 
 use bytes::Bytes;
 use common::{Rig, STEP, test_options};
+use moorline_api::agent::AgentMode;
 use moorline_api::interact::AgentSignDecision;
 use moorline_api::model::Host;
 use moorline_api::ssh::{PtyRequest, SessionManager, ShellHandle, ShellInput};
+use moorline_api::store::HostStore;
 use moorline_testkit::env::{Server, TestEnv, TestKey, USER};
 use moorline_testkit::{Asked, AutoInteraction};
 use std::collections::BTreeMap;
@@ -105,11 +107,9 @@ async fn exec_channels_do_not_carry_the_agent_before_a_shell_asks_for_it() {
 }
 
 /// OpenSSH's sshd keeps one agent socket per connection: once a shell asked for forwarding,
-/// every later session of that connection gets `SSH_AUTH_SOCK`, `exec` included, though
-/// Moorline never asks for it there.
+/// every later session of that connection gets `SSH_AUTH_SOCK`. Commands unset it first.
 #[tokio::test]
 #[ignore = "needs testenv"]
-#[should_panic(expected = "open finding I5-03")]
 async fn exec_channels_never_carry_the_forwarded_agent() {
     let (rig, _auto, host) = rig(AgentSignDecision::Deny, true).await;
     let lease = rig.connect(host.id).await;
@@ -119,17 +119,19 @@ async fn exec_channels_never_carry_the_forwarded_agent() {
     assert_eq!(
         during.stdout.trim(),
         format!("i5-agent={NO_AGENT}"),
-        "open finding I5-03: an exec next to a forwarding shell gets the agent"
+        "I5-03: an exec next to a forwarding shell gets the agent"
     );
 }
 
-/// An "allow for N minutes" answer is kept per host and key, so it also lets through what any
-/// other program on that host (an agent's `exec`) signs in the meantime.
+/// An "allow for N minutes" answer is kept per host and key, so it would also let through what
+/// any other program on that host (an agent's `exec`) signs in the meantime: where agents may
+/// run commands, every signature asks.
 #[tokio::test]
 #[ignore = "needs testenv"]
-#[should_panic(expected = "open finding I5-03")]
 async fn a_timed_grant_does_not_sign_for_other_programs_without_a_question() {
-    let (rig, auto, host) = rig(AgentSignDecision::AllowFor { minutes: 10 }, true).await;
+    let (rig, auto, mut host) = rig(AgentSignDecision::AllowFor { minutes: 10 }, true).await;
+    host.agent_mode = AgentMode::AutoEdits;
+    rig.fake.hosts.upsert_host(host.clone()).await.unwrap();
     let lease = rig.connect(host.id).await;
     let mut shell = rig.ssh.open_shell(lease.id, pty()).await.unwrap();
     let socket = shell_agent(&mut shell).await;
@@ -147,7 +149,7 @@ async fn a_timed_grant_does_not_sign_for_other_programs_without_a_question() {
     assert_eq!(
         signatures(&auto),
         2,
-        "open finding I5-03: the second program signed without a question"
+        "I5-03: the second program signed without a question"
     );
 }
 

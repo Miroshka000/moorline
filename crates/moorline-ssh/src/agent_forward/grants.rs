@@ -1,9 +1,10 @@
-//! "Allow for N minutes" answers to forwarded-agent signatures: one key from one host.
+//! "Allow for N minutes" answers to forwarded-agent signatures (one key from one host), and the
+//! turn of each host to ask the user, shared by every connection to it.
 
 use crate::sync::locked;
 use moorline_api::ids::HostId;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -11,9 +12,16 @@ use tokio::time::Instant;
 #[derive(Default)]
 pub(crate) struct AgentGrants {
     until: Mutex<HashMap<(HostId, String), Instant>>,
+    turns: Mutex<HashMap<HostId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl AgentGrants {
+    /// Held while a signature question of `host` is open: one question per host at a time,
+    /// however many sessions to it ask, so a host cannot flood the user with dialogs.
+    pub(crate) fn question_turn(&self, host: HostId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(locked(&self.turns).entry(host).or_default())
+    }
+
     pub(crate) fn allow(&self, host: HostId, fingerprint: &str, minutes: u32) {
         let until = Instant::now() + Duration::from_secs(u64::from(minutes) * 60);
         locked(&self.until).insert((host, fingerprint.to_owned()), until);

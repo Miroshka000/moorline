@@ -1,16 +1,14 @@
 use super::inner::Inner;
 use super::reporter::StateReporter;
-use crate::local::{LocalMode, bind, run_local};
+use crate::local::{LocalListener, LocalMode, run_local};
 use crate::relay::Tunnel;
 use crate::remote::{RemoteListener, request_listener, run_remote};
 use crate::session::{RunEnd, SessionPhase};
-use crate::spec::{Plan, Target};
+use crate::spec::{Listen, Plan, Target};
 use moorline_api::KResult;
 use moorline_api::forward::ForwardSpec;
 use moorline_api::ids::SessionId;
 use moorline_api::ssh::{ConnectOptions, SessionLease};
-use std::net::SocketAddr;
-use tokio::net::TcpListener;
 use tokio::sync::{oneshot, watch};
 use tracing::info;
 
@@ -18,7 +16,7 @@ use tracing::info;
 pub(crate) enum Listener {
     /// `-L` / `-D`: a socket on this machine.
     Local {
-        socket: TcpListener,
+        socket: LocalListener,
         mode: LocalMode,
     },
     /// `-R`: the server's listener.
@@ -54,11 +52,11 @@ impl Inner {
     async fn launch_local(
         &self,
         spec: &ForwardSpec,
-        listen: SocketAddr,
+        listen: Listen,
         mode: LocalMode,
     ) -> KResult<Launched> {
-        let socket: TcpListener = bind(listen).await?;
-        let bound_port = socket.local_addr()?.port();
+        let socket = LocalListener::bind(listen).await?;
+        let bound_port = socket.port();
         let lease = self.connect(spec).await?;
         Ok(Launched {
             phase: self.watch_session(lease.id),

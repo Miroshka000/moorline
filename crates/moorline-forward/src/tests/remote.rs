@@ -35,6 +35,11 @@ async fn closing_a_remote_forward_cancels_it_on_the_server_and_cuts_connections(
         .unwrap();
     roundtrip(&mut far, b"x").await;
     harness.manager.close(id).await.unwrap();
+    assert_eq!(
+        harness.sessions.cancelled(),
+        [("127.0.0.1".to_owned(), bound)],
+        "the forward was cancelled on the server"
+    );
     expect_closed(&mut far).await;
     let later = sessions
         .connect_remote_forward(session, "127.0.0.1", bound)

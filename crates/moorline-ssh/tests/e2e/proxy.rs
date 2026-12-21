@@ -31,11 +31,9 @@ async fn socks5_session(mut client: TcpStream, seen: Seen) {
     client.write_all(&[1, 0]).await.unwrap();
     let mut head = [0u8; 4];
     client.read_exact(&mut head).await.unwrap();
-    assert_eq!(head[3], 1, "the test host is an IPv4 address");
-    let mut ip = [0u8; 4];
-    client.read_exact(&mut ip).await.unwrap();
+    let address = socks5_address(&mut client, head[3]).await;
     let port = client.read_u16().await.unwrap();
-    let target = format!("{}.{}.{}.{}:{port}", ip[0], ip[1], ip[2], ip[3]);
+    let target = format!("{address}:{port}");
     seen.lock()
         .unwrap()
         .push(format!("{user}:{password} {target}"));
@@ -45,6 +43,25 @@ async fn socks5_session(mut client: TcpStream, seen: Seen) {
         .await
         .unwrap();
     let _closed = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+}
+
+/// The target address of a SOCKS5 request with address type `kind` (IPv4, name or IPv6),
+/// written as the test expects it: the testenv may be a name or any address.
+async fn socks5_address(client: &mut TcpStream, kind: u8) -> String {
+    match kind {
+        1 => {
+            let mut ip = [0u8; 4];
+            client.read_exact(&mut ip).await.unwrap();
+            std::net::Ipv4Addr::from(ip).to_string()
+        }
+        3 => read_string(client).await,
+        4 => {
+            let mut ip = [0u8; 16];
+            client.read_exact(&mut ip).await.unwrap();
+            format!("[{}]", std::net::Ipv6Addr::from(ip))
+        }
+        other => panic!("SOCKS5 address type {other}"),
+    }
 }
 
 /// One HTTP CONNECT exchange; records the request head.

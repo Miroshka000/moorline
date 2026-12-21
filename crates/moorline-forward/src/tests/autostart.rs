@@ -158,3 +158,42 @@ async fn dropping_the_manager_closes_every_listener() {
     drop(manager);
     expect_refused(port).await;
 }
+
+#[tokio::test]
+async fn saved_forwards_refused_before_starting_are_listed_as_failed() {
+    let harness = Harness::new();
+    let (expired, broken) = (ForwardId::new(), ForwardId::new());
+    let past = ForwardSpec {
+        expires_at: Some(chrono::Utc::now() - chrono::TimeDelta::minutes(1)),
+        ..saved(WEB_2, true)
+    };
+    let bad_target = ForwardSpec {
+        kind: local("db host", 5432),
+        ..saved(WEB_2, true)
+    };
+    let hosts = &harness.core.hosts;
+    hosts.upsert_forward(expired, past).await.unwrap();
+    hosts.upsert_forward(broken, bad_target).await.unwrap();
+    let _lease = harness.core.sessions.connect(WEB_2, reuse()).await.unwrap();
+    for (id, reason) in [(expired, "expires_at"), (broken, "db host")] {
+        eventually("the refused saved forward is listed as failed", || {
+            matches!(
+                harness.info(id).map(|info| info.state),
+                Some(ForwardState::Failed { error }) if error.contains(reason)
+            )
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_open_with_an_invalid_spec_lists_nothing() {
+    let harness = Harness::new();
+    let error = harness
+        .manager
+        .open(spec(WEB_1, local("db host", 5432)))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, moorline_api::KError::Invalid(_)), "{error}");
+    assert!(harness.manager.list().is_empty());
+}

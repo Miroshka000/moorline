@@ -42,16 +42,21 @@ pub(crate) async fn supervise(
     }
 }
 
-/// Resolves once nobody has held the session for `limit`.
+/// Resolves once nobody has held the session for `limit`. A lease taken and let go during the
+/// countdown starts it over: every release wakes `released`.
 async fn idle(entry: &SessionEntry, limit: Duration) {
     loop {
         if entry.held() {
             entry.released.notified().await;
             continue;
         }
-        tokio::time::sleep(limit).await;
-        if !entry.held() {
-            return;
+        tokio::select! {
+            () = tokio::time::sleep(limit) => {
+                if !entry.held() {
+                    return;
+                }
+            }
+            () = entry.released.notified() => {}
         }
     }
 }
@@ -122,6 +127,27 @@ async fn attempt_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moorline_api::ids::{HostId, SessionId};
+
+    #[tokio::test(start_paused = true)]
+    async fn the_idle_time_counts_from_the_last_release() {
+        let limit = Duration::from_secs(60);
+        let entry = SessionEntry::new(SessionId::new(), HostId::new(), None, true);
+        drop(entry.lease());
+        let idle = tokio::spawn({
+            let entry = Arc::clone(&entry);
+            async move { idle(&entry, limit).await }
+        });
+        tokio::time::sleep(limit / 2).await;
+        drop(entry.lease());
+        tokio::time::sleep(limit * 3 / 4).await;
+        assert!(
+            !idle.is_finished(),
+            "ended before `limit` after the last release"
+        );
+        tokio::time::sleep(limit / 2).await;
+        assert!(idle.is_finished());
+    }
 
     #[test]
     fn only_transient_errors_are_retried() {

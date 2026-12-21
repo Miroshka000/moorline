@@ -16,6 +16,9 @@ pub(crate) struct SessionEntry {
     pub host: HostId,
     /// The MCP client that asked for the session, shown in questions; `None` = the user.
     pub initiator: Option<String>,
+    /// Opened with `ConnectOptions::reuse`: later reusing connects may share it. A session
+    /// opened without it (a transfer's own connection) is never handed to anybody else.
+    pub shared: bool,
     info: Mutex<SessionInfo>,
     hold: Mutex<Weak<LeaseHold>>,
     connection: Mutex<Option<Arc<Connection>>>,
@@ -25,7 +28,12 @@ pub(crate) struct SessionEntry {
 }
 
 impl SessionEntry {
-    pub(crate) fn new(id: SessionId, host: HostId, initiator: Option<String>) -> Arc<Self> {
+    pub(crate) fn new(
+        id: SessionId,
+        host: HostId,
+        initiator: Option<String>,
+        shared: bool,
+    ) -> Arc<Self> {
         let info = SessionInfo {
             id,
             host,
@@ -38,6 +46,7 @@ impl SessionEntry {
             id,
             host,
             initiator,
+            shared,
             info: Mutex::new(info),
             hold: Mutex::new(Weak::new()),
             connection: Mutex::new(None),
@@ -136,7 +145,7 @@ mod tests {
 
     #[test]
     fn leases_share_one_hold_until_the_last_is_gone() {
-        let entry = SessionEntry::new(SessionId::new(), HostId::new(), None);
+        let entry = SessionEntry::new(SessionId::new(), HostId::new(), None, true);
         assert!(!entry.held());
         let a = entry.lease();
         let b = a.clone();

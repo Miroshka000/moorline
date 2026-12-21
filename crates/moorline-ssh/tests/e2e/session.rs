@@ -127,6 +127,8 @@ async fn shells_resize_and_run_the_startup_command() {
 async fn relayed_host(rig: &Rig, relay: &Relay, keepalive_secs: Option<u32>) -> Host {
     let key = rig.key(TestKey::Ed25519).await;
     let mut host = rig.env.host(Server::TargetA, USER);
+    // The relay listens on loopback wherever the testenv itself is.
+    host.address = "127.0.0.1".to_owned();
     host.port = relay.port;
     host.identity = Some(key);
     host.keepalive_secs = keepalive_secs;
