@@ -73,7 +73,8 @@ sh packaging/mcpb/build.sh   # macOS или Windows (Git Bash); на Windows н�
 ```
 
 Скрипт собирает `moorline-mcp` в release, кладёт его в `server/` рядом с `manifest.json`,
-оставляет в манифесте только текущую платформу и упаковывает бандл в
+(с `--target TRIPLE` или заданной `TARGET` — для этой цели, так что в релизе берётся уже
+собранный бинарь), оставляет в манифесте только текущую платформу и упаковывает бандл в
 `<target>/mcpb/moorline-<версия>-<os>-<arch>.mcpb`. Если в `PATH` есть официальный `mcpb`
 (`npm install -g @anthropic-ai/mcpb`), упаковка идёт через `mcpb pack` с проверкой манифеста,
 иначе — системным zip. Список инструментов в `manifest.json` (его видно в карточке расширения)

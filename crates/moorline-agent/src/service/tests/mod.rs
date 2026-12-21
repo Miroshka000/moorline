@@ -4,6 +4,7 @@
 
 mod approvals;
 mod classes;
+mod concurrent_grants;
 mod exec_input;
 mod files;
 mod hardening;

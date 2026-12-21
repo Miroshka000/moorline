@@ -3,6 +3,7 @@
 mod incoming;
 mod ipc_client;
 mod routes;
+mod wire;
 
 pub use incoming::CatalogEntry;
 pub use ipc_client::*;

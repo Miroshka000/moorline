@@ -7,6 +7,7 @@ use moorline_api::agent::{AgentSettings, CallContext, ToolName, dispatch};
 use moorline_api::interact::Interaction;
 use moorline_api::model::{AuditEntry, AuditOutcome};
 use moorline_api::shell::command_line;
+use moorline_api::store::HostStore;
 use moorline_testkit::{CannedOutput, FakeCore, FakeCoreBuilder, ScriptedApprover};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -39,13 +40,29 @@ impl Rig {
         Self::built(approver, FakeCore::builder().interaction(interaction))
     }
 
+    /// The agent sees the fake host store through `wrap`.
+    pub fn with_hosts(
+        approver: ScriptedApprover,
+        wrap: impl FnOnce(Arc<dyn HostStore>) -> Arc<dyn HostStore>,
+    ) -> Self {
+        Self::wrapped(approver, FakeCore::builder(), wrap)
+    }
+
     fn built(approver: ScriptedApprover, builder: FakeCoreBuilder) -> Self {
+        Self::wrapped(approver, builder, |hosts| hosts)
+    }
+
+    fn wrapped(
+        approver: ScriptedApprover,
+        builder: FakeCoreBuilder,
+        wrap: impl FnOnce(Arc<dyn HostStore>) -> Arc<dyn HostStore>,
+    ) -> Self {
         let approver = Arc::new(approver);
         let fake = builder.approver(approver.clone()).build();
         let dirs = tempfile::tempdir().expect("temp dir");
         let core = &fake.core;
         let agent = AgentServiceImpl::new(AgentDeps {
-            hosts: core.hosts.clone(),
+            hosts: wrap(core.hosts.clone()),
             sessions: core.sessions.clone(),
             fs: core.fs.clone(),
             transfers: core.transfers.clone(),

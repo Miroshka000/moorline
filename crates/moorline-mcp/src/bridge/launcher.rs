@@ -77,7 +77,34 @@ fn detach(command: &mut Command) {
 #[cfg(windows)]
 fn detach(command: &mut Command) {
     use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+    stop_lending_stdio();
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+}
+
+/// `CreateProcess` hands a child every inheritable handle the bridge holds, `Stdio::null` or
+/// not, and the MCP client's pipes are inheritable: the app would keep them open after the
+/// bridge exits, and a client waiting for EOF on our stdout or stderr would wait for the app.
+/// The bridge never lends its stdio to a child, so it clears the flag for good.
+#[cfg(windows)]
+fn stop_lending_stdio() {
+    use windows_sys::Win32::Foundation::{
+        HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+    };
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle only reads the process parameters.
+        let handle = unsafe { GetStdHandle(which) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        // SAFETY: the handle is this process's own standard handle, open for its lifetime.
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            let error = std::io::Error::last_os_error();
+            tracing::warn!(%error, "the background Moorline may hold the bridge's stdio open");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -3,12 +3,12 @@
 
 use super::incoming::{CatalogEntry, Incoming};
 use super::routes::{Reply, Routes};
+use super::wire::{frame_error, read_replies, refused, send_hello, write_frames};
 use crate::AgentToken;
 use crate::ipc::IpcEndpoint;
-use crate::ipc::frames::{FrameError, FrameReader, FrameWriter};
-use crate::ipc::refusals::{BAD_TOKEN, HANDING_OVER};
+use crate::ipc::frames::{FrameReader, FrameWriter};
 use crate::ipc::transport;
-use moorline_api::ipc::{ClientFrame, Hello, IPC_PROTOCOL_VERSION, Request};
+use moorline_api::ipc::{ClientFrame, Request};
 use moorline_api::{KError, KResult};
 use serde_json::Value;
 use std::fmt;
@@ -18,7 +18,6 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
-use zeroize::Zeroize;
 
 /// How long the app may take to answer `Hello` and `Handover`.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -244,91 +243,5 @@ impl Drop for Pending<'_> {
         if self.link.send(ClientFrame::Cancel { id: self.id }).is_err() {
             tracing::debug!(id = self.id, "the connection is gone; nothing to cancel");
         }
-    }
-}
-
-async fn send_hello<W: AsyncWrite + Unpin>(
-    writer: &mut FrameWriter<W>,
-    token: &AgentToken,
-    identity: &ClientIdentity,
-) -> KResult<()> {
-    let mut hello = ClientFrame::Hello(Hello {
-        protocol: IPC_PROTOCOL_VERSION,
-        token: token.expose().to_owned(),
-        client: identity.name.clone(),
-        bridge_version: identity.version.clone(),
-    });
-    let sent = writer.send(&hello).await;
-    if let ClientFrame::Hello(hello) = &mut hello {
-        hello.token.zeroize();
-    }
-    sent.map_err(frame_error)
-}
-
-async fn read_replies<R: AsyncRead + Unpin>(mut reader: FrameReader<R>, routes: Arc<Routes>) {
-    loop {
-        match reader.next::<Incoming>().await {
-            Ok(Some(incoming)) => {
-                if routes.deliver(incoming).is_break() {
-                    break;
-                }
-            }
-            Ok(None) => break,
-            Err(e) => {
-                tracing::warn!(error = %e, "closing the connection to the app after a bad frame");
-                break;
-            }
-        }
-    }
-    routes.close();
-}
-
-/// Writes queued frames until the client is dropped or the connection ends; either way the
-/// stream is let go at once (on Windows an open client handle keeps the pipe name alive).
-async fn write_frames<W: AsyncWrite + Unpin>(
-    mut writer: FrameWriter<W>,
-    mut frames: mpsc::UnboundedReceiver<ClientFrame>,
-    routes: Arc<Routes>,
-) {
-    loop {
-        let frame = tokio::select! {
-            frame = frames.recv() => frame,
-            () = routes.closed() => None,
-        };
-        let Some(frame) = frame else {
-            return;
-        };
-        match writer.send(&frame).await {
-            Ok(()) => {}
-            Err(FrameError::TooLong) => {
-                if let ClientFrame::Request(request) = frame {
-                    routes.fail(
-                        request.id,
-                        KError::Invalid("the request is larger than 4 MiB".to_owned()),
-                    );
-                }
-            }
-            Err(e) => {
-                tracing::debug!(error = %e, "the connection to the app stopped taking frames");
-                routes.close();
-                return;
-            }
-        }
-    }
-}
-
-/// What a `HelloErr` means for the caller.
-fn refused(message: String) -> KError {
-    match message.as_str() {
-        HANDING_OVER => KError::Disconnected,
-        BAD_TOKEN => KError::AuthFailed(message),
-        _ => KError::Connection(format!("the app refused the bridge: {message}")),
-    }
-}
-
-fn frame_error(error: FrameError) -> KError {
-    match error {
-        FrameError::Io(e) => KError::Io(e.to_string()),
-        other => KError::Internal(other.to_string()),
     }
 }

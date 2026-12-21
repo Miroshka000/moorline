@@ -3,18 +3,19 @@
 //! never takes over from anyone.
 
 use super::config::IpcServerConfig;
-use crate::ipc::IpcEndpoint;
 use crate::ipc::client::{ClientIdentity, IpcClient};
 use crate::ipc::refusals::hello_retryable;
 use crate::ipc::transport::{self, Listener, TransportError};
+use crate::ipc::{HANDOVER_PATIENCE, IpcEndpoint};
 use moorline_api::{KError, KResult};
 use std::io;
 use std::time::Duration;
 use tokio::time::Instant;
 
 /// How long a GUI waits for a headless holder: longer than its drain of calls in flight.
-const TAKEOVER_TIMEOUT: Duration = Duration::from_secs(150);
+const TAKEOVER_TIMEOUT: Duration = HANDOVER_PATIENCE;
 const REBIND_PAUSE: Duration = Duration::from_millis(50);
+const SILENT_HOLDER: &str = "the agent endpoint is held by a process that does not answer";
 /// The client name a GUI uses when it asks a headless instance to hand over.
 const APP_CLIENT_NAME: &str = "moorline-app";
 
@@ -57,6 +58,9 @@ async fn take_over(config: &IpcServerConfig, deadline: Instant) -> KResult<()> {
     };
     let holder = match IpcClient::handshake(stream, &config.token, &identity).await {
         Ok(holder) => holder,
+        // A Moorline holder answers `Hello` at once, even while handing over: this one is
+        // something else, and waiting out the takeover would not change that.
+        Err(KError::Timeout { .. }) => return Err(KError::Conflict(SILENT_HOLDER.to_owned())),
         // The holder is already handing over or just went away: bind again.
         Err(e) if hello_retryable(&e) => return Ok(()),
         Err(e) => return Err(e),

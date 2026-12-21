@@ -162,14 +162,16 @@ async fn keep_grants(
             );
         }
         ApprovalDecision::AllowAlways => {
-            let saved = async {
-                let mut stored = gate.hosts.agent_settings().await?;
-                stored
-                    .rules
-                    .extend(grants.into_iter().map(|g| g.into_rule(None, None)));
-                gate.hosts.set_agent_settings(stored).await
-            };
-            if let Err(error) = saved.await {
+            // One transaction: a rule the user saves in the app meanwhile is not overwritten.
+            let rules: Vec<_> = grants
+                .into_iter()
+                .map(|g| g.into_rule(None, None))
+                .collect();
+            let saved = gate
+                .hosts
+                .update_agent_settings(Box::new(move |stored| stored.rules.extend(rules)))
+                .await;
+            if let Err(error) = saved {
                 tracing::warn!(%error, "an \"always\" grant was not saved");
             }
         }

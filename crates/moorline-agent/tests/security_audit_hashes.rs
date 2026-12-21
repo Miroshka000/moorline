@@ -16,7 +16,6 @@ const WRITTEN: &str = "DB_PASSWORD=i5-hunter2\n";
 const FILE: &str = "/tmp/i5-audit/.env";
 
 #[tokio::test]
-#[should_panic(expected = "open finding I5-05")]
 async fn audit_tail_shows_no_hash_of_written_text() {
     let rig = Rig::new(ScriptedApprover::denying());
     let write = json!({"host": "staging", "path": FILE, "content": WRITTEN, "create_dirs": true});
@@ -35,6 +34,6 @@ async fn audit_tail_shows_no_hash_of_written_text() {
         .collect();
     assert!(
         !tail.contains(&hash),
-        "open finding I5-05: another client reads the sha256 of the written text: {tail}"
+        "I5-05: another client reads the sha256 of the written text: {tail}"
     );
 }

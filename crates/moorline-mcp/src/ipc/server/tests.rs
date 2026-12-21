@@ -77,9 +77,8 @@ async fn a_connection_that_never_says_hello_is_closed() {
 async fn calls_and_connections_are_bounded() {
     let dir = tempfile::tempdir().unwrap();
     let endpoint = private_endpoint(&dir);
-    let core = FakeCore::builder()
-        .approver(Arc::new(ScriptedApprover::hanging()))
-        .build();
+    let approver = Arc::new(ScriptedApprover::hanging());
+    let core = FakeCore::builder().approver(approver.clone()).build();
     let token = AgentToken::generate();
     let limits = ServerLimits {
         calls_per_connection: 2,
@@ -98,8 +97,12 @@ async fn calls_and_connections_are_bounded() {
             tokio::spawn(async move { client.call("exec", params).await })
         })
         .collect();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let third = client.call("exec", hanging).await;
+    // Both calls are running once both wait for an answer.
+    let asked = approver.wait_for_requests(2, WAIT).await;
+    assert!(asked.is_some(), "two calls run");
+    let third = tokio::time::timeout(WAIT, client.call("exec", hanging))
+        .await
+        .expect("the third call is refused, not left waiting");
     assert!(
         matches!(third, Err(KError::Invalid(ref m)) if m.contains("more than 2")),
         "{third:?}"
@@ -110,4 +113,32 @@ async fn calls_and_connections_are_bounded() {
         call.abort();
     }
     control.shutdown();
+}
+
+#[tokio::test]
+async fn a_window_does_not_wait_for_a_holder_that_never_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let endpoint = private_endpoint(&dir);
+    let mut silent = transport::Listener::bind(&endpoint).unwrap();
+    let holder = tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Ok(stream) = silent.accept().await {
+            kept.push(stream);
+        }
+    });
+    let window = IpcServer::bind(IpcServerConfig {
+        endpoint: endpoint.clone(),
+        token: AgentToken::generate(),
+        app_version: "unit".to_owned(),
+        headless: false,
+    });
+    // Well under the 150 s a headless holder gets to drain its calls.
+    let bound = tokio::time::timeout(Duration::from_secs(40), window)
+        .await
+        .expect("refused without waiting out the takeover");
+    let Err(error) = bound else {
+        panic!("bound an endpoint someone else holds");
+    };
+    assert!(matches!(error, KError::Conflict(_)), "{error:?}");
+    holder.abort();
 }

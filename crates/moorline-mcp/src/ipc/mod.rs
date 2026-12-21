@@ -9,6 +9,16 @@ pub(crate) mod refusals;
 mod server;
 pub(crate) mod transport;
 
+use std::time::Duration;
+
+/// How long a handing-over instance lets its calls in flight finish before cancelling them.
+/// Whoever waits for the endpoint during a handover (a GUI taking over, a bridge reconnecting)
+/// waits longer than this.
+pub(crate) const HANDOVER_DRAIN: Duration = Duration::from_secs(120);
+
+/// [`HANDOVER_DRAIN`] plus time to release the endpoint and bind it again.
+pub(crate) const HANDOVER_PATIENCE: Duration = Duration::from_secs(HANDOVER_DRAIN.as_secs() + 30);
+
 pub use client::*;
 pub use endpoint::IpcEndpoint;
 pub use server::*;

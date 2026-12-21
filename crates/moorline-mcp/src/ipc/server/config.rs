@@ -1,5 +1,5 @@
 use crate::AgentToken;
-use crate::ipc::IpcEndpoint;
+use crate::ipc::{HANDOVER_DRAIN, IpcEndpoint};
 use std::time::Duration;
 
 /// What [`IpcServer::bind`](super::IpcServer::bind) needs.
@@ -34,7 +34,7 @@ impl Default for ServerLimits {
             hello_timeout: Duration::from_secs(10),
             calls_per_connection: 64,
             connections: 32,
-            handover_drain: Duration::from_secs(120),
+            handover_drain: HANDOVER_DRAIN,
         }
     }
 }

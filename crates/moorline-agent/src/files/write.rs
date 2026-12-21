@@ -18,8 +18,10 @@ impl AgentServiceImpl {
         let tool = ToolName::FsWrite;
         let path = req.path.as_str();
         let payload = decode(&req);
+        // No hash of the text: `audit_tail` shows this to every client, and a short secret is
+        // found from its hash offline (I5-05).
         let args = match &payload {
-            Ok(data) => format!("{path} ({} bytes, sha256 {})", data.len(), sha256(data)),
+            Ok(data) => format!("{path} ({} bytes)", data.len()),
             Err(_) => path.to_owned(),
         };
         let host = self.resolve_audited(cx, tool, &req.host, &args).await?;

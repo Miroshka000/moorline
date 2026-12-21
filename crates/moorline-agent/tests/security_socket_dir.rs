@@ -16,7 +16,6 @@ use serde_json::json;
 use std::os::unix::fs::MetadataExt;
 
 #[tokio::test]
-#[should_panic(expected = "open finding I5-07")]
 async fn the_fallback_socket_folder_is_moorlines() {
     let rig = Rig::new(ScriptedApprover::denying());
     let uid = std::fs::metadata(rig.dirs.path())
@@ -33,7 +32,7 @@ async fn the_fallback_socket_folder_is_moorlines() {
     let asked = rig.approver.requests().len();
     assert!(
         matches!(result, Err(KError::PolicyDenied(_))) && asked == 0,
-        "open finding I5-07: a download over {} was not denied outright \
+        "I5-07: a download over {} was not denied outright \
          ({asked} questions): {result:?}",
         socket.display()
     );
