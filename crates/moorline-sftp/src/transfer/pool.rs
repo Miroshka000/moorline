@@ -144,6 +144,8 @@ impl HostPool {
 
     /// The channel of connection `index`: opened if missing, reopened if its stream died (on
     /// the same session when the session manager reconnected it, else on a new connection).
+    /// A channel given up because the server stopped answering always gets a new connection:
+    /// the old one is most likely hung as a whole.
     async fn channel_at(&self, index: usize) -> KResult<Arc<SftpChannel>> {
         let mut slot = self.slots[index].lock().await;
         if let Some(connection) = slot.as_ref()
@@ -151,14 +153,18 @@ impl HostPool {
         {
             return Ok(Arc::clone(&connection.channel));
         }
-        if let Some(old) = slot.take()
-            && let Ok(channel) = self.open_channel(&old.lease).await
-        {
-            *slot = Some(Connection {
-                lease: old.lease,
-                channel: Arc::clone(&channel),
-            });
-            return Ok(channel);
+        if let Some(old) = slot.take() {
+            if old.channel.is_stalled() {
+                self.drop_hung(old.lease);
+            } else if let Ok(Ok(channel)) =
+                tokio::time::timeout(CONNECT_TIMEOUT, self.open_channel(&old.lease)).await
+            {
+                *slot = Some(Connection {
+                    lease: old.lease,
+                    channel: Arc::clone(&channel),
+                });
+                return Ok(channel);
+            }
         }
         let options = ConnectOptions {
             reuse: false,
@@ -172,6 +178,20 @@ impl HostPool {
             channel: Arc::clone(&channel),
         });
         Ok(channel)
+    }
+
+    /// Ends a dedicated connection that stopped answering, in the background: closing a hung
+    /// connection may itself wait for its timeouts.
+    fn drop_hung(&self, lease: SessionLease) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let sessions = Arc::clone(&self.sessions);
+        runtime.spawn(async move {
+            if let Err(error) = sessions.disconnect(lease.id).await {
+                tracing::debug!(%error, "closing a transfer connection that stopped answering");
+            }
+        });
     }
 
     async fn open_channel(&self, lease: &SessionLease) -> KResult<Arc<SftpChannel>> {

@@ -24,6 +24,8 @@ rand.workspace = true
 
 [dev-dependencies]
 moorline-testkit = { path = "../moorline-testkit" }
+# test-util: a paused clock lets the 60 s stall detection run in virtual time.
+tokio = { workspace = true, features = ["test-util"] }
 russh.workspace = true
 tempfile.workspace = true
 

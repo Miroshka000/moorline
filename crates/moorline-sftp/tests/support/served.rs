@@ -83,6 +83,20 @@ impl ServedSessions {
         self.inner.drop_connection(session)
     }
 
+    /// Every connection to `host` that is open now hangs: its channels stay open, but nothing
+    /// arrives on them any more. Channels opened later work.
+    pub fn freeze_host_connections(&self, host: HostId) {
+        let cuts = self.cuts.lock().unwrap_or_else(PoisonError::into_inner);
+        for info in self.inner.sessions() {
+            if info.host == host {
+                cuts.get(&info.id)
+                    .into_iter()
+                    .flatten()
+                    .for_each(Cut::freeze);
+            }
+        }
+    }
+
     /// Every connection to `host` drops and comes back (transfer connections included).
     pub fn drop_host_connections(&self, host: HostId) {
         for info in self.inner.sessions() {

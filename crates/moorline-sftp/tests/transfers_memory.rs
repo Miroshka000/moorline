@@ -12,7 +12,7 @@ use moorline_testkit::conformance::{RemoteSide, TransferFixture, transfer_engine
 use std::path::Path;
 use std::time::Duration;
 use support::data::{content, sha256};
-use support::world::World;
+use support::world::{World, wait_finished};
 
 fn remote(host: moorline_api::ids::HostId, path: &str) -> Endpoint {
     Endpoint::Remote {
@@ -117,6 +117,41 @@ async fn a_dropped_connection_is_retried_from_where_it_stopped() {
         "retried chunks are not counted twice"
     );
     assert_eq!(sha256(&std::fs::read(&target).unwrap()), sha256(&data));
+}
+
+/// Waits until `id` has copied more than `bytes` (or stopped).
+async fn wait_bytes(world: &World, id: moorline_api::ids::TransferId, bytes: u64) {
+    loop {
+        let progress = world.engine.status(id).unwrap();
+        if progress.bytes_done > bytes
+            || progress.state != TransferState::Queued && progress.state != TransferState::Running
+        {
+            return;
+        }
+        // Not a sleep: under a paused clock the whole copy would run before it ends.
+        tokio::task::yield_now().await;
+    }
+}
+
+// Paused clock: the 60 s stall detection passes in virtual time.
+#[tokio::test(start_paused = true)]
+async fn a_hung_connection_is_left_for_a_new_one() {
+    let world = World::new().await;
+    let data = content(24 * 1024 * 1024, 15);
+    world.server(world.a).write("/srv/h.bin", &data);
+    let copy = spec(remote(world.a, "/srv/h.bin"), remote(world.b, "/srv/h.bin"));
+    let id = world.engine.start(copy).await.unwrap();
+    wait_bytes(&world, id, 2 * 1024 * 1024).await;
+    let before = world.sessions.connects();
+    world.sessions.freeze_host_connections(world.a);
+    let done = wait_finished(world.engine.as_ref(), id, Duration::from_secs(600)).await;
+    assert_eq!(done.state, TransferState::Done, "{:?}", done.state);
+    assert!(
+        world.sessions.connects() > before,
+        "the retry opened a new connection"
+    );
+    let copied = world.server(world.b).read("/srv/h.bin").unwrap();
+    assert_eq!(sha256(&copied), sha256(&data));
 }
 
 #[tokio::test]
