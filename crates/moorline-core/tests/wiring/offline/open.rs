@@ -91,3 +91,48 @@ async fn a_keyring_that_fails_leaves_the_vault_locked_but_usable() {
     core.vault.unlock(secret(MASTER), true).await.unwrap();
     assert_eq!(core.vault.status(), VaultStatus::Unlocked);
 }
+
+/// A device key store that never answers, like a Keychain or Secret Service prompt nobody sees.
+struct SilentKeyring;
+
+impl SilentKeyring {
+    fn hang() -> ! {
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
+impl DeviceKeyStore for SilentKeyring {
+    fn load(&self, _vault_id: &str) -> KResult<Option<SecretBytes>> {
+        Self::hang()
+    }
+
+    fn save(&self, _vault_id: &str, _key: &[u8]) -> KResult<()> {
+        Self::hang()
+    }
+
+    fn forget(&self, _vault_id: &str) -> KResult<()> {
+        Self::hang()
+    }
+}
+
+/// Paused time: the keyring timeout passes as soon as nothing else is left to do.
+#[tokio::test(start_paused = true)]
+async fn a_keyring_that_does_not_answer_leaves_the_vault_locked_after_its_timeout() {
+    let (rig, core) = Rig::unlocked().await;
+    drop(core);
+    for headless in [false, true] {
+        let core = rig
+            .try_open(headless, Arc::new(SilentKeyring))
+            .await
+            .expect("the core opens while the keyring hangs");
+        assert_eq!(
+            core.vault.status(),
+            VaultStatus::Locked,
+            "headless: {headless}"
+        );
+        core.vault.unlock(secret(MASTER), true).await.unwrap();
+        assert_eq!(core.vault.status(), VaultStatus::Unlocked);
+    }
+}
