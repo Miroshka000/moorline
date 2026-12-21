@@ -11,14 +11,32 @@ publish = false
 moorline-api = { path = "../moorline-api" }
 tokio.workspace = true
 rusqlite.workspace = true
-argon2.workspace = true
-chacha20poly1305.workspace = true
+argon2 = { workspace = true, features = ["zeroize"] }
+chacha20poly1305 = { workspace = true, features = ["zeroize"] }
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
+# Key formats only (OpenSSH, PEM, PPK; ed25519 generation): the same decoder moorline-ssh uses.
+russh.workspace = true
+# Traditional PEM encryption (`DEK-Info`), which russh reads only for AES-128 RSA keys: the
+# versions russh already brings into Cargo.lock.
+aes = { version = "0.9", features = ["zeroize"] }
+cbc = { version = "0.2", features = ["zeroize"] }
+des = { version = "0.9", features = ["zeroize"] }
+md5 = "0.8"
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 rand.workspace = true
-dirs.workspace = true
+
+[dev-dependencies]
+moorline-testkit = { path = "../moorline-testkit" }
+tempfile.workspace = true
