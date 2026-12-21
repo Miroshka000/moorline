@@ -1,0 +1,572 @@
+diff --git a/crates/moorline-app/src/scenario_tests/bridge_chain.rs b/crates/moorline-app/src/scenario_tests/bridge_chain.rs
+new file mode 100644
+index 0000000..bb8357b
+--- /dev/null
++++ b/crates/moorline-app/src/scenario_tests/bridge_chain.rs
+@@ -0,0 +1,278 @@
++//! I3: Claude Code's chain into the real app window (run after I1 + I2 are merged). The
++//! `moorline-mcp` binary (MOORLINE_MCP_BIN) under a raw MCP client named `claude-code` → the IPC
++//! server serving this window's agent on the real backends → testenv. Questions land in the
++//! window's approval feed (ApprovalBroker → ApprovalFeed), one is left to time out, one is
++//! allowed with a click.
++
++use super::real_app::{RealApp, open_real_app, settle_real};
++use super::real_servers::{MASTER, add_the_host, open_its_terminal};
++use super::*;
++use moorline_api::model::AuditOutcome;
++use moorline_mcp::AgentToken;
++use moorline_mcp::ipc::{IpcEndpoint, IpcServer, IpcServerConfig};
++use moorline_testkit::env::{ACTIVE_UNIT, TestEnv};
++use serde_json::{Value, json};
++use std::process::Stdio;
++use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
++use tokio::process::{Child, ChildStdin, ChildStdout, Command};
++
++const APPROVAL_TIMEOUT_SECS: u32 = 3;
++
++struct RawBridge {
++    _process: Child,
++    stdin: ChildStdin,
++    lines: Lines<BufReader<ChildStdout>>,
++    next_id: u64,
++}
++
++impl RawBridge {
++    async fn start(config_dir: &std::path::Path, endpoint: &IpcEndpoint) -> Self {
++        let bin = std::env::var_os("MOORLINE_MCP_BIN").expect("MOORLINE_MCP_BIN");
++        let mut process = Command::new(bin)
++            .arg("--config-dir")
++            .arg(config_dir)
++            .arg("--endpoint")
++            .arg(endpoint.as_os_str())
++            .arg("--no-launch")
++            .stdin(Stdio::piped())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::inherit())
++            .kill_on_drop(true)
++            .spawn()
++            .expect("the bridge starts");
++        let stdin = process.stdin.take().expect("stdin");
++        let lines = BufReader::new(process.stdout.take().expect("stdout")).lines();
++        let mut bridge = Self {
++            _process: process,
++            stdin,
++            lines,
++            next_id: 1,
++        };
++        let hello = bridge
++            .request(
++                "initialize",
++                json!({
++                    "protocolVersion": "2025-06-18",
++                    "capabilities": {},
++                    "clientInfo": {"name": "claude-code", "version": "2.0.0"}
++                }),
++            )
++            .await;
++        assert_eq!(hello["result"]["serverInfo"]["name"], "moorline", "{hello}");
++        bridge
++            .send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
++            .await;
++        bridge
++    }
++
++    async fn send(&mut self, message: Value) {
++        let mut line = message.to_string();
++        line.push('\n');
++        self.stdin.write_all(line.as_bytes()).await.expect("write");
++        self.stdin.flush().await.expect("flush");
++    }
++
++    async fn request(&mut self, method: &str, params: Value) -> Value {
++        let id = self.next_id;
++        self.next_id += 1;
++        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
++            .await;
++        loop {
++            let line = self.lines.next_line().await.expect("read").expect("a line");
++            let message: Value = serde_json::from_str(&line).expect("json");
++            if message["id"] == id {
++                return message;
++            }
++        }
++    }
++
++    /// tools/call: (is_error, the JSON text of its content).
++    async fn call(&mut self, tool: &str, arguments: Value) -> (bool, Value) {
++        let answer = self
++            .request("tools/call", json!({"name": tool, "arguments": arguments}))
++            .await;
++        let result = &answer["result"];
++        let text = result["content"][0]["text"].as_str().unwrap_or_default();
++        let body = serde_json::from_str(text).unwrap_or(Value::String(text.to_owned()));
++        (result["isError"] == true, body)
++    }
++}
++
++type Shared = Arc<tokio::sync::Mutex<RawBridge>>;
++
++fn call(
++    app: &RealApp,
++    bridge: &Shared,
++    tool: &'static str,
++    args: Value,
++) -> JoinHandle<(bool, Value)> {
++    let bridge = bridge.clone();
++    app.runtime
++        .spawn(async move { bridge.lock().await.call(tool, args).await })
++}
++
++fn finish(
++    app: &RealApp,
++    cx: &mut VisualTestContext,
++    task: JoinHandle<(bool, Value)>,
++) -> (bool, Value) {
++    assert!(settle_real(cx, |_| task.is_finished()), "the call ends");
++    app.runtime.block_on(task).expect("the call task")
++}
++
++#[gpui::test]
++#[ignore = "needs testenv"]
++fn claude_code_through_the_bridge_into_the_window(cx: &mut TestAppContext) {
++    let env = TestEnv::from_env();
++    let (app, cx) = open_real_app(cx);
++    let _entered = app.runtime.enter();
++    create_vault(&app.shell, MASTER, cx);
++    let label = format!("i3-target-a-{}", std::process::id());
++    let host = add_the_host(&app, &env, &label, cx);
++    open_its_terminal(&app, &label, cx);
++
++    let store = app.core.hosts.clone();
++    let mut asking = host.clone();
++    asking.agent_mode = AgentMode::Ask;
++    app.runtime.block_on(async move {
++        store.upsert_host(asking).await.expect("Ask mode");
++        let mut settings = store.agent_settings().await.expect("settings");
++        settings.approval_timeout_secs = APPROVAL_TIMEOUT_SECS;
++        store.set_agent_settings(settings).await.expect("timeout");
++    });
++
++    let sandbox = tempfile::tempdir().expect("sandbox");
++    let endpoint = IpcEndpoint::at(format!(r"\\.\pipe\i3-app-{:016x}", rand_suffix()));
++    let agent = app.core.agent.clone();
++    let (config_dir, served_endpoint) = (sandbox.path().to_owned(), endpoint.clone());
++    let server_control = app.runtime.block_on(async move {
++        let server = IpcServer::bind(IpcServerConfig {
++            endpoint: served_endpoint,
++            token: AgentToken::load_or_create(&config_dir)
++                .await
++                .expect("token"),
++            app_version: "i3-scratch".to_owned(),
++            headless: false,
++        })
++        .await
++        .expect("bind");
++        let control = server.control();
++        tokio::spawn(server.serve(agent));
++        control
++    });
++    let bridge: Shared = Arc::new(tokio::sync::Mutex::new(
++        app.runtime
++            .block_on(RawBridge::start(sandbox.path(), &endpoint)),
++    ));
++
++    let tools = app.runtime.block_on({
++        let bridge = bridge.clone();
++        async move { bridge.lock().await.request("tools/list", json!({})).await }
++    });
++    assert_eq!(tools["result"]["tools"].as_array().map(Vec::len), Some(25));
++
++    let (failed, status) = finish(
++        &app,
++        cx,
++        call(&app, &bridge, "host_status", json!({"host": label})),
++    );
++    assert!(!failed, "{status}");
++    eprintln!("host_status: {status}");
++    let (failed, logs) = finish(
++        &app,
++        cx,
++        call(
++            &app,
++            &bridge,
++            "logs",
++            json!({"host": label, "source": {"source": "journal", "unit": ACTIVE_UNIT}, "lines": 5}),
++        ),
++    );
++    eprintln!("logs: failed={failed} {logs}");
++
++    let feed = cx.read(|cx| app.shell.read(cx).feed().clone());
++    // Left alone: the card shows, then the timeout takes it away and the model hears why.
++    let ignored = call(
++        &app,
++        &bridge,
++        "exec",
++        json!({"host": label, "command": "printf i3-ignored"}),
++    );
++    assert!(
++        settle_real(cx, |cx| pending(&feed, cx) == 1),
++        "the question shows in the feed"
++    );
++    let shown = cx.read(|cx| feed.read(cx).pending());
++    assert_eq!(shown[0].client, "claude-code");
++    assert!(
++        shown[0].detail.contains("printf i3-ignored"),
++        "{:?}",
++        shown[0].detail
++    );
++    assert_eq!(shown[0].hosts[0].label, label);
++    assert!(
++        cx.debug_bounds("approval-allow-0").is_some(),
++        "the card is drawn"
++    );
++    let (failed, error) = finish(&app, cx, ignored);
++    assert!(failed);
++    assert_eq!(error["kind"], "approval_timeout", "{error}");
++    assert!(
++        settle_real(cx, |cx| pending(&feed, cx) == 0),
++        "the card is withdrawn"
++    );
++    assert!(
++        settle_real(cx, |cx| cx.debug_bounds("approval-allow-0").is_none()),
++        "the card is gone"
++    );
++
++    // Answered: "Allow" runs it.
++    let allowed = call(
++        &app,
++        &bridge,
++        "exec",
++        json!({"host": label, "command": "printf i3-allowed"}),
++    );
++    assert!(
++        settle_real(cx, |cx| pending(&feed, cx) == 1),
++        "the second question shows"
++    );
++    assert!(
++        click_after_reading(cx, "approval-allow-0"),
++        "\"allow\" is drawn"
++    );
++    let (failed, output) = finish(&app, cx, allowed);
++    assert!(!failed, "{output}");
++    assert_eq!(output["stdout"], "i3-allowed", "{output}");
++
++    let audit = app.core.audit.clone();
++    let records = app
++        .runtime
++        .block_on(async move { audit.tail(100, None).await.expect("audit") });
++    let outcomes: Vec<(String, String, AuditOutcome)> = records
++        .into_iter()
++        .map(|entry| entry.record)
++        .filter(|r| r.tool != "host_mode" && r.tool != "agent_settings")
++        .map(|r| (r.client, r.tool, r.outcome))
++        .collect();
++    eprintln!("audit: {outcomes:?}");
++    assert!(
++        outcomes
++            .iter()
++            .all(|(client, _, _)| client == "claude-code")
++    );
++    assert!(
++        outcomes
++            .iter()
++            .any(|(_, _, outcome)| *outcome == AuditOutcome::ApprovalTimedOut)
++    );
++    server_control.shutdown();
++}
++
++fn rand_suffix() -> u64 {
++    std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_nanos() as u64)
++        .unwrap_or(0)
++        ^ u64::from(std::process::id())
++}
+diff --git a/crates/moorline-app/src/scenario_tests/bridge_live.rs b/crates/moorline-app/src/scenario_tests/bridge_live.rs
+new file mode 100644
+index 0000000..eccfeaa
+--- /dev/null
++++ b/crates/moorline-app/src/scenario_tests/bridge_live.rs
+@@ -0,0 +1,210 @@
++//! I3, manual: a live Claude Code (`claude -p` with `--mcp-config`, no
++//! change to its config) drives the real window's agent through the real `moorline-mcp` binary.
++//! The test plays the user: it allows every question in the feed except `i3-timeout`, which it
++//! leaves to time out, and trusts the second host's key in the dialog.
++
++use super::real_app::{open_real_app, settle_real};
++use super::real_servers::{MASTER, add_the_host, open_its_terminal};
++use super::*;
++use moorline_api::ids::HostId;
++use moorline_mcp::AgentToken;
++use moorline_mcp::ipc::{IpcEndpoint, IpcServer, IpcServerConfig};
++use moorline_testkit::env::{DOCKER_IMAGE, Server, TestEnv};
++use std::process::Stdio;
++use tokio::process::Command;
++
++const APPROVAL_TIMEOUT_SECS: u32 = 5;
++const LIVE_LIMIT: Duration = Duration::from_secs(900);
++
++#[gpui::test]
++#[ignore = "needs testenv and a live claude"]
++fn live_claude_code_through_the_bridge(cx: &mut TestAppContext) {
++    let env = TestEnv::from_env();
++    let run = format!("{:x}", std::process::id());
++    let (app, cx) = open_real_app(cx);
++    let _entered = app.runtime.enter();
++    create_vault(&app.shell, MASTER, cx);
++    let label_a = format!("i3-live-a-{run}");
++    let label_b = format!("i3-live-b-{run}");
++    let host_a = add_the_host(&app, &env, &label_a, cx);
++    open_its_terminal(&app, &label_a, cx);
++
++    let store = app.core.hosts.clone();
++    let mut a = host_a.clone();
++    a.agent_mode = AgentMode::Ask;
++    let mut b = env.host(Server::TargetB, moorline_testkit::env::USER);
++    b.id = HostId::new();
++    b.label = label_b.clone();
++    b.identity = host_a.identity;
++    b.agent_mode = AgentMode::Ask;
++    app.runtime.block_on(async move {
++        store.upsert_host(a).await.expect("A in Ask");
++        store.upsert_host(b).await.expect("B in Ask");
++        let mut settings = store.agent_settings().await.expect("settings");
++        settings.approval_timeout_secs = APPROVAL_TIMEOUT_SECS;
++        store.set_agent_settings(settings).await.expect("timeout");
++    });
++    let image = format!("i3-live:{run}");
++    let tag = env.clone();
++    let tagged_image = image.clone();
++    app.runtime
++        .block_on(async move {
++            tag.compose_exec(
++                Server::TargetA,
++                &[
++                    "docker",
++                    "-H",
++                    "tcp://dind-a:2375",
++                    "tag",
++                    DOCKER_IMAGE,
++                    &tagged_image,
++                ],
++            )
++            .await
++        })
++        .expect("image tagged on target-a");
++
++    let sandbox = tempfile::tempdir().expect("sandbox");
++    let local = sandbox.path().join(format!("i3-live-{run}.txt"));
++    std::fs::write(&local, format!("i3 live {run}\n")).expect("local file");
++    let endpoint = IpcEndpoint::at(format!(r"\\.\pipe\i3-live-{run}"));
++    let agent = app.core.agent.clone();
++    let (config_dir, served_endpoint) = (sandbox.path().join("cfg"), endpoint.clone());
++    std::fs::create_dir_all(&config_dir).expect("cfg");
++    let bind_dir = config_dir.clone();
++    let control = app.runtime.block_on(async move {
++        let server = IpcServer::bind(IpcServerConfig {
++            endpoint: served_endpoint,
++            token: AgentToken::load_or_create(&bind_dir).await.expect("token"),
++            app_version: "i3-live".to_owned(),
++            headless: false,
++        })
++        .await
++        .expect("bind");
++        let control = server.control();
++        tokio::spawn(server.serve(agent));
++        control
++    });
++    let bin = std::env::var("MOORLINE_MCP_BIN").expect("MOORLINE_MCP_BIN");
++    let mcp_config = serde_json::json!({"mcpServers": {"moorline": {
++        "command": bin,
++        "args": ["--config-dir", config_dir, "--endpoint", endpoint.as_os_str().to_string_lossy(), "--no-launch"]
++    }}});
++    let mcp_config_path = sandbox.path().join("mcp.json");
++    std::fs::write(&mcp_config_path, mcp_config.to_string()).expect("mcp config");
++    let remote = format!("/tmp/i3-live-{run}.txt");
++    let prompt = format!(
++        "Use only the moorline MCP tools, one step at a time, no other commands. \
++         1) hosts_list. 2) host_status of host '{label_a}'. 3) logs of '{label_a}': journal of unit \
++         nginx.service, last 3 lines. 4) exec on '{label_a}' the command `printf i3-timeout`; the \
++         user will not answer it: report the error kind you get and do not retry it. 5) transfer the \
++         local file '{}' to '{label_a}' at '{remote}' and poll transfer_status until it is done. \
++         6) docker_image_transfer of image '{image}' from '{label_a}' to '{label_b}' and poll \
++         job_status until it ends. Finish with one line per step: step number, tool, ok or the \
++         error kind.",
++        local.display()
++    );
++    let claude = app.runtime.spawn({
++        let cwd = sandbox.path().to_owned();
++        async move {
++            Command::new(std::env::var("CLAUDE_BIN").expect("CLAUDE_BIN"))
++                .arg("-p")
++                .arg(prompt)
++                .arg("--mcp-config")
++                .arg(mcp_config_path)
++                .arg("--strict-mcp-config")
++                .arg("--allowedTools")
++                .arg("mcp__moorline")
++                .arg("--max-turns")
++                .arg("40")
++                .current_dir(cwd)
++                .stdin(Stdio::null())
++                .kill_on_drop(true)
++                .output()
++                .await
++        }
++    });
++
++    let feed = cx.read(|cx| app.shell.read(cx).feed().clone());
++    let started = std::time::Instant::now();
++    let mut timed_out_left = 0;
++    while !claude.is_finished() && started.elapsed() < LIVE_LIMIT {
++        settle(cx, |cx| pending(&feed, cx) > 0 || has_dialog(cx));
++        if has_dialog(cx) && cx.debug_bounds("host-key-trust").is_some() {
++            eprintln!("live: trusting a host key in the dialog");
++            click(cx, "host-key-trust");
++            continue;
++        }
++        let shown = cx.read(|cx| feed.read(cx).pending());
++        let Some(first) = shown.first() else { continue };
++        if first.detail.contains("i3-timeout") {
++            timed_out_left += 1;
++            assert_eq!(first.client, "claude-code");
++            eprintln!(
++                "live: leaving to time out: {} | {}",
++                first.summary, first.detail
++            );
++            assert!(
++                settle_real(cx, |cx| pending(&feed, cx) == 0),
++                "the timeout withdraws the card"
++            );
++            continue;
++        }
++        eprintln!(
++            "live: allowing {} | {} | {}",
++            first.client, first.summary, first.detail
++        );
++        click_after_reading(cx, "approval-allow-0");
++    }
++    let output = app
++        .runtime
++        .block_on(claude)
++        .expect("claude task")
++        .expect("claude ran");
++    eprintln!("claude status: {:?}", output.status);
++    eprintln!(
++        "claude stdout:\n{}",
++        String::from_utf8_lossy(&output.stdout)
++    );
++    eprintln!(
++        "claude stderr:\n{}",
++        String::from_utf8_lossy(&output.stderr)
++    );
++
++    let audit = app.core.audit.clone();
++    let records = app
++        .runtime
++        .block_on(async move { audit.tail(200, None).await.expect("audit") });
++    for entry in records.iter().rev() {
++        let r = &entry.record;
++        eprintln!(
++            "audit: {} {} {:?} {}",
++            r.client, r.tool, r.outcome, r.args_summary
++        );
++    }
++    control.shutdown();
++    let clean = env.clone();
++    let (rm_image, rm_file) = (image.clone(), remote.clone());
++    app.runtime.block_on(async move {
++        let _ = clean
++            .compose_exec(
++                Server::TargetA,
++                &["docker", "-H", "tcp://dind-a:2375", "rmi", &rm_image],
++            )
++            .await;
++        let _ = clean
++            .compose_exec(
++                Server::TargetB,
++                &["docker", "-H", "tcp://dind-b:2375", "rmi", &rm_image],
++            )
++            .await;
++        let _ = clean
++            .compose_exec(Server::TargetA, &["rm", "-f", &rm_file])
++            .await;
++    });
++    assert!(
++        timed_out_left >= 1,
++        "Claude Code's exec was left to time out"
++    );
++    assert!(output.status.success());
++}
+diff --git a/crates/moorline-app/src/scenario_tests/mod.rs b/crates/moorline-app/src/scenario_tests/mod.rs
+index 43b704e..ab6ebe3 100644
+--- a/crates/moorline-app/src/scenario_tests/mod.rs
++++ b/crates/moorline-app/src/scenario_tests/mod.rs
+@@ -9,6 +9,8 @@
+ //! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers, and
+ //!   [`real_terminal`]: terminal throughput on them (both ignored without testenv).
+ 
++mod bridge_chain;
++mod bridge_live;
+ mod feed_guards;
+ mod left_column;
+ mod questions;
+diff --git a/crates/moorline-app/src/scenario_tests/real_servers.rs b/crates/moorline-app/src/scenario_tests/real_servers.rs
+index 85bed0a..24e15b7 100644
+--- a/crates/moorline-app/src/scenario_tests/real_servers.rs
++++ b/crates/moorline-app/src/scenario_tests/real_servers.rs
+@@ -18,7 +18,7 @@ use moorline_ui_term::TerminalView;
+ use std::io::{Read as _, Write as _};
+ 
+ /// The master password of the scratch vault.
+-const MASTER: &str = "i2-master-password";
++pub(super) const MASTER: &str = "i2-master-password";
+ 
+ #[gpui::test]
+ #[ignore = "needs testenv"]
+@@ -38,7 +38,22 @@ fn add_a_host_then_terminal_sftp_and_a_forward_on_real_servers(cx: &mut TestAppC
+ 
+ /// "New host" in the empty column opens the editor; address, port, user and password are
+ /// typed, "Save" stores the host (the password as its identity) and closes the editor.
+-fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestContext) -> Host {
++pub(super) fn add_the_host(
++    app: &RealApp,
++    env: &TestEnv,
++    label: &str,
++    cx: &mut VisualTestContext,
++) -> Host {
++    add_the_host_on(app, env, Server::TargetA, label, cx)
++}
++
++pub(super) fn add_the_host_on(
++    app: &RealApp,
++    env: &TestEnv,
++    server: Server,
++    label: &str,
++    cx: &mut VisualTestContext,
++) -> Host {
+     assert!(
+         click(cx, "sidebar-first-host"),
+         "an empty column offers a host"
+@@ -50,11 +65,7 @@ fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestCo
+     );
+     type_into(cx, label_field, label);
+     type_into(cx, "field-hosts.address", &env.host);
+-    type_into(
+-        cx,
+-        "field-hosts.port",
+-        &env.port(Server::TargetA).to_string(),
+-    );
++    type_into(cx, "field-hosts.port", &env.port(server).to_string());
+     type_into(cx, "field-hosts.username", USER);
+     let password = env.password().expect("the testenv password");
+     type_into(cx, "field-hosts.password", password.trim());
+@@ -77,7 +88,7 @@ fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestCo
+ 
+ /// A click on the host opens its terminal: its new key is trusted (the saved password signs
+ /// in); then a command runs in the shell.
+-fn open_its_terminal(
++pub(super) fn open_its_terminal(
+     app: &RealApp,
+     label: &str,
+     cx: &mut VisualTestContext,
