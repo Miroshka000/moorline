@@ -42,7 +42,9 @@ struct JobState {
     files_done: u64,
     bytes_total: u64,
     active: Vec<String>,
+    /// The first [`moorline_api::sftp::TRANSFER_SKIPPED_SHOWN`] paths left out, and how many there are.
     skipped: Vec<String>,
+    skipped_total: u64,
     /// `(when, bytes_done)` at each event, for the rate.
     samples: VecDeque<(Instant, u64)>,
     running_since: Option<Instant>,
@@ -72,6 +74,7 @@ impl Job {
                 bytes_total: 0,
                 active: Vec::new(),
                 skipped: Vec::new(),
+                skipped_total: 0,
                 samples: VecDeque::new(),
                 running_since: None,
                 finished_at: None,
@@ -99,16 +102,13 @@ impl Job {
             bytes_done,
             bytes_per_sec: rate(state, bytes_done),
             active_files: state.active.clone(),
+            skipped: state.skipped.clone(),
+            skipped_total: state.skipped_total,
         }
     }
 
     pub(crate) fn is_finished(&self) -> bool {
         is_final(&locked(&self.inner).state)
-    }
-
-    /// Links and other entries the copy left out.
-    pub(crate) fn skipped(&self) -> Vec<String> {
-        locked(&self.inner).skipped.clone()
     }
 
     /// Publishes the progress; unless `force`, at most once per [`EVENT_EVERY`].

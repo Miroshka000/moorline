@@ -196,7 +196,7 @@ async fn links_are_recreated_between_servers_and_skipped_with_this_machine() {
     assert_eq!((done.state, done.files_total), (TransferState::Done, 1));
     assert!(local_dir.path().join("tree/file.txt").exists());
     assert!(!local_dir.path().join("tree/out").exists());
-    let mut skipped = world.engine.skipped(id).unwrap();
+    let mut skipped = done.skipped.clone();
     skipped.sort();
     assert_eq!(skipped, ["/srv/tree/alias", "/srv/tree/out"]);
 }
@@ -328,7 +328,7 @@ async fn names_pointing_outside_the_folder_are_never_followed() {
         ["inside"],
         "nothing landed next to the destination"
     );
-    let skipped = world.engine.skipped(id).unwrap();
+    let skipped = &done.skipped;
     assert!(
         skipped.iter().any(|path| path.contains("escaped")),
         "{skipped:?}"

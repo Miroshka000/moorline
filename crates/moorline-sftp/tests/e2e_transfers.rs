@@ -218,16 +218,14 @@ async fn a_link_pointing_out_of_a_copied_tree_is_not_followed() {
 
     let local_dir = tempfile::tempdir().unwrap();
     let down = local_dir.path().join("tree");
-    let (id, done, _) = run(&world, spec(remote(world.a, &tree), local(&down), true)).await;
+    let (_, done, _) = run(&world, spec(remote(world.a, &tree), local(&down), true)).await;
     assert_eq!(done.files_total, 3);
     assert!(
         !down.join("sub").join("out").exists(),
         "the link is left out on this machine"
     );
-    assert_eq!(
-        world.engine.skipped(id).unwrap(),
-        [format!("{tree}/sub/out")]
-    );
+    assert_eq!(done.skipped, [format!("{tree}/sub/out")]);
+    assert_eq!(done.skipped_total, 1);
     fs_a.remove(&root_a, true).await.unwrap();
     fs_b.remove(&root_b, true).await.unwrap();
 }

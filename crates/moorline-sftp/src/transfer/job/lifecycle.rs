@@ -3,15 +3,17 @@
 use super::Job;
 use crate::sync::locked;
 use moorline_api::KError;
-use moorline_api::sftp::TransferState;
+use moorline_api::sftp::{TRANSFER_SKIPPED_SHOWN, TransferState};
 use std::time::Instant;
 
 impl Job {
-    pub(crate) fn set_totals(&self, files: u64, bytes: u64, skipped: Vec<String>) {
+    pub(crate) fn set_totals(&self, files: u64, bytes: u64, mut skipped: Vec<String>) {
         {
             let mut state = locked(&self.inner);
             state.files_total = files;
             state.bytes_total = bytes;
+            state.skipped_total = skipped.len() as u64;
+            skipped.truncate(TRANSFER_SKIPPED_SHOWN);
             state.skipped = skipped;
         }
         self.publish(false);

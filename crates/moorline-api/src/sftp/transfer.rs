@@ -65,7 +65,16 @@ pub struct TransferProgress {
     pub bytes_per_sec: u64,
     /// Files being copied right now (several at once, see [`TransferEngine`]).
     pub active_files: Vec<String>,
+    /// Source paths left out: links with this machine on either end, special files, names that
+    /// are not UTF-8. At most [`TRANSFER_SKIPPED_SHOWN`]; `skipped_total` counts all.
+    #[serde(default)]
+    pub skipped: Vec<String>,
+    #[serde(default)]
+    pub skipped_total: u64,
 }
+
+/// Longest [`TransferProgress::skipped`] list: progress goes out several times a second.
+pub const TRANSFER_SKIPPED_SHOWN: usize = 100;
 
 /// One read or write request of the pipeline inside a file.
 pub const TRANSFER_CHUNK_BYTES: usize = 256 * 1024;

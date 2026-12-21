@@ -85,13 +85,6 @@ impl SftpTransferEngine {
         }
     }
 
-    /// Source paths a transfer left out: symlinks with this machine on either end, special
-    /// files and names that are not UTF-8. `None` for an unknown id. (`TransferProgress` has no
-    /// field for them yet, see docs/interface-requests/P2.md.)
-    pub fn skipped(&self, id: TransferId) -> Option<Vec<String>> {
-        self.job(id).map(|(job, _)| job.skipped())
-    }
-
     fn job(&self, id: TransferId) -> Option<(Arc<Job>, watch::Sender<Control>)> {
         locked(&self.inner.jobs)
             .iter()

@@ -115,6 +115,8 @@ impl TransferEngine for FakeTransferEngine {
             bytes_done: 0,
             bytes_per_sec: 0,
             active_files: Vec::new(),
+            skipped: Vec::new(),
+            skipped_total: 0,
         };
         let (control_tx, control) = watch::channel(Control::Run);
         locked(&self.jobs).push((

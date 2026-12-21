@@ -106,6 +106,8 @@ mod tests {
             bytes_done: done,
             bytes_per_sec: 1_000,
             active_files: vec!["a.bin".into()],
+            skipped: Vec::new(),
+            skipped_total: 0,
         }
     }
 

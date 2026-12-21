@@ -96,6 +96,8 @@ mod tests {
             bytes_done: done,
             bytes_per_sec: 50,
             active_files: vec![],
+            skipped: vec![],
+            skipped_total: 0,
         }
     }
 

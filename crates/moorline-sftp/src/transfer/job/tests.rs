@@ -2,7 +2,7 @@ use super::Job;
 use moorline_api::KError;
 use moorline_api::event::CoreEvent;
 use moorline_api::ids::TransferId;
-use moorline_api::sftp::{TransferProgress, TransferState};
+use moorline_api::sftp::{TRANSFER_SKIPPED_SHOWN, TransferProgress, TransferState};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -70,4 +70,17 @@ fn failures_keep_the_message_and_retries_take_bytes_back() {
     job.finish(Err(KError::Disconnected));
     let state = job.snapshot().state;
     assert!(matches!(state, TransferState::Failed { error } if error == "disconnected"));
+}
+
+#[test]
+fn progress_shows_the_first_skipped_paths_and_counts_all() {
+    let (job, _rx) = job();
+    let skipped: Vec<String> = (0..TRANSFER_SKIPPED_SHOWN + 5)
+        .map(|n| format!("/srv/link-{n}"))
+        .collect();
+    job.set_totals(1, 10, skipped);
+    let progress = job.snapshot();
+    assert_eq!(progress.skipped.len(), TRANSFER_SKIPPED_SHOWN);
+    assert_eq!(progress.skipped[0], "/srv/link-0");
+    assert_eq!(progress.skipped_total, TRANSFER_SKIPPED_SHOWN as u64 + 5);
 }
