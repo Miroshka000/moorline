@@ -6,6 +6,8 @@
 | Путь | Что |
 |---|---|
 | `package.sh` | один установщик из готовых release-бинарей: deb, appimage, dmg или msi |
+| `lib/` | части `package.sh`: версия под каждый формат (`version.sh`), конфиг cargo-packager (`config.sh`), пути и JSON (`common.sh`) |
+| `tests/version.sh` | проверка перевода версий для deb и msi; CI гоняет его в джобе `lint` |
 | `about.toml`, `about.hbs` | список лицензий сторонних крейтов для `THIRD-PARTY-LICENSES.txt` ([cargo-about](https://github.com/EmbarkStudios/cargo-about)) |
 | `icons/` | иконка: PNG для Linux, `moorline.ico` для Windows, `moorline.icns` для macOS; `make-icons.py` рисует их заново (нужен Pillow) |
 | `linux/moorline.desktop.hbs` | ярлык в меню приложений (шаблон cargo-packager), `StartupWMClass` = app id окна |

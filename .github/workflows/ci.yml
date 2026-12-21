@@ -48,10 +48,10 @@ jobs:
       - name: Metal toolchain for the gpui shaders (Xcode 26 downloads it separately)
         if: runner.os == 'macOS'
         run: xcrun -sdk macosx metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
-      - name: aws-lc-sys without NASM (prebuilt objects; release.yml assembles them with NASM)
+      # aws-lc assembles its Windows code with NASM, as release.yml does: CI checks that build path.
+      - name: NASM for aws-lc
         if: runner.os == 'Windows'
-        shell: bash
-        run: echo "AWS_LC_SYS_PREBUILT_NASM=1" >> "$GITHUB_ENV"
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all -- --check
       # Every crate and every test binary, not only up to the first failure.
@@ -76,6 +76,8 @@ jobs:
           git ls-files -z '*.sh' 'testenv/sshd/bin/*' |
           xargs -0 -r docker run --rm -v "$PWD:/mnt" -w /mnt
           koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
+      - name: packaging script tests
+        run: sh packaging/tests/version.sh
 
   deny:
     name: licenses and sources
