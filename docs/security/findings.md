@@ -11,6 +11,7 @@
 | I5-05 | Низкая | Аудит `fs_write` хранит SHA-256 всего записанного текста, `audit_tail` отдаёт его любому клиенту | `moorline-agent` | закрыта в R3 (MCP-14): в аудите путь и размер |
 | I5-06 | Справочная | `Debug` у `ipc::Hello`/`ClientFrame` печатает токен моста | `moorline-api` | закрыта при слиянии R2: ручной `Debug` в `moorline-api` |
 | I5-07 | Низкая | Папка сокета без `XDG_RUNTIME_DIR` (`<tmp>/moorline-<uid>`) не считается папкой Moorline | `moorline-agent` | закрыта (код I3, `should_panic` снят в R3, MCP-15) |
+| I5-08 | Низкая | Папка Moorline, которой ещё нет при старте, узнаётся только в заданном написании: через ссылку или имя 8.3 её настоящий путь не закрыт. Приложение создаёт свои папки до этого, а токен и vault закрыты ещё и по имени | `moorline-agent` | закрыта: `canonical_or_lexical` разрешает существующую часть пути. Нашёл первый запуск CI на Windows |
 
 Каждая открытая находка закреплена тестом, который проверяет безопасное поведение и помечен
 `#[should_panic(expected = "open finding I5-NN")]`: пока дыра есть, тест проходит; после исправления он
@@ -26,6 +27,7 @@
 | I5-05 | `crates/moorline-agent/tests/security_audit_hashes.rs`: `audit_tail_shows_no_hash_of_written_text` | все ОС |
 | I5-06 | `crates/moorline-mcp/tests/security_ipc.rs`: `a_hello_frame_prints_without_its_token` | все ОС |
 | I5-07 | `crates/moorline-agent/tests/security_socket_dir.rs`: `the_fallback_socket_folder_is_moorlines` | только Linux (на macOS сокет в папке данных, на Windows — pipe) |
+| I5-08 | `crates/moorline-agent/src/local/tests/mod.rs`: `a_moorline_folder_created_after_start_is_known_by_its_real_path` | все ОС |
 
 ---
 

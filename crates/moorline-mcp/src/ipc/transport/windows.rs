@@ -131,7 +131,7 @@ mod tests {
         ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
         SE_KERNEL_OBJECT,
     };
-    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 
     /// The DACL of the pipe `client` is connected to, as SDDL.
     fn pipe_dacl(client: &NamedPipeClient) -> String {
@@ -150,8 +150,17 @@ mod tests {
             )
         };
         assert_eq!(status, 0, "GetSecurityInfo");
+        let sddl = dacl_text(descriptor);
+        // SAFETY: allocated by GetSecurityInfo and freed once.
+        unsafe { LocalFree(descriptor) };
+        sddl
+    }
+
+    /// The DACL of `descriptor` as Windows writes it: well-known accounts come out as aliases
+    /// (`LA` is the built-in administrator, the account of hosted CI runners).
+    fn dacl_text(descriptor: PSECURITY_DESCRIPTOR) -> String {
         let mut text = ptr::null_mut();
-        // SAFETY: `descriptor` came from GetSecurityInfo; `text` is LocalAlloc'd on success.
+        // SAFETY: callers pass a valid descriptor; `text` is LocalAlloc'd on success.
         let ok = unsafe {
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 descriptor,
@@ -167,11 +176,8 @@ mod tests {
         );
         // SAFETY: a NUL-terminated string from the call above.
         let sddl = unsafe { wide_to_string(text) };
-        // SAFETY: both were allocated by the calls above and are freed once.
-        unsafe {
-            LocalFree(text.cast());
-            LocalFree(descriptor);
-        }
+        // SAFETY: allocated by the call above and freed once.
+        unsafe { LocalFree(text.cast()) };
         sddl
     }
 
@@ -186,7 +192,9 @@ mod tests {
         let dacl = pipe_dacl(&client);
         assert!(dacl.starts_with("D:P"), "inheritance is off: {dacl}");
         assert_eq!(dacl.matches("(A;").count(), 1, "one allow entry: {dacl}");
-        assert!(dacl.contains(&current_user_sid().unwrap()), "{dacl}");
+        // `GA` on a pipe is stored as `FA`.
+        let this_user = UserOnlyDescriptor::for_current_user("FA").unwrap();
+        assert_eq!(dacl, dacl_text(this_user.attributes().lpSecurityDescriptor));
         assert!(matches!(
             Listener::bind(&endpoint),
             Err(TransportError::InUse(_))

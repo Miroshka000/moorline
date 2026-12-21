@@ -98,6 +98,21 @@ fn links_and_junctions_into_moorline_folders_are_moorline() {
 }
 
 #[test]
+fn a_moorline_folder_created_after_start_is_known_by_its_real_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let link = dir.path().join("link");
+    link_folder(&real, &link);
+    let moorline = MoorlinePaths::new(&[link.join("config")], &[]);
+    let token = real.join("config").join("agent.token");
+    std::fs::create_dir(real.join("config")).unwrap();
+    std::fs::write(&token, b"x").unwrap();
+    let found = canonicalize_local(token.to_str().unwrap(), &moorline).unwrap();
+    assert_eq!(found.kind, LocalPathKind::Moorline, "{found:?}");
+}
+
+#[test]
 fn links_out_of_an_uploaded_folder_are_special() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("proj");

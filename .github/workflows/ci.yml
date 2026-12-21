@@ -19,6 +19,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Backtraces keep file and line; full debug info for every test binary fills the runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   RUST_BACKTRACE: "1"
 
 jobs:

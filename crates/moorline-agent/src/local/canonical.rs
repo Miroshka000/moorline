@@ -72,10 +72,11 @@ pub(super) fn canonical_text(path: &Path) -> Option<String> {
         .and_then(|c| slashed(&c).ok())
 }
 
-/// The canonical form of `path` and, when that differs or the path does not exist, the form as
-/// written with `/` separators.
+/// The canonical form of `path` (names that do not exist yet follow its existing part as
+/// written) and, when that differs, the form as written with `/` separators.
 pub fn canonical_or_lexical(path: &Path) -> Vec<String> {
-    let mut forms: Vec<String> = canonical_text(path).into_iter().collect();
+    let canonical = resolve(path).and_then(|real| slashed(&real).ok());
+    let mut forms: Vec<String> = canonical.into_iter().collect();
     let lexical = if cfg!(windows) {
         windows_lexical(path)
     } else {

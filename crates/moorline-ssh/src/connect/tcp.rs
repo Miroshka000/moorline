@@ -70,7 +70,10 @@ mod tests {
         assert!(socket.keepalive().unwrap(), "SO_KEEPALIVE is on");
         // Windows cannot read the probe timing back.
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        assert_eq!(socket.keepalive_time().unwrap(), Duration::from_secs(15));
+        assert_eq!(
+            socket.tcp_keepalive_time().unwrap(),
+            Duration::from_secs(15)
+        );
         drop(listener);
         let refused = connect("127.0.0.1", port, Duration::from_secs(15)).await;
         assert!(matches!(refused, Err(KError::Connection(_))));
