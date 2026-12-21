@@ -18,8 +18,19 @@ const BACKEND_THREADS: usize = 4;
 
 /// Parses the command line and runs the window or the headless agent host.
 pub fn run() -> anyhow::Result<()> {
-    init_tracing();
     let args = parse_launch_args(std::env::args_os().skip(1));
+    match args.mode {
+        LaunchMode::Version => {
+            println!("moorline {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        LaunchMode::Help => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        LaunchMode::Gui | LaunchMode::HeadlessAgent => {}
+    }
+    init_tracing();
     for ignored in &args.ignored {
         tracing::warn!(argument = %ignored, "unknown argument ignored");
     }
@@ -29,6 +40,7 @@ pub fn run() -> anyhow::Result<()> {
     match args.mode {
         LaunchMode::Gui => run_gui(dirs, runtime),
         LaunchMode::HeadlessAgent => run_headless(dirs, runtime),
+        LaunchMode::Version | LaunchMode::Help => Ok(()),
     }
 }
 

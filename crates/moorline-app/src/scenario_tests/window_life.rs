@@ -4,6 +4,7 @@ use super::*;
 use crate::prefs::Prefs;
 use crate::workspace::LockVault;
 use moorline_api::KError;
+use moorline_api::secret::Secret;
 use moorline_api::settings::{Density, ThemeMode};
 use moorline_api::store::VaultStatus;
 use moorline_testkit::FAKE_MASTER_PASSWORD;
@@ -155,4 +156,84 @@ fn the_demo_command_shows_both_kinds_of_requests(cx: &mut TestAppContext) {
     assert!(click_after_reading(cx, "approval-deny-0"));
     assert!(click_after_reading(cx, "approval-deny-0"));
     assert!(settle(cx, |cx| pending(&feed, cx) == 0));
+}
+
+/// TUI profiles with one skipped user file, as `moorline-term` reports it.
+struct ProfilesWithAProblem;
+
+impl moorline_api::term::TuiProfiles for ProfilesWithAProblem {
+    fn active_profile(
+        &self,
+        _: Option<&str>,
+        _: &str,
+        _: bool,
+    ) -> Option<moorline_api::term::TuiProfile> {
+        None
+    }
+
+    fn encode_button(
+        &self,
+        _: &dyn moorline_api::term::TerminalModel,
+        _: &moorline_api::term::TuiButton,
+    ) -> KResult<moorline_api::term::Outbound> {
+        Ok(Vec::new())
+    }
+
+    fn problems(&self) -> Vec<String> {
+        vec!["tui-profiles/broken.toml: expected `=`".to_owned()]
+    }
+}
+
+#[gpui::test]
+fn the_settings_name_a_skipped_tui_profile_file(cx: &mut TestAppContext) {
+    let (app, cx) = open_app(cx, VaultStart::Unlocked);
+    let _entered = app.runtime.enter();
+    cx.update(|_, cx| {
+        cx.global_mut::<Services>().core.tui_profiles = Arc::new(ProfilesWithAProblem);
+    });
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    let shown = |cx: &mut VisualTestContext| cx.debug_bounds("tui-profile-problem-0").is_some();
+    assert!(settle(cx, shown), "Settings → Appearance names the file");
+}
+
+#[gpui::test]
+fn a_lock_lost_in_a_bus_overflow_still_hides_the_workspace(cx: &mut TestAppContext) {
+    let (app, cx) = open_app(cx, VaultStart::Unlocked);
+    let _entered = app.runtime.enter();
+    assert!(app.workspace(cx).is_some());
+    // The vault locks, but its VaultLocked is among the events the bus dropped.
+    let locked = FakeCore::builder().vault(VaultStart::Locked).build();
+    let hub = cx.update(|_, cx| {
+        let services = cx.global_mut::<Services>();
+        services.core.vault = locked.core.vault.clone();
+        services.events.clone()
+    });
+    cx.update(|_, cx| hub.update(cx, |_, cx| cx.emit(crate::services::HubEvent::Resync)));
+    let unlock_shown =
+        |cx: &mut VisualTestContext| cx.read(|cx| app.shell.read(cx).unlock_view().is_some());
+    assert!(
+        settle(cx, unlock_shown),
+        "the unlock screen covers the workspace"
+    );
+}
+
+#[gpui::test]
+fn locking_a_remembered_vault_asks_for_the_password(cx: &mut TestAppContext) {
+    let (app, cx) = open_app(cx, VaultStart::Unlocked);
+    let _entered = app.runtime.enter();
+    let vault = app.fake.core.vault.clone();
+    app.runtime
+        .block_on(vault.unlock(Secret::new(FAKE_MASTER_PASSWORD.to_owned()), true))
+        .expect("the key is remembered on this device");
+    cx.dispatch_action(LockVault);
+    let locked =
+        |cx: &mut VisualTestContext| cx.read(|cx| app.shell.read(cx).unlock_view().is_some());
+    assert!(settle(cx, locked), "the unlock screen shows");
+    read_for_a_moment(cx);
+    assert_eq!(
+        app.fake.core.vault.status(),
+        VaultStatus::Locked,
+        "the remembered key does not undo the lock"
+    );
+    assert!(cx.read(|cx| app.shell.read(cx).unlock_view().is_some()));
 }

@@ -39,7 +39,6 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> Self {
         let services = Services::global(cx);
-        let status = services.core.vault.status();
         let broker = services.approvals.clone();
         let hub = services.events.clone();
         let directory = cx.new(HostDirectory::new);
@@ -64,11 +63,7 @@ impl AppShell {
             _subscriptions: subscriptions,
             _unlock_subscription: None,
         };
-        if status == VaultStatus::Unlocked {
-            shell.show_workspace(window, cx);
-        } else {
-            shell.show_unlock(status, window, cx);
-        }
+        shell.follow_vault(window, cx);
         shell
     }
 
@@ -104,8 +99,18 @@ impl AppShell {
             HubEvent::Resync => {
                 Prefs::reload_settings(cx);
                 Prefs::reload_agent(cx);
+                // A lost VaultLocked/VaultUnlocked would leave the wrong screen up.
+                self.follow_vault(window, cx);
             }
             HubEvent::Core(_) => {}
+        }
+    }
+
+    /// Shows what the vault's current state asks for.
+    fn follow_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match Services::global(cx).core.vault.status() {
+            VaultStatus::Unlocked => self.show_workspace(window, cx),
+            status => self.show_unlock(status, window, cx),
         }
     }
 

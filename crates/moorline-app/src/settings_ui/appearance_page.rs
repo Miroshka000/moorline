@@ -1,6 +1,6 @@
 use super::{
     CommitField, density_from_key, density_key, density_options, language_from_key, language_key,
-    language_options, theme_from_key, theme_key, theme_options,
+    language_options, theme_from_key, theme_key, theme_options, tui_problems_group,
 };
 use crate::confirm::show_error;
 use crate::prefs::Prefs;
@@ -75,11 +75,16 @@ impl AppearanceFields {
     }
 }
 
-/// Theme, accent, density, fonts and language (`settings.toml`).
-pub fn appearance_page(fields: &AppearanceFields) -> SettingPage {
-    SettingPage::new(t!("settings.appearance").into_owned())
+/// Theme, accent, density, fonts and language (`settings.toml`), and the TUI profile files that
+/// were skipped (`tui_problems`, from `TuiProfiles::problems`).
+pub fn appearance_page(fields: &AppearanceFields, tui_problems: Vec<String>) -> SettingPage {
+    let page = SettingPage::new(t!("settings.appearance").into_owned())
         .group(look_group(fields))
-        .group(font_group(fields))
+        .group(font_group(fields));
+    match tui_problems_group(tui_problems) {
+        Some(group) => page.group(group),
+        None => page,
+    }
 }
 
 fn look_group(fields: &AppearanceFields) -> SettingGroup {

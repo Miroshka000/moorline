@@ -18,12 +18,17 @@ pub async fn open_core(config: CoreConfig) -> KResult<Core> {
         _ => VaultStart::Uninitialized,
     };
     tracing::warn!("running on in-memory fakes (feature `fake`): nothing is saved");
-    Ok(FakeCore::builder()
+    let core = FakeCore::builder()
         .vault(start)
         .interaction(config.interaction)
         .approver(config.approver)
         .build()
-        .core)
+        .core;
+    // As `moorline_core::open` does: a locked vault opens with a key remembered on this device.
+    if core.vault.status() == moorline_api::store::VaultStatus::Locked {
+        core.vault.unlock_from_keyring().await?;
+    }
+    Ok(core)
 }
 
 /// The core on the real backends.
