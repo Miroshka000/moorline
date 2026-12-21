@@ -20,8 +20,9 @@ const HEADLESS_START_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long one connect may keep retrying an app that is handing over: the old app may finish
 /// its calls in flight for up to [`HANDOVER_DRAIN`](crate::ipc::HANDOVER_DRAIN) first.
 const CONNECT_PATIENCE: Duration = HANDOVER_PATIENCE;
-const STILL_SWITCHING: &str =
-    "Moorline is still switching to the app window or does not answer; call again later";
+const STILL_SWITCHING: &str = "Moorline is still switching to the app window; call again later";
+/// A Moorline app answers `Hello` at once, even while handing over.
+const NOT_ANSWERING: &str = "the agent endpoint does not answer: ask the user to restart Moorline";
 const BRIDGE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Whether reaching the app may start one.
@@ -156,8 +157,11 @@ impl AppLink {
                     tokio::time::sleep(POLL_INTERVAL).await;
                 }
                 Err(e) if hello_retryable(&e) => {
-                    tracing::warn!(error = %e, "the app did not answer Hello in time");
+                    tracing::warn!(error = %e, "the app kept refusing Hello");
                     return Err(KError::Connection(STILL_SWITCHING.to_owned()));
+                }
+                Err(KError::Timeout { .. }) => {
+                    return Err(KError::Connection(NOT_ANSWERING.to_owned()));
                 }
                 other => return other,
             }

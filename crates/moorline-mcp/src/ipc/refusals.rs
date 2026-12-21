@@ -20,10 +20,8 @@ pub(crate) fn is_handing_over(error: &KError) -> bool {
 }
 
 /// Whether a failed `Hello` may simply be tried again: the app refused it while handing over,
-/// dropped or reset the connection, or did not answer in time. Only `Hello` was sent.
+/// or dropped or reset the connection. Only `Hello` was sent. No answer at all (`Timeout`) is
+/// not retried: Moorline answers at once, so whatever holds the endpoint will not answer later.
 pub(crate) fn hello_retryable(error: &KError) -> bool {
-    matches!(
-        error,
-        KError::Disconnected | KError::Timeout { .. } | KError::Io(_)
-    )
+    matches!(error, KError::Disconnected | KError::Io(_))
 }

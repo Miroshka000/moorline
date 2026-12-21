@@ -174,6 +174,26 @@ async fn an_app_that_just_left_is_waited_for_instead_of_starting_another() {
     apps.await.unwrap();
 }
 
+#[tokio::test]
+async fn a_holder_that_never_answers_hello_is_not_waited_out() {
+    let rig = Rig::new().await;
+    let mut listener = Listener::bind(&rig.endpoint).unwrap();
+    let silent = tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Ok(stream) = listener.accept().await {
+            kept.push(stream);
+        }
+    });
+    let answer = tokio::time::timeout(Duration::from_secs(30), rig.link.call("t", "x", json!({})));
+    let answer = answer.await.expect("given up after one Hello timeout");
+    assert!(
+        matches!(&answer.outcome, Err(KError::Connection(m)) if m == NOT_ANSWERING),
+        "{:?}",
+        answer.outcome
+    );
+    silent.abort();
+}
+
 #[test]
 fn the_bridge_outwaits_the_drain_of_a_handover() {
     assert!(CONNECT_PATIENCE > HANDOVER_DRAIN);
