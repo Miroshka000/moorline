@@ -1,0 +1,17 @@
+Third-party software in Moorline
+
+Moorline is licensed under GPL-3.0-only (LICENSE.txt). It is built with the Rust crates below,
+which are available under the following licenses.
+
+{{#each overview}}
+  {{{name}}} ({{id}}): {{count}}
+{{/each}}
+{{#each licenses}}
+
+================================================================================
+{{{name}}} ({{id}})
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}
