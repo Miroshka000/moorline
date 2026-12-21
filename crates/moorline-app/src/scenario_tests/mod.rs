@@ -9,6 +9,8 @@
 //! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers, and
 //!   [`real_terminal`]: terminal throughput on them (both ignored without testenv).
 
+mod bridge_chain;
+mod bridge_live;
 mod feed_guards;
 mod left_column;
 mod questions;

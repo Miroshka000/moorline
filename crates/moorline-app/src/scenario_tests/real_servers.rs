@@ -18,7 +18,7 @@ use moorline_ui_term::TerminalView;
 use std::io::{Read as _, Write as _};
 
 /// The master password of the scratch vault.
-const MASTER: &str = "i2-master-password";
+pub(super) const MASTER: &str = "i2-master-password";
 
 #[gpui::test]
 #[ignore = "needs testenv"]
@@ -38,7 +38,22 @@ fn add_a_host_then_terminal_sftp_and_a_forward_on_real_servers(cx: &mut TestAppC
 
 /// "New host" in the empty column opens the editor; address, port, user and password are
 /// typed, "Save" stores the host (the password as its identity) and closes the editor.
-fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestContext) -> Host {
+pub(super) fn add_the_host(
+    app: &RealApp,
+    env: &TestEnv,
+    label: &str,
+    cx: &mut VisualTestContext,
+) -> Host {
+    add_the_host_on(app, env, Server::TargetA, label, cx)
+}
+
+pub(super) fn add_the_host_on(
+    app: &RealApp,
+    env: &TestEnv,
+    server: Server,
+    label: &str,
+    cx: &mut VisualTestContext,
+) -> Host {
     assert!(
         click(cx, "sidebar-first-host"),
         "an empty column offers a host"
@@ -50,11 +65,7 @@ fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestCo
     );
     type_into(cx, label_field, label);
     type_into(cx, "field-hosts.address", &env.host);
-    type_into(
-        cx,
-        "field-hosts.port",
-        &env.port(Server::TargetA).to_string(),
-    );
+    type_into(cx, "field-hosts.port", &env.port(server).to_string());
     type_into(cx, "field-hosts.username", USER);
     let password = env.password().expect("the testenv password");
     type_into(cx, "field-hosts.password", password.trim());
@@ -77,7 +88,7 @@ fn add_the_host(app: &RealApp, env: &TestEnv, label: &str, cx: &mut VisualTestCo
 
 /// A click on the host opens its terminal: its new key is trusted (the saved password signs
 /// in); then a command runs in the shell.
-fn open_its_terminal(
+pub(super) fn open_its_terminal(
     app: &RealApp,
     label: &str,
     cx: &mut VisualTestContext,
