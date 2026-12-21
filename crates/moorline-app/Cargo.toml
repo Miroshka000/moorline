@@ -38,6 +38,8 @@ chrono.workspace = true
 dirs.workspace = true
 # The OS language, for "system" in Settings -> Appearance.
 sys-locale = "0.3"
+# The lock file that keeps one window serving agents while others wait their turn.
+fs4 = { version = "0.13", features = ["sync"] }
 
 [dev-dependencies]
 moorline-testkit = { path = "../moorline-testkit" }

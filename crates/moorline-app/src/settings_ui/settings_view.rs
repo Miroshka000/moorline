@@ -4,6 +4,7 @@ use super::{
 };
 use crate::hosts::HostDirectory;
 use crate::prefs::Prefs;
+use crate::services::Services;
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Window, div, prelude::FluentBuilder as _,
@@ -70,7 +71,11 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.appearance.sync(window, cx);
-        let mut pages = vec![appearance_page(&self.appearance), transfers_page()];
+        let tui_problems = Services::global(cx).core.tui_profiles.problems();
+        let mut pages = vec![
+            appearance_page(&self.appearance, tui_problems),
+            transfers_page(),
+        ];
         let unlocked = Prefs::agent(cx).is_some();
         if unlocked {
             pages.push(agents_page(&self.agents));

@@ -22,7 +22,8 @@ const FORM_WIDTH: f32 = 360.;
 pub struct Unlocked;
 
 /// The first screen: create the vault (new install) or unlock it with the master password.
-/// Tries the OS keyring first when the user chose "remember on this device".
+/// It never reads the OS keyring: opening the core already did, and after "Lock the vault" the
+/// remembered key must not open the vault again behind the user's back.
 pub struct UnlockView {
     creating: bool,
     password: Entity<InputState>,
@@ -43,7 +44,7 @@ impl Focusable for UnlockView {
 }
 
 impl UnlockView {
-    /// The screen for a vault in `status`: create it, or unlock it (from the keyring first).
+    /// The screen for a vault in `status`: create it, or unlock it.
     pub fn new(status: VaultStatus, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let creating = status == VaultStatus::Uninitialized;
         let password = cx.new(|cx| {
@@ -60,7 +61,7 @@ impl UnlockView {
             cx.subscribe_in(&password, window, Self::submit_on_enter),
             cx.subscribe_in(&repeat, window, Self::submit_on_enter),
         ];
-        let mut view = Self {
+        Self {
             creating,
             password,
             repeat,
@@ -69,11 +70,7 @@ impl UnlockView {
             error: None,
             _subscriptions: subscriptions,
             _work: None,
-        };
-        if status == VaultStatus::Locked {
-            view.try_keyring(window, cx);
         }
-        view
     }
 
     /// A new install: the vault is created, not unlocked.
@@ -96,24 +93,6 @@ impl UnlockView {
     /// Why the last attempt failed.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
-    }
-
-    fn try_keyring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let core = Services::core(cx);
-        let attempt = Services::call(cx, async move { core.vault.unlock_from_keyring().await });
-        self.busy = true;
-        self._work = Some(cx.spawn_in(window, async move |this, cx| {
-            let opened = attempt.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.busy = false;
-                match opened {
-                    Ok(true) => cx.emit(Unlocked),
-                    Ok(false) => {}
-                    Err(error) => tracing::debug!(%error, "keyring unlock unavailable"),
-                }
-                cx.notify();
-            });
-        }));
     }
 
     /// Creates or unlocks the vault with what was typed; the fields are emptied right away.

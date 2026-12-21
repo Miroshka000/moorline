@@ -14,6 +14,7 @@ mod sensitive_paths;
 mod settings_view;
 mod token_view;
 mod transfers_page;
+mod tui_problems;
 mod vault_view;
 
 pub use agent_changes::*;
@@ -30,4 +31,5 @@ pub use sensitive_paths::*;
 pub use settings_view::*;
 pub use token_view::*;
 pub use transfers_page::*;
+pub use tui_problems::*;
 pub use vault_view::*;
