@@ -1,9 +1,9 @@
-use super::connection;
+use super::{LocalListener, connection};
 use crate::relay::{MAX_CONNECTIONS_PER_FORWARD, Tunnel, log_panic};
 use crate::session::{RunEnd, session_ended};
 use crate::spec::Target;
 use std::time::Duration;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tracing::warn;
@@ -24,7 +24,7 @@ pub(crate) enum LocalMode {
 /// Accepts connections until `stop` fires or the session ends. Returning drops the listener and
 /// the set of connection tasks, which cuts every connection still open.
 pub(crate) async fn run_local(
-    listener: TcpListener,
+    listener: LocalListener,
     mode: LocalMode,
     mut tunnel: Tunnel,
     mut stop: oneshot::Receiver<()>,
@@ -35,7 +35,7 @@ pub(crate) async fn run_local(
             _ = &mut stop => return RunEnd::Stopped,
             end = session_ended(tunnel.phase_mut()) => return end,
             accepted = listener.accept() => match accepted {
-                Ok((stream, _peer)) => admit(&mut connections, stream, &mode, &tunnel),
+                Ok(stream) => admit(&mut connections, stream, &mode, &tunnel),
                 Err(error) => {
                     warn!(%error, "accepting a forwarded connection failed");
                     tokio::time::sleep(ACCEPT_RETRY_DELAY).await;

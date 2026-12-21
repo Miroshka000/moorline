@@ -6,7 +6,7 @@ mod ssh;
 
 pub use ssh::TestSsh;
 
-use moorline_api::event::{CoreEvent, EVENT_BUS_CAPACITY};
+use moorline_api::event::{CoreEvent, EVENT_BUS_CAPACITY, SessionState};
 use moorline_api::forward::{ForwardInfo, ForwardKind, ForwardManager, ForwardSpec, ForwardState};
 use moorline_api::ids::{ForwardId, HostId, SessionId};
 use moorline_api::ssh::{ConnectOptions, SessionLease, SessionManager};
@@ -108,6 +108,33 @@ impl Testbed {
             .find(|info| info.host == host)
             .map(|info| info.id)
             .expect("a session to the host")
+    }
+
+    /// A lease on the session the forwards to `host` share: while it lives the session does not
+    /// end by idling, so only the forward itself can cut its connections.
+    pub async fn keep_shared_session(&self, host: HostId) -> SessionLease {
+        let shared = ConnectOptions {
+            reuse: true,
+            ..ConnectOptions::default()
+        };
+        let lease = self.ssh.connect(host, shared).await.unwrap();
+        assert_eq!(
+            lease.id,
+            self.shared_session(host),
+            "the forward's own session"
+        );
+        lease
+    }
+
+    /// The session is still up: the cut came from the forward, not from the session ending.
+    pub fn assert_session_up(&self, lease: &SessionLease) {
+        let state = self
+            .ssh
+            .sessions()
+            .into_iter()
+            .find(|info| info.id == lease.id)
+            .map(|info| info.state);
+        assert_eq!(state, Some(SessionState::Connected));
     }
 
     pub async fn save(&self, id: ForwardId, spec: ForwardSpec) {

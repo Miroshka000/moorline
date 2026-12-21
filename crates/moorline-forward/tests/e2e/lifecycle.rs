@@ -14,10 +14,12 @@ async fn closing_a_local_forward_cuts_its_connections() {
     let (id, port) = bed
         .open(bed.target_a, local(SERVER_SSHD.0, SERVER_SSHD.1))
         .await;
+    let session = bed.keep_shared_session(bed.target_a).await;
     let mut client = connect(port).await;
     assert!(first_line(&mut client).await.starts_with("SSH-2.0-"));
     bed.manager.close(id).await.unwrap();
     expect_closed(&mut client).await;
+    bed.assert_session_up(&session);
     expect_refused(port).await;
     assert!(bed.info(id).is_none());
 }
@@ -27,6 +29,7 @@ async fn closing_a_local_forward_cuts_its_connections() {
 async fn closing_a_socks_forward_cuts_its_connections() {
     let bed = Testbed::new().await;
     let (id, port) = bed.open(bed.target_b, dynamic()).await;
+    let session = bed.keep_shared_session(bed.target_b).await;
     let mut client = connect(port).await;
     client
         .write_all(&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 22])
@@ -42,6 +45,7 @@ async fn closing_a_socks_forward_cuts_its_connections() {
     assert!(first_line(&mut client).await.starts_with("SSH-2.0-"));
     bed.manager.close(id).await.unwrap();
     expect_closed(&mut client).await;
+    bed.assert_session_up(&session);
     expect_refused(port).await;
 }
 
@@ -51,6 +55,7 @@ async fn closing_a_remote_forward_cuts_its_connections_and_the_server_stops_list
     let bed = Testbed::new().await;
     let echo = echo_server().await;
     let (id, bound) = bed.open(bed.target_a, remote(echo)).await;
+    let session = bed.keep_shared_session(bed.target_a).await;
     let client = bed.second_session(bed.target_a).await;
     let mut channel = bed
         .ssh
@@ -60,6 +65,7 @@ async fn closing_a_remote_forward_cuts_its_connections_and_the_server_stops_list
     roundtrip(&mut channel, b"open").await;
     bed.manager.close(id).await.unwrap();
     expect_closed(&mut channel).await;
+    bed.assert_session_up(&session);
     let again = bed
         .ssh
         .open_direct_tcpip(client.id, "127.0.0.1".into(), bound)

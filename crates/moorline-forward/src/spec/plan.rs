@@ -1,6 +1,6 @@
+use super::Listen;
 use crate::error::ForwardError;
 use moorline_api::forward::ForwardKind;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 /// Longest host name or address a spec may carry (a DNS name has at most 253 bytes).
 const MAX_HOST_BYTES: usize = 255;
@@ -17,9 +17,9 @@ pub(crate) struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Plan {
     /// `-L`: listen here, open `direct-tcpip` to `target`.
-    Local { listen: SocketAddr, target: Target },
+    Local { listen: Listen, target: Target },
     /// `-D`: listen here, SOCKS5 names the target of each connection.
-    Dynamic { listen: SocketAddr },
+    Dynamic { listen: Listen },
     /// `-R`: the server listens on `bind_addr:bind_port`; connections go to `target` from here.
     Remote {
         bind_addr: String,
@@ -37,14 +37,14 @@ impl Plan {
                 target_host,
                 target_port,
             } => Plan::Local {
-                listen: listen_addr(bind_addr, *bind_port)?,
+                listen: Listen::parse(bind_addr, *bind_port)?,
                 target: Target::new(target_host, *target_port)?,
             },
             ForwardKind::Dynamic {
                 bind_addr,
                 bind_port,
             } => Plan::Dynamic {
-                listen: listen_addr(bind_addr, *bind_port)?,
+                listen: Listen::parse(bind_addr, *bind_port)?,
             },
             ForwardKind::Remote {
                 bind_addr,
@@ -72,21 +72,6 @@ impl Target {
             port,
         })
     }
-}
-
-/// A listener on this machine: `localhost`, an IP address (IPv6 with or without brackets), or
-/// `""`/`*` for every interface, as `ssh -L` reads it.
-fn listen_addr(addr: &str, port: u16) -> Result<SocketAddr, ForwardError> {
-    let ip = match addr {
-        "" | "*" => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-        _ if addr.eq_ignore_ascii_case("localhost") => IpAddr::V4(Ipv4Addr::LOCALHOST),
-        _ => unbracket(addr).parse().map_err(|_| {
-            invalid(format!(
-                "bind address {addr:?} is not an IP address, localhost or *"
-            ))
-        })?,
-    };
-    Ok(SocketAddr::new(ip, port))
 }
 
 /// The server resolves a `-R` bind address itself (`""` and `*` mean every interface, as far
@@ -118,7 +103,7 @@ fn check_host(what: &str, host: &str) -> Result<(), ForwardError> {
 }
 
 /// `[::1]` → `::1`: a bracketed IPv6 literal as resolvers and `getaddrinfo` take it.
-fn unbracket(host: &str) -> &str {
+pub(crate) fn unbracket(host: &str) -> &str {
     host.strip_prefix('[')
         .and_then(|inner| inner.strip_suffix(']'))
         .unwrap_or(host)
@@ -131,7 +116,6 @@ fn invalid(message: String) -> ForwardError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv6Addr;
 
     fn local(bind_addr: &str, target_host: &str, target_port: u16) -> ForwardKind {
         ForwardKind::Local {
@@ -142,36 +126,24 @@ mod tests {
         }
     }
 
-    fn listen_of(kind: &ForwardKind) -> SocketAddr {
-        match Plan::new(kind).unwrap() {
-            Plan::Local { listen, .. } | Plan::Dynamic { listen } => listen,
-            Plan::Remote { .. } => panic!("not a local listener"),
-        }
-    }
-
     #[test]
-    fn local_bind_addresses_follow_ssh() {
-        let cases = [
-            ("127.0.0.1", IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            ("localhost", IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            ("LocalHost", IpAddr::V4(Ipv4Addr::LOCALHOST)),
-            ("::1", IpAddr::V6(Ipv6Addr::LOCALHOST)),
-            ("[::1]", IpAddr::V6(Ipv6Addr::LOCALHOST)),
-            ("", IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
-            ("*", IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
-            ("0.0.0.0", IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
-        ];
-        for (addr, ip) in cases {
-            assert_eq!(
-                listen_of(&local(addr, "db", 5432)),
-                SocketAddr::new(ip, 8080),
-                "{addr}"
-            );
-        }
-        for addr in ["example.com", "127.0.0.1 ", "[::1", "999.1.1.1"] {
-            let error = Plan::new(&local(addr, "db", 5432)).unwrap_err();
-            assert!(matches!(error, ForwardError::Invalid(_)), "{addr}");
-        }
+    fn local_and_dynamic_plans_listen_where_the_bind_address_says() {
+        let Plan::Local { listen, .. } = Plan::new(&local("localhost", "db", 5432)).unwrap() else {
+            panic!("a local plan")
+        };
+        assert_eq!(listen, Listen::Loopback(8080));
+        let dynamic = ForwardKind::Dynamic {
+            bind_addr: "*".into(),
+            bind_port: 1080,
+        };
+        assert_eq!(
+            Plan::new(&dynamic).unwrap(),
+            Plan::Dynamic {
+                listen: Listen::Any(1080)
+            }
+        );
+        let error = Plan::new(&local("example.com", "db", 5432)).unwrap_err();
+        assert!(matches!(error, ForwardError::Invalid(_)));
     }
 
     #[test]
