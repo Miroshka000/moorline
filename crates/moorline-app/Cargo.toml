@@ -41,6 +41,10 @@ sys-locale = "0.3"
 # The lock file that keeps one window serving agents while others wait their turn.
 fs4 = { version = "0.13", features = ["sync"] }
 
+[build-dependencies]
+# Puts packaging/icons/moorline.ico into moorline.exe on Windows: the window, the taskbar and the shortcuts take it from there.
+embed-resource = "3"
+
 [dev-dependencies]
 moorline-testkit = { path = "../moorline-testkit" }
 gpui = { workspace = true, features = ["test-support"] }

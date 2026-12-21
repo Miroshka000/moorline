@@ -9,7 +9,7 @@
 | `lib/` | части `package.sh`: версия под каждый формат (`version.sh`), конфиг cargo-packager (`config.sh`), пути и JSON (`common.sh`) |
 | `tests/version.sh` | проверка перевода версий для deb и msi; CI гоняет его в джобе `lint` |
 | `about.toml`, `about.hbs` | список лицензий сторонних крейтов для `THIRD-PARTY-LICENSES.txt` ([cargo-about](https://github.com/EmbarkStudios/cargo-about)) |
-| `icons/` | иконка: PNG для Linux, `moorline.ico` для Windows, `moorline.icns` для macOS; `make-icons.py` рисует их заново (нужен Pillow) |
+| `icons/` | иконка: PNG для Linux, `moorline.ico` для Windows, `moorline.icns` для macOS; `make-icons.py` нарезает их из `moorline-source.png` (нужен Pillow) |
 | `linux/moorline.desktop.hbs` | ярлык в меню приложений (шаблон cargo-packager), `StartupWMClass` = app id окна |
 | `linux/appimage-tools.sh` | кладёт инструменты AppImage фиксированных версий с проверкой SHA-256 туда, где их ищет cargo-packager |
 | `macos/Info.plist` | ключи, которые добавляются в Info.plist приложения (объяснение доступа к локальной сети) |
