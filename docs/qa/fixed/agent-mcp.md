@@ -22,7 +22,7 @@
 | MCP-13 | исправлено | `Hello` идёт мимо `LinesCodec` из буфера точного размера, который затирается (`FrameWriter::send_secret`). Остаток: внутренний буфер записи tokio/mio для named pipe и буфер чтения на стороне сервера не затираются | `ipc::frames::tests::a_secret_frame_goes_out_in_order_and_whole` (функциональный: остатки в памяти тестом не увидеть без unsafe) |
 | MCP-14 | исправлено (I5-05) | В аудит `fs_write` пишутся путь и размер, без SHA-256; `should_panic` снят | `tests/security_audit_hashes.rs` |
 | MCP-15 | исправлено раньше (I3), пин снят (I5-07) | Код уже считал `<tmp>/moorline-<uid>` папкой Moorline; снят `should_panic`, тест прошёл на Linux (контейнер `rust:1.100.1`) | `tests/security_socket_dir.rs` (Linux) |
-| MCP-16 | исправлено | `packaging/mcpb/build.sh` берёт `--target` или `$TARGET` (его задаёт release.yml) и переиспользует уже собранный бинарь | `sh -n`; сам скрипт не запускался (release-сборка) |
+| MCP-16 | исправлено | `packaging/mcpb/build.sh` берёт `--target` или `$TARGET` (его задаёт release.yml) и переиспользует уже собранный бинарь | `sh packaging/mcpb/build.sh --target x86_64-pc-windows-msvc` собрал `moorline-0.1.0-beta.1-windows-x86_64.mcpb` |
 | MCP-17 | частично | `ipc_client.rs` 334 → 247 строк (провод вынесен в `ipc/client/wire.rs`); `placeholder` и `json_lines` уже короткие. `unit_status`, `journal`, `piece_is_dangerous`, `image_words` — 41–42 строки с сигнатурой, `agent_service.rs` 246: оставил | — |
 
 ## Найдено и исправлено сверх списка
@@ -38,4 +38,15 @@
 
 ## Как проверено
 
-См. отчёт ниже по командам; скриншотов в области нет.
+Windows 11, все cargo-команды с `AWS_LC_SYS_PREBUILT_NASM=1`, общий target на SSD:
+- `cargo fmt --all -- --check` — чисто; `cargo clippy -p moorline-mcp -p moorline-agent --all-targets -- -D warnings` — чисто.
+- `cargo test -p moorline-mcp -p moorline-agent` — всё зелёное (mcp lib 43, agent lib 116, интеграционные).
+- `MOORLINE_TESTENV_PROJECT=moorline cargo test -p moorline-mcp -p moorline-agent -- --ignored` на общем testenv —
+  все 15 e2e прошли (цепочка Claude Code → мост → агент, handover, подтверждения, инструменты, передача, образ, инъекции).
+- `cargo check --workspace --exclude moorline-app --exclude moorline-ui-term --exclude moorline-ui-panels` — собирается.
+- Linux: контейнер `rust:1.100.1` (`r3-agent-linux`, удалён после), `cargo test -p moorline-mcp -p moorline-agent` — зелёное,
+  в том числе Linux-only `security_socket_dir`.
+- Каждый новый тест на баг сначала прогнан без фикса и падал (MCP-1, 2, 3, 6, 14 — проверено; MCP-7/8/10/11 — тесты новые,
+  без фикса падают по построению).
+
+Не проверено: macOS; живой Claude Desktop/Claude Code; `cargo deny` (не установлен). Скриншотов в области нет.
