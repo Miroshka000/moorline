@@ -41,7 +41,12 @@ impl Inner {
         {
             return Ok(entry.lease());
         }
-        let entry = SessionEntry::new(SessionId::new(), host_id, opts.initiator.clone());
+        let entry = SessionEntry::new(
+            SessionId::new(),
+            host_id,
+            opts.initiator.clone(),
+            opts.reuse,
+        );
         let lease = entry.lease();
         self.insert(Arc::clone(&entry));
         let mut guard = EndUnlessDone {

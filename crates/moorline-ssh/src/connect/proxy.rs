@@ -1,6 +1,6 @@
 //! The transport of a chain's first hop: straight TCP, SOCKS5, HTTP CONNECT or a ProxyCommand.
 
-use super::{http_connect, proxy_command, socks5, tcp};
+use super::{http_connect, proxy_command, proxy_line, socks5, tcp};
 use moorline_api::KResult;
 use moorline_api::model::{Host, ProxyServer, ProxySpec};
 use moorline_api::secret::Secret;
@@ -43,7 +43,7 @@ pub(crate) async fn open(
             Ok(Box::new(stream))
         }
         Some(ProxySpec::Command { command }) => Ok(Box::new(proxy_command::spawn(
-            &proxy_command::expand(command, hop),
+            &proxy_line::expand(command, hop)?,
         )?)),
     }
 }

@@ -3,6 +3,7 @@
 //! imported host run on this machine. OpenSSH 9.6 refuses such names for the same reason
 //! (CVE-2023-51385). No testenv needed: the command runs before any server is reached.
 
+use moorline_api::KError;
 use moorline_api::model::ProxySpec;
 use moorline_api::ssh::{ConnectOptions, SessionManager};
 use moorline_api::store::HostStore;
@@ -44,7 +45,6 @@ fn manager(fake: &FakeCore) -> SshSessionManager {
 }
 
 #[tokio::test]
-#[should_panic(expected = "open finding I5-04")]
 async fn a_host_address_never_runs_in_the_proxy_command_shell() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let marker = dir.path().join("i5-proxy-command-ran");
@@ -61,11 +61,14 @@ async fn a_host_address_never_runs_in_the_proxy_command_shell() {
         initiator: None,
     };
     let connected = tokio::time::timeout(STEP, ssh.connect(host.id, opts)).await;
-    assert!(!matches!(connected, Ok(Ok(_))), "`echo` is no SSH server");
+    assert!(
+        matches!(connected, Ok(Err(KError::Invalid(_)))),
+        "the address is refused before anything runs"
+    );
     let ran = wait_for(&marker).await;
     assert!(
         !ran,
-        "open finding I5-04: the address ran as a command on this machine ({})",
+        "I5-04: the address ran as a command on this machine ({})",
         host.address
     );
 }

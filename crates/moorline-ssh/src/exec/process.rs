@@ -1,6 +1,12 @@
 //! Stopping a remote command. sshd starts every command as a session leader, and the SSH
 //! `signal` request makes it `killpg` that session's process group, so TERM and KILL reach the
 //! command and everything it started, not just the login shell.
+//!
+//! Limitation: a server that ignores `signal` (OpenSSH before 7.9, some Dropbear builds) only
+//! sees the channel close. Without a pty nothing tells the command, so one that neither reads
+//! nor writes (`sleep 600`) keeps running there. There is no second way in: finding the
+//! process group would need another `exec`, which a forced command (the accounts that most
+//! often sit behind such servers) does not run either.
 
 use crate::channels::Incoming;
 use async_trait::async_trait;

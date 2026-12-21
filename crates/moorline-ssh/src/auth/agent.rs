@@ -2,11 +2,11 @@
 
 use super::attempt::Attempt;
 use crate::system_agent;
-use moorline_api::KResult;
+use moorline_api::{KError, KResult};
 use russh::MethodKind;
 use russh::keys::HashAlg;
 use russh::keys::agent::AgentIdentity;
-use russh::keys::agent::client::AgentClient;
+use russh::keys::agent::client::{AgentClient, AgentStream};
 
 impl Attempt<'_> {
     /// Tries the agent's identities (only the one with fingerprint `only`, when given), once
@@ -21,12 +21,8 @@ impl Attempt<'_> {
             return Ok(false);
         };
         let mut agent = AgentClient::connect(stream);
-        let identities = match agent.request_identities().await {
-            Ok(identities) => identities,
-            Err(error) => {
-                tracing::debug!(%error, "the system agent did not list its keys");
-                return Ok(false);
-            }
+        let Some(identities) = listed(&mut agent).await else {
+            return Ok(false);
         };
         for identity in identities {
             if !self.allows(MethodKind::PublicKey) {
@@ -57,27 +53,28 @@ impl Attempt<'_> {
             None
         };
         let user = self.user();
-        // Signing may wait for a touch or a confirmation on the agent's side.
-        let clock = self.cx.clock.clone();
-        let result = match identity {
-            AgentIdentity::PublicKey { key, .. } => {
-                clock
-                    .human(
-                        self.handle
-                            .authenticate_publickey_with(user, key, hash, agent),
-                    )
-                    .await
+        let handle = &mut self.handle;
+        let login = async move {
+            match identity {
+                AgentIdentity::PublicKey { key, .. } => {
+                    handle
+                        .authenticate_publickey_with(user, key, hash, agent)
+                        .await
+                }
+                AgentIdentity::Certificate { certificate, .. } => {
+                    handle
+                        .authenticate_certificate_with(user, certificate, hash, agent)
+                        .await
+                }
             }
-            AgentIdentity::Certificate { certificate, .. } => {
-                clock
-                    .human(self.handle.authenticate_certificate_with(
-                        user,
-                        certificate,
-                        hash,
-                        agent,
-                    ))
-                    .await
-            }
+        };
+        // Signing may wait for a touch or a confirmation on the agent's side, which does not
+        // spend the connect budget; an agent that never answers still ends the connect.
+        let waited = tokio::time::timeout(system_agent::SIGN_TIMEOUT, self.cx.clock.human(login));
+        let Ok(result) = waited.await else {
+            return Err(KError::Timeout {
+                secs: system_agent::SIGN_TIMEOUT.as_secs(),
+            });
         };
         match result {
             Ok(result) => Ok(self.record("publickey", result)),
@@ -86,5 +83,33 @@ impl Attempt<'_> {
                 Ok(false)
             }
         }
+    }
+}
+
+/// The agent's keys; `None` (logged) when it fails or does not answer within
+/// [`system_agent::LIST_TIMEOUT`].
+async fn listed<S: AgentStream + Unpin>(agent: &mut AgentClient<S>) -> Option<Vec<AgentIdentity>> {
+    match tokio::time::timeout(system_agent::LIST_TIMEOUT, agent.request_identities()).await {
+        Ok(Ok(identities)) => Some(identities),
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "the system agent did not list its keys");
+            None
+        }
+        Err(_) => {
+            tracing::debug!("the system agent did not list its keys in time");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_that_never_lists_its_keys_counts_as_none() {
+        let (ours, _silent_agent) = tokio::io::duplex(1024);
+        let mut agent = AgentClient::connect(ours);
+        assert!(listed(&mut agent).await.is_none());
     }
 }

@@ -49,9 +49,13 @@ pub(crate) fn command_line(
     }
 }
 
-/// The script `/bin/sh` runs: `cd`, `export`s, then the command.
+/// The agent a forwarding shell asked for: sshd keeps one socket per connection and puts it in
+/// every later session's environment, but commands never get it (security finding I5-03).
+const FORGET_FORWARDED_AGENT: &str = "unset SSH_AUTH_SOCK\n";
+
+/// The script `/bin/sh` runs: no forwarded agent, `cd`, `export`s, then the command.
 pub(crate) fn script(command: &str, setup: &Setup<'_>) -> KResult<String> {
-    let mut script = String::new();
+    let mut script = String::from(FORGET_FORWARDED_AGENT);
     if let Some(cwd) = setup.cwd {
         let _infallible = writeln!(script, "cd -- {} || exit 1", quote_posix(cwd.as_str())?);
     }
@@ -135,7 +139,7 @@ mod tests {
         let line = command_line(Platform::Posix { macos: false }, "pwd", &setup).unwrap();
         assert_eq!(
             decoded(&line),
-            "cd -- '/srv/it'\\''s here' || exit 1\nexport APP_ENV='staging'\nexport LANG='C.UTF-8'\npwd\n"
+            "unset SSH_AUTH_SOCK\ncd -- '/srv/it'\\''s here' || exit 1\nexport APP_ENV='staging'\nexport LANG='C.UTF-8'\npwd\n"
         );
         let mac = command_line(Platform::Posix { macos: true }, "pwd", &Setup::default()).unwrap();
         assert!(mac.ends_with(" | base64 -D)\"'"));

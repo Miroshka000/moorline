@@ -3,6 +3,7 @@
 //! `Interaction::confirm_agent_signature` when `AgentSettings::signature_needs_confirmation`
 //! says so ("allow for N minutes" is remembered per host and key).
 
+mod binding;
 mod grants;
 mod keyring;
 mod protocol;

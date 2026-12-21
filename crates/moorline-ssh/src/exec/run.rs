@@ -24,12 +24,29 @@ const PTY_ROWS: u32 = 50;
 /// A started command: its channel halves and the messages that came with the server's answer.
 pub(crate) type Started = (ChannelReadHalf, ChannelWriteHalf<Msg>, Vec<ChannelMsg>);
 
+/// `timeout_secs` counts from the call: the platform probe, opening the channel and the
+/// server's answer to `exec` are inside it, not only the command's run.
 pub(crate) async fn exec(conn: &Connection, req: &ExecRequest) -> KResult<ExecOutput> {
-    let line = conn
-        .command_line(&req.command, req.cwd.as_ref(), &req.env)
-        .await?;
     let started_at = Instant::now();
-    let (mut read, write, early) = start(conn, line, req.pty).await?;
+    let deadline = req.timeout_secs.map(|secs| {
+        (
+            secs,
+            tokio::time::Instant::now() + Duration::from_secs(secs),
+        )
+    });
+    let starting = async {
+        let line = conn
+            .command_line(&req.command, req.cwd.as_ref(), &req.env)
+            .await?;
+        start(conn, line, req.pty).await
+    };
+    let started = match deadline {
+        None => starting.await,
+        Some((secs, at)) => tokio::time::timeout_at(at, starting)
+            .await
+            .unwrap_or(Err(KError::Timeout { secs })),
+    };
+    let (mut read, write, early) = started?;
     let cap = req.max_output_bytes.unwrap_or(DEFAULT_OUTPUT_CAP);
     let run = async {
         tokio::select! {
@@ -37,10 +54,10 @@ pub(crate) async fn exec(conn: &Connection, req: &ExecRequest) -> KResult<ExecOu
             never = feed(&write, req.stdin.as_deref()) => match never {},
         }
     };
-    let finished = match req.timeout_secs {
+    let finished = match deadline {
         None => run.await,
-        Some(secs) => {
-            let outcome = tokio::time::timeout(Duration::from_secs(secs), run).await;
+        Some((secs, at)) => {
+            let outcome = tokio::time::timeout_at(at, run).await;
             match outcome {
                 Ok(finished) => finished,
                 Err(_) => {

@@ -1,11 +1,13 @@
-//! Keyboard-interactive against an in-process russh server that offers nothing else. The
+//! Keyboard-interactive against an in-process russh server that offers nothing else, and an
+//! exec timeout against one that never answers `exec`. The
 //! testenv's OpenSSH cannot show it alone: it always offers passwords too, and after a failed
 //! password pam_unix makes `pam_setcred` fail even when keyboard-interactive then succeeds.
 //! Needs no testenv, only the committed host key.
 
-use crate::common::{Rig, request, test_options};
+use crate::common::{Rig, STEP, request, test_options};
+use moorline_api::KError;
 use moorline_api::model::Host;
-use moorline_api::ssh::SessionManager;
+use moorline_api::ssh::{ExecRequest, SessionLease, SessionManager};
 use moorline_api::store::HostStore;
 use moorline_testkit::env::{TestEnv, USER};
 use moorline_testkit::fixtures::new_host;
@@ -14,13 +16,16 @@ use russh::server::{Auth, Handler, Msg, Response, Session};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 
 const ANSWER: &str = "p1-kbd-answer";
 
-/// Asks for a password, then for a code; both must be [`ANSWER`].
+/// Asks for a password, then for a code; both must be [`ANSWER`]. Answers `exec` unless
+/// `silent`.
 struct TwoRounds {
     round: usize,
+    silent: bool,
 }
 
 fn partial(instructions: &'static str, prompt: &'static str, echo: bool) -> Auth {
@@ -68,6 +73,9 @@ impl Handler for TwoRounds {
         _data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.silent {
+            return Ok(());
+        }
         session.channel_success(channel)?;
         session.data(channel, bytes::Bytes::from_static(b"p1-kbd\n"))?;
         session.exit_status_request(channel, 0)?;
@@ -77,7 +85,7 @@ impl Handler for TwoRounds {
 }
 
 /// Serves [`TwoRounds`] on a local port.
-async fn serve() -> u16 {
+async fn serve(silent: bool) -> u16 {
     let env = TestEnv::from_env();
     let host_key =
         std::fs::read_to_string(env.dir().join("keys/hostkeys/bastion/ssh_host_ed25519_key"))
@@ -92,17 +100,20 @@ async fn serve() -> u16 {
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let _session =
-                russh::server::run_stream(Arc::clone(&config), stream, TwoRounds { round: 0 })
-                    .await;
+            let _session = russh::server::run_stream(
+                Arc::clone(&config),
+                stream,
+                TwoRounds { round: 0, silent },
+            )
+            .await;
         }
     });
     port
 }
 
-#[tokio::test]
-async fn keyboard_interactive_relays_every_round_to_the_user() {
-    let port = serve().await;
+/// A rig logged in to a [`serve`]d server.
+async fn logged_in(silent: bool) -> (Rig, Arc<AutoInteraction>, SessionLease) {
+    let port = serve(silent).await;
     let auto = Arc::new(AutoInteraction::trusting(ANSWER));
     let rig = Rig::with(auto.clone(), test_options());
     let mut host: Host = new_host("local", "127.0.0.1");
@@ -110,6 +121,34 @@ async fn keyboard_interactive_relays_every_round_to_the_user() {
     host.username = USER.into();
     rig.fake.hosts.upsert_host(host.clone()).await.unwrap();
     let lease = rig.connect(host.id).await;
+    (rig, auto, lease)
+}
+
+#[tokio::test]
+async fn an_exec_timeout_covers_a_server_that_never_starts_the_command() {
+    let (rig, _auto, lease) = logged_in(true).await;
+    let quick = ExecRequest {
+        timeout_secs: Some(2),
+        ..request("anything")
+    };
+    let started = Instant::now();
+    let outcome = tokio::time::timeout(STEP, rig.ssh.exec(lease.id, quick))
+        .await
+        .expect("the exec returns");
+    assert!(
+        matches!(outcome, Err(KError::Timeout { secs: 2 })),
+        "{outcome:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn keyboard_interactive_relays_every_round_to_the_user() {
+    let (rig, auto, lease) = logged_in(false).await;
     let out = rig.ssh.exec(lease.id, request("anything")).await.unwrap();
     assert_eq!(out.stdout, "p1-kbd\n");
     let rounds: Vec<(String, Vec<(String, bool)>)> = auto

@@ -14,6 +14,7 @@ mod auth;
 mod common;
 mod corpus;
 mod exec;
+mod leases;
 mod local_server;
 mod proxy;
 mod secrets;

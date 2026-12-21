@@ -120,6 +120,11 @@ pub(crate) struct SessionBind<'a> {
     pub signature: &'a [u8],
 }
 
+/// Whether an `EXTENSION` body names `session-bind@openssh.com`, well formed or not.
+pub(crate) fn is_session_bind(body: &[u8]) -> bool {
+    Reader::new(body).string() == Some(SESSION_BIND)
+}
+
 /// The session binding in an `EXTENSION` body, `None` for any other extension.
 pub(crate) fn session_bind(body: &[u8]) -> Option<SessionBind<'_>> {
     let mut reader = Reader::new(body);

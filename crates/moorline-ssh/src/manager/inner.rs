@@ -76,12 +76,14 @@ impl Inner {
         infos
     }
 
-    /// A connected session of `host`, for `ConnectOptions::reuse`.
+    /// A connected shared session of `host`, for `ConnectOptions::reuse`; a session opened
+    /// without `reuse` stays its opener's own.
     pub(crate) fn reusable(&self, host: HostId) -> Option<Arc<SessionEntry>> {
         locked(&self.sessions)
             .values()
             .find(|e| {
                 e.host == host
+                    && e.shared
                     && e.info().state == SessionState::Connected
                     && e.connection().is_some()
             })
