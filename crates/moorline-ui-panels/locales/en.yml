@@ -289,5 +289,5 @@ logs.journal: System journal
 logs.empty: No lines
 logs.bad_source: "Type a systemd unit (nginx.service) or an absolute path (/var/log/syslog)"
 hosts.password: Password
-hosts.password_placeholder: Empty to be asked when connecting
+hosts.password_placeholder: "Typed: replaces the login on save"
 hosts.password_label: "Password for %{host}"

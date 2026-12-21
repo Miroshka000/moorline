@@ -20,16 +20,7 @@ moorline-api = { path = "../moorline-api" }
 moorline-ui-term = { path = "../moorline-ui-term" }
 moorline-ui-panels = { path = "../moorline-ui-panels" }
 moorline-mcp = { path = "../moorline-mcp" }
-# Temporary (round 2): `launch::backends::open` wires the backends itself until I1's
-# `moorline_core::open` is merged; then these seven become one `moorline-core` dependency
-# (docs/interface-requests/I2.md).
-moorline-agent = { path = "../moorline-agent" }
-moorline-config = { path = "../moorline-config" }
-moorline-forward = { path = "../moorline-forward" }
-moorline-sftp = { path = "../moorline-sftp" }
-moorline-ssh = { path = "../moorline-ssh" }
-moorline-term = { path = "../moorline-term" }
-moorline-vault = { path = "../moorline-vault" }
+moorline-core = { path = "../moorline-core" }
 moorline-testkit = { path = "../moorline-testkit", optional = true }
 gpui.workspace = true
 gpui-component.workspace = true

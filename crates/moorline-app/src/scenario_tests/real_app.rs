@@ -1,12 +1,10 @@
-//! The app's window on the real backends (`launch::backends`) in a scratch folder, for the
+//! The app's window on the real backends (`moorline_core::open_with`) in a scratch folder, for the
 //! scenarios against the testenv servers: the vault key stays out of the OS keyring, the master
 //! password is cheap to check, the user's own SSH agent and keys stay out of the way.
 
 use super::*;
-use crate::launch::backends::{BackendOptions, open_with};
 use moorline_api::core::{Core, CoreConfig};
-use moorline_ssh::{SshOptions, SystemAgent};
-use moorline_vault::{KdfParams, MemoryKeyStore};
+use moorline_core::{CoreOptions, KdfParams, MemoryKeyStore, SshOptions, SystemAgent, open_with};
 
 /// A step against a real server may take this long (connects, transfers).
 pub(super) const REAL_STEP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -74,8 +72,8 @@ pub(super) fn open_real_app(cx: &mut TestAppContext) -> (RealApp, &mut VisualTes
 }
 
 /// No OS keyring, a cheap master password, no system agent or default keys.
-fn test_options() -> BackendOptions {
-    BackendOptions {
+fn test_options() -> CoreOptions {
+    CoreOptions {
         device_keys: Arc::new(MemoryKeyStore::new()),
         kdf: KdfParams {
             memory_kib: 8 * 1024,

@@ -14,6 +14,7 @@ mod left_column;
 mod questions;
 mod real_app;
 mod real_servers;
+mod real_shell_keys;
 mod real_terminal;
 mod round_one;
 mod window_life;

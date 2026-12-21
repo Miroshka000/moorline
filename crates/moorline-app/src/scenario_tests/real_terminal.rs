@@ -98,7 +98,7 @@ fn a_hundred_thousand_lines_reach_the_screen_while_frames_keep_coming(cx: &mut T
 
 /// Creates the vault, saves the testenv host with its password and trusts its key (no
 /// questions on the way).
-async fn prepare_host(core: Core, env: &TestEnv) -> moorline_api::KResult<HostId> {
+pub(super) async fn prepare_host(core: Core, env: &TestEnv) -> moorline_api::KResult<HostId> {
     let password = env.password().map_err(moorline_api::KError::from)?;
     let fingerprint = env
         .host_key_fingerprint(Server::TargetA)

@@ -1,6 +1,6 @@
 //! moorline-app: the desktop window and the headless agent host. Owners: P9 app-shell, I2.
 //!
-//! - [`launch`]: the command line, the core on the real backends ([`launch::backends`], or
+//! - [`launch`]: the command line, the core on the real backends (`moorline_core::open`, or
 //!   in-memory fakes with feature `fake`), then the window ([`launch::run_gui`]) or
 //!   `--headless-agent` ([`launch::run_headless`]); [`bridge`] serves the agent socket.
 //! - [`shell`], [`unlock`], [`workspace`]: the window's views; [`approvals`] and
@@ -16,7 +16,6 @@ pub mod app_files;
 pub mod approvals;
 pub mod bridge;
 pub mod confirm;
-pub mod headless;
 pub mod hosts;
 pub mod interaction;
 pub mod launch;

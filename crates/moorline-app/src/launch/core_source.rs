@@ -26,10 +26,10 @@ pub async fn open_core(config: CoreConfig) -> KResult<Core> {
         .core)
 }
 
-/// The core on the real backends (`moorline_core::open` once I1 is merged).
+/// The core on the real backends.
 #[cfg(not(feature = "fake"))]
 pub async fn open_core(config: CoreConfig) -> KResult<Core> {
-    super::backends::open(config).await
+    moorline_core::open(config).await
 }
 
 /// Where this build keeps its files: the user's folders, or a scratch folder for fake builds so

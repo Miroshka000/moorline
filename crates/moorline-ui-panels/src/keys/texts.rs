@@ -48,11 +48,16 @@ pub(super) fn import_error_text(error: &KeyImportError) -> String {
 }
 
 /// The password identity of a host's SOCKS5 or HTTP proxy.
-pub(super) fn proxy_identity(host: &Host) -> Option<IdentityId> {
+pub(crate) fn proxy_identity(host: &Host) -> Option<IdentityId> {
     match &host.proxy {
         Some(ProxySpec::Socks5(server) | ProxySpec::Http(server)) => server.identity,
         Some(ProxySpec::Command { .. }) | None => None,
     }
+}
+
+/// Whether `host` logs in with `identity` or uses it as its proxy password.
+pub(crate) fn host_uses_identity(host: &Host, identity: IdentityId) -> bool {
+    host.identity == Some(identity) || proxy_identity(host) == Some(identity)
 }
 
 /// `~/.ssh/id_ed25519`, the usual key to import (not checked here: no disk access on the UI

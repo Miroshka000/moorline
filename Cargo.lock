@@ -4609,18 +4609,12 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
- "moorline-agent",
  "moorline-api",
- "moorline-config",
- "moorline-forward",
+ "moorline-core",
  "moorline-mcp",
- "moorline-sftp",
- "moorline-ssh",
- "moorline-term",
  "moorline-testkit",
  "moorline-ui-panels",
  "moorline-ui-term",
- "moorline-vault",
  "rust-i18n",
  "serde_json",
  "sys-locale",
@@ -4824,6 +4818,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

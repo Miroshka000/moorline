@@ -1,8 +1,8 @@
 use super::open_core;
 use crate::app_files::AppDirs;
 use crate::bridge::serve_headless;
-use crate::headless::{RefusingApprover, RefusingInteraction};
 use moorline_api::core::CoreConfig;
+use moorline_core::{RefusingApprover, RefusingInteraction};
 use moorline_mcp::ipc::ServeEnd;
 use std::sync::Arc;
 use tokio::runtime::Runtime;

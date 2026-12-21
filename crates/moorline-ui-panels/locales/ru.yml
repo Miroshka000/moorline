@@ -289,5 +289,5 @@ logs.journal: Системный журнал
 logs.empty: Строк нет
 logs.bad_source: "Введите юнит systemd (nginx.service) или абсолютный путь (/var/log/syslog)"
 hosts.password: Пароль
-hosts.password_placeholder: Пусто — спросят при входе
+hosts.password_placeholder: "Введённый заменит вход при сохранении"
 hosts.password_label: "Пароль для %{host}"

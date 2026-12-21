@@ -18,7 +18,7 @@ impl Workspace {
         if self.select_page(PageKind::Section(section), window, cx) {
             return;
         }
-        let page = self.build_section(section, window, cx);
+        let page = self.build_section(section, None, window, cx);
         self.open_tab(PaneContent::Page(page), window, cx);
     }
 
@@ -40,10 +40,8 @@ impl Workspace {
             }
             return;
         }
-        let host = host.or_else(|| self.context_host(cx));
-        let core = Services::core(cx);
-        let panel = cx.new(|cx| SftpPanel::new(core, None, host, window, cx));
-        self.open_tab(PaneContent::Page(Page::new(kind, panel)), window, cx);
+        let page = self.build_section(Section::Sftp, host, window, cx);
+        self.open_tab(PaneContent::Page(page), window, cx);
     }
 
     /// The host editor of `host` (a new host for `None`) on its own tab.
@@ -125,9 +123,12 @@ impl Workspace {
         }
     }
 
+    /// The view of `section`; `sftp_host` goes on the SFTP page's right (the host of the last
+    /// terminal when `None`).
     fn build_section(
         &mut self,
         section: Section,
+        sftp_host: Option<HostId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Page {
@@ -135,7 +136,7 @@ impl Workspace {
         let kind = PageKind::Section(section);
         match section {
             Section::Sftp => {
-                let host = self.context_host(cx);
+                let host = sftp_host.or_else(|| self.context_host(cx));
                 Page::new(
                     kind,
                     cx.new(|cx| SftpPanel::new(core, None, host, window, cx)),

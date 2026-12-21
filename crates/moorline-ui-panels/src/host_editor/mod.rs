@@ -10,9 +10,12 @@ mod proxy;
 mod render;
 mod render_agent;
 mod render_sections;
+mod replaced_identity;
 mod save;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_passwords;
 mod view;
 
 pub use view::{HostEditor, HostEditorEvent};

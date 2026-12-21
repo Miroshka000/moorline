@@ -242,7 +242,9 @@ fn the_right_panel_follows_terminal_tabs(cx: &mut TestAppContext) {
 }
 
 /// ARCHITECTURE §7: in a terminal Ctrl+K belongs to the shell; the palette has its own chord
-/// there, and outside a terminal Ctrl+K still opens it (Windows and Linux).
+/// there, and outside a terminal Ctrl+K still opens it (Windows and Linux). The fake shell
+/// ignores Ctrl+K and Ctrl+T and ends on Ctrl+D; that the bytes edit a real shell's line is
+/// `real_shell_keys`.
 #[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn in_a_terminal_ctrl_k_is_the_shells_and_the_palette_has_its_chord(cx: &mut TestAppContext) {
@@ -251,11 +253,20 @@ fn in_a_terminal_ctrl_k_is_the_shells_and_the_palette_has_its_chord(cx: &mut Tes
     open_web_1(&workspace, cx);
     let palette_open =
         |cx: &mut VisualTestContext| cx.read(|cx| workspace.read(cx).palette().is_some());
-    cx.simulate_keystrokes("ctrl-k ctrl-t ctrl-d");
+    cx.simulate_keystrokes("ctrl-k ctrl-t");
     frame(cx);
     assert!(!palette_open(cx), "Ctrl+K and Ctrl+T reach the shell");
+    assert_eq!(active_pane_state(&workspace, cx), Some(ShellState::Running));
+    cx.simulate_keystrokes("ctrl-d");
+    let ended = |cx: &mut VisualTestContext| {
+        matches!(
+            active_pane_state(&workspace, cx),
+            Some(ShellState::Exited { .. })
+        )
+    };
+    assert!(settle(cx, ended), "Ctrl+D reaches the shell and ends it");
     let tabs = cx.read(|cx| workspace.read(cx).tabs().active().map(|tab| tab.grid.len()));
-    assert_eq!(tabs, Some(1), "Ctrl+D reaches the shell, it splits nothing");
+    assert_eq!(tabs, Some(1), "Ctrl+D splits nothing");
     cx.simulate_keystrokes(keys_of::<TogglePalette>());
     assert!(
         settle(cx, palette_open),

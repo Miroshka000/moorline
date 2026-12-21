@@ -126,44 +126,10 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    /// Keys of the terminal view (`moorline-ui-term`) and the panels (`moorline-ui-panels`)
-    /// on Windows/Linux and macOS: none of the app's chords may take them.
-    const VIEW_KEYS: &[&str] = &[
-        "ctrl-shift-c",
-        "ctrl-shift-v",
-        "ctrl-shift-f",
-        "ctrl-shift-up",
-        "ctrl-shift-down",
-        "ctrl-shift-enter",
-        "ctrl-shift-backspace",
-        "ctrl-insert",
-        "shift-insert",
-        "cmd-c",
-        "cmd-v",
-        "cmd-a",
-        "cmd-shift-f",
-        "cmd-up",
-        "cmd-down",
-        "cmd-enter",
-        "cmd-backspace",
-        "ctrl-r",
-        "ctrl-n",
-        "ctrl-s",
-        "ctrl-a",
-        "ctrl-h",
-        "cmd-r",
-        "cmd-n",
-        "cmd-s",
-        "cmd-shift-.",
-    ];
-
     #[test]
     fn every_chord_is_terminal_safe_and_taken_once() {
         let mut seen = HashSet::new();
         for shortcut in SHORTCUTS {
-            for keys in [shortcut.other, shortcut.macos] {
-                assert!(!VIEW_KEYS.contains(&keys), "{keys} belongs to a view");
-            }
             assert!(
                 seen.insert(("other", shortcut.other)),
                 "{} twice",
@@ -183,6 +149,39 @@ mod tests {
                 "{other}: a shell needs Ctrl/Alt chords without Shift"
             );
             assert!(shortcut.macos.contains("cmd-") || shortcut.macos.starts_with("ctrl-"));
+        }
+    }
+
+    /// The chords the terminal view and the panels bind on this OS, read from their own
+    /// `init`, so a key added there shows up here without a copy to keep in step.
+    fn view_chords(cx: &mut gpui::TestAppContext) -> Vec<gpui::Keystroke> {
+        cx.update(|cx| {
+            moorline_ui_term::init(cx);
+            moorline_ui_panels::init(cx);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            keymap
+                .bindings()
+                .flat_map(|binding| binding.keystrokes().iter())
+                .map(|keystroke| keystroke.inner().clone())
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn no_app_chord_is_taken_by_a_view(cx: &mut gpui::TestAppContext) {
+        let views = view_chords(cx);
+        assert!(!views.is_empty(), "the views bind their keys");
+        for shortcut in SHORTCUTS.iter().chain(OUTSIDE_TERMINAL) {
+            let keys = keys_here(shortcut);
+            if keys.is_empty() {
+                continue;
+            }
+            let ours = gpui::Keystroke::parse(keys).expect("the chord parses");
+            let taken = views
+                .iter()
+                .any(|view| view.modifiers == ours.modifiers && view.key == ours.key);
+            assert!(!taken, "{keys} belongs to the terminal view or a panel");
         }
     }
 
