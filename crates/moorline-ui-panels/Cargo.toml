@@ -25,6 +25,7 @@ tracing.workspace = true
 moorline-api = { path = "../moorline-api", features = ["test-support"] }
 moorline-testkit = { path = "../moorline-testkit" }
 async-trait.workspace = true
+bytes.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 # Opens real windows in examples/gallery.rs (gpui 0.3 keeps the platform backends in their own crate).
 gpui_platform = "=0.3.0"

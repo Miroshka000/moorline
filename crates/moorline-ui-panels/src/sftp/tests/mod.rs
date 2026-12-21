@@ -6,6 +6,7 @@ mod keyboard;
 mod local;
 mod locked;
 mod queue;
+mod reconnect;
 
 use super::SftpPanel;
 use super::pane::FilePane;

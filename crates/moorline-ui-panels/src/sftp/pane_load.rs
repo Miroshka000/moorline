@@ -149,21 +149,30 @@ async fn folder_listing(
     fs: PaneFs,
     path: String,
 ) -> KResult<Listing> {
-    let path = fs.resolve(path).await?;
-    match fs.list(path.clone()).await {
+    match resolved_listing(&fs, path.clone()).await {
         Err(KError::Disconnected) => {
             let fs = PaneFs::open(&core, location).await?;
-            let entries = fs.list(path.clone()).await?;
+            let (path, entries) = resolved_listing(&fs, path).await?;
             Ok(Listing {
                 fs: Some(fs),
                 path,
                 entries,
             })
         }
-        listed => Ok(Listing {
-            fs: None,
-            path,
-            entries: listed?,
-        }),
+        listed => {
+            let (path, entries) = listed?;
+            Ok(Listing {
+                fs: None,
+                path,
+                entries,
+            })
+        }
     }
+}
+
+/// The absolute form of `path` and what it holds.
+async fn resolved_listing(fs: &PaneFs, path: String) -> KResult<(String, Vec<FileEntry>)> {
+    let path = fs.resolve(path).await?;
+    let entries = fs.list(path.clone()).await?;
+    Ok((path, entries))
 }
