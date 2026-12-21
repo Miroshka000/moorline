@@ -1,10 +1,11 @@
 use super::mode_key;
 use chrono::Utc;
 use moorline_api::KResult;
-use moorline_api::agent::{AgentMode, AgentSettings};
+use moorline_api::agent::AgentMode;
 use moorline_api::core::Core;
 use moorline_api::ids::HostId;
 use moorline_api::model::{AuditOutcome, NewAuditEntry};
+use moorline_api::store::AgentSettingsChange;
 
 /// Who made a permission change in the audit log: the person at the keyboard.
 pub const USER_CLIENT: &str = "user";
@@ -34,13 +35,14 @@ pub async fn set_host_mode(core: &Core, host: HostId, mode: AgentMode) -> KResul
         .map(drop)
 }
 
-/// Saves the agent settings and records what changed in one line.
+/// Applies `change` to the stored agent settings in one transaction and records what changed in
+/// one line: an agent's "always" grant saved meanwhile is kept, not overwritten.
 pub async fn save_agent_settings(
     core: &Core,
-    settings: AgentSettings,
+    change: AgentSettingsChange,
     what: String,
 ) -> KResult<()> {
-    core.hosts.set_agent_settings(settings).await?;
+    core.hosts.update_agent_settings(change).await?;
     core.audit
         .append(user_change(AGENT_SETTINGS_TOOL, Vec::new(), what))
         .await
@@ -84,6 +86,36 @@ mod tests {
         assert_eq!(
             last.map(|r| r.args_summary),
             Some("web-2: ask -> bypass".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_settings_change_keeps_what_was_stored_meanwhile() {
+        let core = fake_core();
+        let mut stored = core.hosts.agent_settings().await.expect("settings read");
+        stored.sensitive_paths.push("~/.granted".to_owned());
+        core.hosts
+            .set_agent_settings(stored)
+            .await
+            .expect("settings saved");
+        save_agent_settings(
+            &core,
+            Box::new(|s| s.dangerous_asks_in_bypass = !s.dangerous_asks_in_bypass),
+            "dangerous asks".to_owned(),
+        )
+        .await
+        .expect("the change is saved");
+        let after = core.hosts.agent_settings().await.expect("settings read");
+        assert!(after.sensitive_paths.iter().any(|p| p == "~/.granted"));
+        let last = core
+            .audit
+            .tail(1, None)
+            .await
+            .ok()
+            .and_then(|mut t| t.pop());
+        assert_eq!(
+            last.map(|entry| entry.record.tool),
+            Some(AGENT_SETTINGS_TOOL.to_owned())
         );
     }
 

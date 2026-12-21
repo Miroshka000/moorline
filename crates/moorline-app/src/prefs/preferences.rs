@@ -118,9 +118,7 @@ impl Prefs {
         let core = Services::core(cx);
         let save = Services::call(cx, async move {
             let _turn = turn.lock().await;
-            let mut stored = core.hosts.agent_settings().await?;
-            change(&mut stored);
-            save_agent_settings(&core, stored, what).await
+            save_agent_settings(&core, Box::new(move |stored| change(stored)), what).await
         });
         cx.spawn(async move |cx| {
             let saved = save.await;
