@@ -221,6 +221,7 @@ impl HostSidebar {
             return vec![text.into_any_element()];
         }
         let first = Button::new("sidebar-first-host")
+            .debug_selector(|| "sidebar-first-host".to_owned())
             .label(t!("sidebar.new_host").into_owned())
             .small()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::NewHost)));

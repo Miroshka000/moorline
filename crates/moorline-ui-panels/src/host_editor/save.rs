@@ -24,6 +24,8 @@ struct SaveJob {
     others: Vec<Host>,
     /// A newly typed proxy password and the label of its identity.
     proxy_password: Option<(String, Secret)>,
+    /// A newly typed sign-in password and the label of its identity.
+    login_password: Option<(String, Secret)>,
 }
 
 impl HostEditor {
@@ -49,6 +51,10 @@ impl HostEditor {
         let label = t!("hosts.proxy_password_label", host = checked.label).into_owned();
         let proxy_password = (!password.is_empty() && form.proxy.kind.is_server())
             .then(|| (label, Secret::new(password)));
+        let login_password = typed_secret(&self.inputs.password, cx).map(|secret| {
+            let label = t!("hosts.password_label", host = checked.label).into_owned();
+            (label, secret)
+        });
         let job = SaveJob {
             store: self.core.hosts.clone(),
             identities: self.core.identities.clone(),
@@ -57,6 +63,7 @@ impl HostEditor {
             is_new: self.is_new,
             others: self.hosts.clone(),
             proxy_password,
+            login_password,
         };
         self.saving = true;
         self.runtime
@@ -73,9 +80,9 @@ impl HostEditor {
             Ok(id) => {
                 self.notice = Some(Notice::info(t!("hosts.saved").into_owned()));
                 self.is_new = false;
-                self.inputs
-                    .proxy_password
-                    .update(cx, |input, cx| input.set_value("", window, cx));
+                for typed in [&self.inputs.proxy_password, &self.inputs.password] {
+                    typed.update(cx, |input, cx| input.set_value("", window, cx));
+                }
                 cx.emit(HostEditorEvent::Saved(id));
                 self.load(Some(id), window, cx);
             }
@@ -121,6 +128,12 @@ impl SaveJob {
                 .await?;
             set_proxy_identity(&mut host, id);
         }
+        if let Some((label, password)) = self.login_password {
+            let id = (self.identities)
+                .add_identity(label, IdentityKind::Password, None, Some(password))
+                .await?;
+            host.identity = Some(id);
+        }
         let id = host.id;
         self.store.upsert_host(host).await?;
         Ok(id)
@@ -132,4 +145,10 @@ fn set_proxy_identity(host: &mut Host, id: IdentityId) {
     if let Some(ProxySpec::Socks5(server) | ProxySpec::Http(server)) = host.proxy.as_mut() {
         server.identity = Some(id);
     }
+}
+
+/// What was typed into a password field, `None` when it is empty.
+fn typed_secret(input: &gpui::Entity<gpui_component::input::InputState>, cx: &gpui::App) -> Option<Secret> {
+    let typed = input.read(cx).value().to_string();
+    (!typed.is_empty()).then(|| Secret::new(typed))
 }

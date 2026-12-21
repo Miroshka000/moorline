@@ -181,3 +181,26 @@ fn a_new_host_is_created_then_deleted(cx: &mut TestAppContext) {
         events.borrow().contains(&HostEditorEvent::Deleted(id))
     });
 }
+
+#[gpui::test]
+fn a_sign_in_password_becomes_the_hosts_password_identity(cx: &mut TestAppContext) {
+    let _tokio = enter_tokio();
+    let (fake, view, events, cx) = editor(cx, Some(ids::STAGING));
+    let password = view.read_with(cx, |view, _| view.inputs.password.clone());
+    set_text(cx, &password, "i2-sign-in-secret");
+    draw_both_themes(cx);
+    view.update_in(cx, |view, window, cx| view.save(window, cx));
+    saved(cx, &events);
+    let identity = stored(&fake, ids::STAGING)
+        .identity
+        .expect("the host signs in with the new identity");
+    let identities = fake.core.identities.clone();
+    let all = on_tokio(async move { identities.identities().await }).unwrap();
+    let kind = all
+        .iter()
+        .find(|i| i.id == identity)
+        .map(|i| i.kind.clone());
+    assert_eq!(kind, Some(IdentityKind::Password));
+    let cleared = view.read_with(cx, |view, cx| view.inputs.password.read(cx).value());
+    assert!(cleared.is_empty(), "the typed password leaves the form");
+}

@@ -25,8 +25,10 @@ pub fn panel_column(
         .fold(
             ButtonGroup::new("context-panel-switch").small().outline(),
             |group, (index, choice)| {
+                let key = choice.key();
                 group.child(
                     Button::new(("context-panel-kind", index))
+                        .debug_selector(move || format!("panel-{key}"))
                         .label(choice.title())
                         .selected(*choice == kind),
                 )

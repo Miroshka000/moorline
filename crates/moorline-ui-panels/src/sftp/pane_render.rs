@@ -82,6 +82,7 @@ impl FilePane {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .debug_selector(move || format!("{side}-path"))
                     .child(Input::new(&self.path_input).small()),
             )
             .child(up)

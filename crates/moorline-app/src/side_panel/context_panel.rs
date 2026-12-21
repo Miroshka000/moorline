@@ -24,6 +24,17 @@ impl PanelKind {
         PanelKind::Snippets,
     ];
 
+    /// A name for element ids and test selectors (`panel-ports`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Sftp => "sftp",
+            Self::Ports => "ports",
+            Self::Docker => "docker",
+            Self::Logs => "logs",
+            Self::Snippets => "snippets",
+        }
+    }
+
     /// The panel's name on the switcher.
     pub fn title(self) -> String {
         match self {

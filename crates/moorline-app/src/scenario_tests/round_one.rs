@@ -33,19 +33,7 @@ fn the_round_one_scenario_runs_on_fake_core(cx: &mut TestAppContext) {
 
 /// Step 1: a fresh install creates the vault: the password typed twice, then "Create".
 fn create_the_vault(app: &TestApp, cx: &mut VisualTestContext) {
-    let unlock = cx
-        .read(|cx| app.shell.read(cx).unlock_view().cloned())
-        .expect("a new install starts on the create-vault screen");
-    assert!(cx.read(|cx| unlock.read(cx).is_creating()));
-    assert!(click(cx, "unlock-password"), "the password field is drawn");
-    cx.simulate_input(FAKE_MASTER_PASSWORD);
-    assert!(click(cx, "unlock-repeat"), "the repeat field is drawn");
-    cx.simulate_input(FAKE_MASTER_PASSWORD);
-    assert!(click(cx, "unlock-submit"), "the create button is drawn");
-    assert!(
-        settle(cx, |cx| app.workspace(cx).is_some()),
-        "the vault opens"
-    );
+    create_vault(&app.shell, FAKE_MASTER_PASSWORD, cx);
     assert_eq!(app.fake.core.vault.status(), VaultStatus::Unlocked);
 }
 

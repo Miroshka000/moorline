@@ -5,9 +5,13 @@
 //! - [`feed_guards`]: the approval feed never answers a request the user did not read.
 //! - [`questions`]: host keys, passwords and forwarded-agent signatures.
 //! - [`window_life`]: OS notifications, timeouts, locking, appearance.
+//! - [`real_servers`]: the I2 scenario on the real backends and the testenv servers (ignored
+//!   without testenv).
 
 mod feed_guards;
 mod questions;
+mod real_app;
+mod real_servers;
 mod round_one;
 mod window_life;
 
@@ -254,6 +258,22 @@ fn active_pane_state(
         let pane = tab.focused()?.terminal()?;
         Some(pane.read(cx).state().clone())
     })
+}
+
+/// A fresh install creates its vault through the window: `password` typed twice, then
+/// "Create"; returns once the workspace shows.
+fn create_vault(shell: &Entity<AppShell>, password: &str, cx: &mut VisualTestContext) {
+    let unlock = cx
+        .read(|cx| shell.read(cx).unlock_view().cloned())
+        .expect("a new install starts on the create-vault screen");
+    assert!(cx.read(|cx| unlock.read(cx).is_creating()));
+    assert!(click(cx, "unlock-password"), "the password field is drawn");
+    cx.simulate_input(password);
+    assert!(click(cx, "unlock-repeat"), "the repeat field is drawn");
+    cx.simulate_input(password);
+    assert!(click(cx, "unlock-submit"), "the create button is drawn");
+    let opened = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).workspace().is_some());
+    assert!(settle(cx, opened), "the vault opens");
 }
 
 fn has_dialog(cx: &mut VisualTestContext) -> bool {

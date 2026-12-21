@@ -219,7 +219,7 @@ hosts.bad_port: A port from 1 to 65535
 hosts.user_missing: Enter a user name
 hosts.section_login: Sign-in
 hosts.identity: Key or password
-hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt."
+hosts.identity_hint: "Automatic: ssh-agent, then the default keys, then a password prompt. A password typed here is kept in the vault and used to sign in."
 hosts.section_jumps: Jump hosts
 hosts.no_jumps: Direct connection
 hosts.jump_add: Add a jump host
@@ -288,3 +288,6 @@ logs.nothing: Nothing read yet
 logs.journal: System journal
 logs.empty: No lines
 logs.bad_source: "Type a systemd unit (nginx.service) or an absolute path (/var/log/syslog)"
+hosts.password: Password
+hosts.password_placeholder: Empty to be asked when connecting
+hosts.password_label: "Password for %{host}"

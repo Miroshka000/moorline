@@ -219,7 +219,7 @@ hosts.bad_port: Порт от 1 до 65535
 hosts.user_missing: Укажите пользователя
 hosts.section_login: Вход
 hosts.identity: Ключ или пароль
-hosts.identity_hint: "Автоматически: ssh-agent, затем ключи по умолчанию, затем вопрос пароля."
+hosts.identity_hint: "Автоматически: ssh-agent, затем ключи по умолчанию, затем вопрос пароля. Пароль из поля сохраняется в хранилище и используется для входа."
 hosts.section_jumps: Промежуточные хосты
 hosts.no_jumps: Прямое подключение
 hosts.jump_add: Добавить промежуточный хост
@@ -288,3 +288,6 @@ logs.nothing: Пока ничего не прочитано
 logs.journal: Системный журнал
 logs.empty: Строк нет
 logs.bad_source: "Введите юнит systemd (nginx.service) или абсолютный путь (/var/log/syslog)"
+hosts.password: Пароль
+hosts.password_placeholder: Пусто — спросят при входе
+hosts.password_label: "Пароль для %{host}"
