@@ -11,9 +11,9 @@
 <p align="center">English · <a href="README.ru.md">Русский</a></p>
 
 ⛵ **Moorline** is a native SSH and SFTP client written in Rust. For you, it is a terminal, a file
-manager and a safe for your keys. For Claude, it is a set of tools: the agent reads logs, edits
-configs and restarts services on the hosts you saved, within the limits you set for each one. It
-never sees your passwords or keys.
+manager and a safe for your keys. For your AI agent, it is a set of MCP tools: the agent reads logs,
+edits configs and restarts services on the hosts you saved, within the limits you set for each one.
+It never sees your passwords or keys.
 
 > [!NOTE]
 > This is the first beta, 0.1.0-beta.1. Only the Windows installer is built for now, and it is not
@@ -33,8 +33,8 @@ never sees your passwords or keys.
   variables, right next to the terminal.
 - 🔐 **Vault.** Hosts, keys and passwords are encrypted on your disk (XChaCha20-Poly1305 and
   Argon2id). No account, no cloud.
-- 🤖 **AI agents.** 25 MCP tools for Claude Code and Claude Desktop, with permissions, approvals
-  and an audit log.
+- 🤖 **AI agents.** 25 tools for any agent that speaks MCP: Claude, Cursor, Codex, VS Code and
+  others. With permissions, approvals and an audit log.
 
 ## You decide what the agent may do
 
@@ -61,7 +61,7 @@ Some things hold in every mode:
 
 ```mermaid
 flowchart LR
-    claude["Claude Code<br>Claude Desktop"] -->|MCP| bridge["moorline-mcp"]
+    agent["Your AI agent<br>(any MCP client)"] -->|MCP| bridge["moorline-mcp"]
     bridge --> app["Moorline<br>vault, permissions, audit log"]
     you(["You"]) -->|allow or deny| app
     app -->|SSH, SFTP| servers[("Your servers")]
@@ -86,10 +86,11 @@ the page (kept for 30 days, needs a GitHub account).
 
 macOS and Linux packages are on hold. You can still [build Moorline](#build-from-source) there.
 
-## Connect Claude
+## Connect your agent
 
 Open Moorline at least once first: it leaves its path and an access token for the `moorline-mcp`
-bridge, which is installed next to it.
+bridge, which is installed next to it. The bridge is an ordinary MCP server on stdio, so any MCP
+client can use it.
 
 **Claude Code**
 
@@ -101,17 +102,10 @@ claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.
 
 Double-click `moorline-<version>-windows-x86_64.mcpb` from the release.
 
-Then try:
+**Cursor, Codex, VS Code and other MCP clients**
 
-- "Show my hosts in Moorline."
-- "nginx on web-1 returns 502. Find out why."
-- "Restart the api container on staging and check its log."
-
-<details>
-<summary>Claude Desktop without the extension</summary>
-
-Settings → Developer → "Edit Config" opens `claude_desktop_config.json`. Add the bridge and restart
-Claude Desktop:
+Add a local (stdio) server that runs `C:\Program Files\Moorline\moorline-mcp.exe`, without
+arguments. Many clients take it as JSON:
 
 ```json
 {
@@ -123,7 +117,11 @@ Claude Desktop:
 }
 ```
 
-</details>
+Then try:
+
+- "Show my hosts in Moorline."
+- "nginx on web-1 returns 502. Find out why."
+- "Restart the api container on staging and check its log."
 
 <details>
 <summary>When the Moorline window is closed</summary>
@@ -135,10 +133,12 @@ window, and the questions appear there.
 </details>
 
 <details>
-<summary>A skill that teaches the model to use Moorline well</summary>
+<summary>Instructions that teach the model to use Moorline well</summary>
 
-Copy `packaging/skill` to `~/.claude/skills/moorline/`. For Claude Desktop, the bridge options and
-its logs, see [packaging/mcpb/README.md](packaging/mcpb/README.md) (in Russian).
+They are in [packaging/skill/SKILL.md](packaging/skill/SKILL.md). For Claude Code, copy the
+`packaging/skill` folder to `~/.claude/skills/moorline/`; for other agents, add the text to their
+instructions. The bridge options and its logs are in
+[packaging/mcpb/README.md](packaging/mcpb/README.md) (in Russian).
 
 </details>
 

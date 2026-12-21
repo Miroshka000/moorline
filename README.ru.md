@@ -11,9 +11,9 @@
 <p align="center"><a href="README.md">English</a> · Русский</p>
 
 ⛵ **Moorline** — нативный SSH- и SFTP-клиент на Rust. Для вас это терминал, файловый менеджер и сейф
-для ключей. Для Claude это набор инструментов: агент читает логи, правит конфиги и перезапускает
-сервисы на сохранённых хостах в тех пределах, которые вы задали каждому. Ваших паролей и ключей он
-не видит.
+для ключей. Для вашего ИИ-агента это набор MCP-инструментов: агент читает логи, правит конфиги и
+перезапускает сервисы на сохранённых хостах в тех пределах, которые вы задали каждому. Ваших паролей
+и ключей он не видит.
 
 > [!NOTE]
 > Это первая бета, 0.1.0-beta.1. Пока собирается только установщик для Windows, и он ещё не
@@ -34,8 +34,8 @@
   рядом с терминалом.
 - 🔐 **Хранилище.** Хосты, ключи и пароли зашифрованы на вашем диске (XChaCha20-Poly1305 и Argon2id).
   Без аккаунта и без облака.
-- 🤖 **ИИ-агенты.** 25 MCP-инструментов для Claude Code и Claude Desktop с правами, подтверждениями и
-  журналом аудита.
+- 🤖 **ИИ-агенты.** 25 инструментов для любого агента с поддержкой MCP: Claude, Cursor, Codex, VS Code и
+  других. С правами, подтверждениями и журналом аудита.
 
 ## Что можно агенту, решаете вы
 
@@ -62,7 +62,7 @@
 
 ```mermaid
 flowchart LR
-    claude["Claude Code<br>Claude Desktop"] -->|MCP| bridge["moorline-mcp"]
+    agent["Ваш ИИ-агент<br>(любой MCP-клиент)"] -->|MCP| bridge["moorline-mcp"]
     bridge --> app["Moorline<br>хранилище, права, журнал"]
     you(["Вы"]) -->|разрешить или отклонить| app
     app -->|SSH, SFTP| servers[("Ваши серверы")]
@@ -87,10 +87,11 @@ flowchart LR
 
 Сборки для macOS и Linux на паузе, но [собрать Moorline](#сборка-из-исходников) там можно самому.
 
-## Подключение к Claude
+## Подключение агента
 
 Сначала хотя бы один раз откройте Moorline: он запишет путь к себе и токен доступа для моста
-`moorline-mcp`, который ставится вместе с ним.
+`moorline-mcp`, который ставится вместе с ним. Мост — обычный MCP-сервер на stdio, поэтому подойдёт
+любой MCP-клиент.
 
 **Claude Code**
 
@@ -102,17 +103,10 @@ claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.
 
 Откройте двойным щелчком `moorline-<версия>-windows-x86_64.mcpb` из релиза.
 
-Теперь попробуйте:
+**Cursor, Codex, VS Code и другие MCP-клиенты**
 
-- «Покажи мои хосты в Moorline».
-- «nginx на web-1 отдаёт 502. Найди причину».
-- «Перезапусти контейнер api на staging и проверь его лог».
-
-<details>
-<summary>Claude Desktop без расширения</summary>
-
-«Настройки → Разработчик → Изменить конфиг» откроет `claude_desktop_config.json`. Добавьте мост и
-перезапустите Claude Desktop:
+Добавьте локальный (stdio) сервер, который запускает `C:\Program Files\Moorline\moorline-mcp.exe` без
+аргументов. Многие клиенты принимают его в виде JSON:
 
 ```json
 {
@@ -124,7 +118,11 @@ claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.
 }
 ```
 
-</details>
+Теперь попробуйте:
+
+- «Покажи мои хосты в Moorline».
+- «nginx на web-1 отдаёт 502. Найди причину».
+- «Перезапусти контейнер api на staging и проверь его лог».
 
 <details>
 <summary>Когда окно Moorline закрыто</summary>
@@ -136,10 +134,12 @@ claude mcp add --scope user moorline -- "C:\Program Files\Moorline\moorline-mcp.
 </details>
 
 <details>
-<summary>Навык, который учит модель работать с Moorline</summary>
+<summary>Инструкция, которая учит модель работать с Moorline</summary>
 
-Скопируйте `packaging/skill` в `~/.claude/skills/moorline/`. Навык для Claude Desktop, параметры моста
-и его логи описаны в [packaging/mcpb/README.md](packaging/mcpb/README.md).
+Она лежит в [packaging/skill/SKILL.md](packaging/skill/SKILL.md) (на английском). Для Claude Code
+скопируйте папку `packaging/skill` в `~/.claude/skills/moorline/`, другим агентам добавьте этот текст в
+инструкции. Параметры моста и его логи описаны в
+[packaging/mcpb/README.md](packaging/mcpb/README.md).
 
 </details>
 
