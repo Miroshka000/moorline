@@ -12,6 +12,11 @@ fn same_place(entry: &KnownHost, host: Option<HostId>, endpoint: &str) -> bool {
     entry.host == host && entry.endpoint == endpoint
 }
 
+/// The order of [`KnownHosts::list`]: endpoint, host (none first), key type.
+fn list_order(entry: &KnownHost) -> (&str, Option<HostId>, &str) {
+    (&entry.endpoint, entry.host, &entry.key_type)
+}
+
 /// Keys of saved hosts are keyed by `(host, endpoint)`, quick connections by endpoint alone, and
 /// the two never mix. One key per type: saving a type that is there replaces it (that is how
 /// "trust the new key" works). Every call opens all entries: there are few, and an endpoint must
@@ -28,6 +33,12 @@ impl KnownHosts for SqliteVault {
             .collect();
         found.sort_by(|a, b| a.key_type.cmp(&b.key_type));
         Ok(found)
+    }
+
+    async fn list(&self) -> KResult<Vec<KnownHost>> {
+        let mut all: Vec<KnownHost> = self.all(Table::KnownHosts).await?;
+        all.sort_by(|a, b| list_order(a).cmp(&list_order(b)));
+        Ok(all)
     }
 
     async fn save(&self, entry: KnownHost) -> KResult<()> {

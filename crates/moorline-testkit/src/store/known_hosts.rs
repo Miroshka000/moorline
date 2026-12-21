@@ -27,6 +27,11 @@ fn same_key(entry: &KnownHost, host: Option<HostId>, endpoint: &str) -> bool {
     entry.host == host && entry.endpoint == endpoint
 }
 
+/// The order of [`KnownHosts::list`]: endpoint, host (none first), key type.
+fn list_order(entry: &KnownHost) -> (&str, Option<HostId>, &str) {
+    (&entry.endpoint, entry.host, &entry.key_type)
+}
+
 #[async_trait]
 impl KnownHosts for FakeKnownHosts {
     async fn lookup(&self, host: Option<HostId>, endpoint: &str) -> KResult<Vec<KnownHost>> {
@@ -38,6 +43,13 @@ impl KnownHosts for FakeKnownHosts {
             .collect();
         found.sort_by(|a, b| a.key_type.cmp(&b.key_type));
         Ok(found)
+    }
+
+    async fn list(&self) -> KResult<Vec<KnownHost>> {
+        self.gate.check()?;
+        let mut all = locked(&self.entries).to_vec();
+        all.sort_by(|a, b| list_order(a).cmp(&list_order(b)));
+        Ok(all)
     }
 
     async fn save(&self, entry: KnownHost) -> KResult<()> {

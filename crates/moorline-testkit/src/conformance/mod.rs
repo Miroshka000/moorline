@@ -7,7 +7,8 @@
 //! - an id that does not exist → `KError::NotFound`, also for deletes and removes;
 //! - every vault-backed call while the vault is locked → `KError::VaultLocked`;
 //! - lists come in a stable order: hosts and snippets by name without case, then id; groups by
-//!   `sort_index`, name, id; identities by label, id; known keys by key type; audit newest first;
+//!   `sort_index`, name, id; identities by label, id; known keys of one place by key type, all
+//!   known keys by endpoint, host (none first), key type; audit newest first;
 //! - changes announce themselves on the bus (`HostsChanged` for hosts and groups,
 //!   `AgentSettingsChanged`, `AuditAppended`, `SessionState`, `ForwardState`, `Transfer`).
 //!
