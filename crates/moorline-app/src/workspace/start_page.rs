@@ -5,7 +5,7 @@ use super::connect_plate::keys_text;
 use super::{NewLocalTerminal, TogglePalette, Workspace};
 use crate::brand::{BrandColors, boat_mark};
 use gpui::{
-    Action, AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement,
+    Action, AnyElement, Context, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::ButtonVariants as _;
@@ -28,7 +28,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.directory.read(cx).hosts().is_empty() {
-            return self.render_welcome(cx);
+            return self.render_welcome(window, cx);
         }
         let list = self.start_list(window, cx);
         let commands: Vec<AnyElement> = [
@@ -61,8 +61,11 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// No hosts yet: add one by hand, or bring those of `~/.ssh/config`.
-    fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// No hosts yet: add one by hand, or bring those of `~/.ssh/config`. It holds the focus of the
+    /// list, which takes its place once there are hosts: a focus that is not on the screen would
+    /// leave the workspace without its shortcuts.
+    fn render_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let focus = self.start_list(window, cx).focus_handle(cx);
         let colors = BrandColors::of(cx.theme());
         let muted = cx.theme().muted_foreground;
         let icon = h_flex()
@@ -81,6 +84,7 @@ impl Workspace {
             .debug_selector(|| "workspace-import".to_owned())
             .on_click(cx.listener(|this, _, window, cx| this.open_import(window, cx)));
         v_flex()
+            .track_focus(&focus)
             .flex_1()
             .h_full()
             .items_center()

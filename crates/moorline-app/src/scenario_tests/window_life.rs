@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::prefs::Prefs;
-use crate::workspace::LockVault;
+use crate::workspace::{LockVault, OpenSettings};
 use moorline_api::KError;
 use moorline_api::secret::Secret;
 use moorline_api::settings::{Density, ThemeMode};
@@ -185,13 +185,36 @@ impl moorline_api::term::TuiProfiles for ProfilesWithAProblem {
 }
 
 #[gpui::test]
+fn the_keyboard_works_while_there_are_no_hosts(cx: &mut TestAppContext) {
+    let (app, cx) = open_app(cx, VaultStart::Unlocked);
+    let _entered = app.runtime.enter();
+    let hosts = app.fake.core.hosts.clone();
+    let emptied = app.runtime.block_on(async move {
+        for host in hosts.hosts().await? {
+            hosts.delete_host(host.id).await?;
+        }
+        KResult::Ok(())
+    });
+    assert!(emptied.is_ok());
+    let welcome = |cx: &mut VisualTestContext| cx.debug_bounds("workspace-new-host").is_some();
+    assert!(
+        settle(cx, welcome),
+        "without hosts, the way to the first one"
+    );
+    // Nothing was clicked: the keyboard has only the focus the window started with.
+    cx.simulate_keystrokes(keys_of::<OpenSettings>());
+    let settings = |cx: &mut VisualTestContext| cx.debug_bounds("settings-look").is_some();
+    assert!(settle(cx, settings), "the shortcut reaches the workspace");
+}
+
+#[gpui::test]
 fn the_settings_name_a_skipped_tui_profile_file(cx: &mut TestAppContext) {
     let (app, cx) = open_app(cx, VaultStart::Unlocked);
     let _entered = app.runtime.enter();
     cx.update(|_, cx| {
         cx.global_mut::<Services>().core.tui_profiles = Arc::new(ProfilesWithAProblem);
     });
-    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.dispatch_action(OpenSettings);
     let shown = |cx: &mut VisualTestContext| cx.debug_bounds("tui-profile-problem-0").is_some();
     assert!(settle(cx, shown), "Settings → Appearance names the file");
 }
