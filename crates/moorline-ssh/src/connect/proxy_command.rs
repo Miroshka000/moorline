@@ -120,9 +120,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_command_carries_the_bytes() {
-        // `sort` reads stdin to EOF and prints it: on Windows and on Unix alike.
+        // `sort` reads stdin to EOF and prints it: on Windows and on Unix alike. An odd number of
+        // bytes, because the one in System32 takes a short even input for UTF-16.
         let mut stream = spawn("sort").unwrap();
-        stream.write_all(b"b\na\n").await.unwrap();
+        stream.write_all(b"banana\napple\n").await.unwrap();
         stream.shutdown().await.unwrap();
         assert!(stream.write_all(b"late").await.is_err());
         let mut out = String::new();
@@ -131,6 +132,9 @@ mod tests {
             stream.read_to_string(&mut out),
         );
         read.await.expect("the command saw EOF").unwrap();
-        assert_eq!(out.split_whitespace().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            out.split_whitespace().collect::<Vec<_>>(),
+            ["apple", "banana"]
+        );
     }
 }
