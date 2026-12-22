@@ -271,6 +271,8 @@ fn close_button(index: usize, cx: &mut Context<Workspace>) -> SoftButton {
     .small()
     .tab_stop(false)
     .debug_selector(move || format!("tab-close-{index}"))
+    // The tab never hears of the press: a hand that moves a little would drag it instead.
+    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     .on_click(cx.listener(move |this, _, window, cx| {
         cx.stop_propagation();
         this.close_tab(index, window, cx);
